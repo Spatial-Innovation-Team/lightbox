@@ -6,6 +6,8 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 
 - **One panel per section** in a 3-column grid, titled with its rank and metric value
 - **Sort panel**: choose any QC metric and ascending or descending order, and the sections rearrange
+- **Custom QC score**: combine several metrics with your own weights, preview the ranking, then apply it to the grid
+- **Saved score versions**: name scores, switch between them, and compare two rankings side by side with arrows
 - **One shared layer controller** for channels, contrast and segmentation overlays across all panels
 - **Independent pan and zoom**: only the panel under the pointer moves
 - **Same contrast everywhere**: channel windows are pooled over all sections, so panels are directly comparable
@@ -76,6 +78,40 @@ Keep this running, then open <http://localhost:8791/viewer.html>.
 
 To serve on a different port, pass the matching `--base-url http://localhost:<port>` in step 2.
 
+## Custom QC score
+
+Press **Custom score…** in the sort panel. It starts with one metric:
+
+1. Choose the metric from the dropdown.
+2. Enter a weight. Weights can be any numbers of 0 or more. Each metric's share of the total is shown next to its weight, so weights of 1 and 1 give 50% and 50%.
+3. Choose whether **High** or **Low** is good. Known metrics start with the usual direction, which you can change. Others, such as cell count or your own columns, must be set by hand.
+4. Press **+** under the last metric to add another, or the bin icon to remove one. Each metric can be used once.
+
+Each metric is min-max normalized across sections, so the best section gets 1 and the worst gets 0:
+
+```
+high is good:  scaled = (value - min) / (max - min)
+low is good:   scaled = (max - value) / (max - min)
+
+share = weight / sum of all weights
+score = sum over selected metrics of (share × scaled)
+```
+
+The score runs from 0 to 1 and **higher is better**, which is the opposite of `qc_score_mean_rank`. A metric with the same value in every section contributes 0. A section missing a selected metric gets `n/a` and is ranked last.
+
+The ranking list updates as you edit, and the grid doesn't change until you press **Apply order to panels**. The score is then available as `Custom QC score` in the metric dropdown until the page is reloaded.
+
+Because the scaling is relative to the sections in the table, a score is only comparable within one set of sections.
+
+### Saving and comparing scores
+
+Next to the **+** are two more buttons:
+
+- **Save** asks for a name and stores the score in your browser, so it's still there after a reload. Saved scores belong to this browser and this set of sections, and aren't shared with other people. Saving a changed score under a new name keeps the original as a separate version.
+- **Compare** lets you pick two scores: any saved score, or the current one, which doesn't have to be saved. The two rankings appear side by side, with an arrow from each section on the left to its place on the right. The arrows are green for sections that move up, red for down, and grey for no change. If you compare the current score, the rankings and arrows update as you edit it.
+
+`< name >` next to the heading switches between versions. A `.` after the name, as in `< name . >`, means the version has changes that aren't saved. Each version keeps its unsaved changes while you switch.
+
 ## Input files
 
 ### `section_ranking.csv`
@@ -116,7 +152,7 @@ A cell fails QC if it has fewer than 10 transcripts, has no nucleus, or has a p-
 | Channels shown by default, and their colors | `PRESET_CHANNELS` in `build_vitessce.py` |
 | Initial framing of each panel | `CAMERA` in `build_vitessce.py` |
 | Panels per row | `COLUMNS` in `build_vitessce.py` |
-| Metric labels, decimals, which direction is better | `KNOWN_METRICS` in `viewer/viewer.html` |
+| Metric labels, decimals, default good direction | `KNOWN_METRICS` in `viewer/viewer.html` |
 
 `export_vitessce.py` assumes Xenium data with an H&E image. View units are micrometres because the OME-TIFFs set their physical pixel size, so a target of 500/500 centres a 1 mm crop. If you change the crop size, update `CAMERA` to match.
 
