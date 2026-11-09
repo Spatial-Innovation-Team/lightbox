@@ -27,11 +27,22 @@ PRESET_CHANNELS = [
     (5, [0, 255, 0], False),
     (6, [0, 0, 255], False),
 ]
+# Same format, for the marker gene layer. Indices follow MARKER_GENES in export_vitessce.py, and
+# genes beyond these 6 stay selectable from a channel's dropdown in the layer controller.
+PRESET_MARKERS = [
+    (0, [0, 255, 255], True),     # EPCAM
+    (1, [255, 255, 0], True),     # KRT5
+    (2, [0, 255, 0], True),       # CD3E
+    (3, [255, 128, 0], True),     # CD68
+    (4, [255, 60, 60], True),     # ACTA2
+    (5, [180, 120, 255], True),   # PECAM1
+]
 
+FILE_UIDS = {"_img.ome.tif": "image", "_genes.ome.tif": "markers", "_seg.ome.tif": "segmentation"}
 GRID_WIDTH, PANEL_HEIGHT = 9, 3  # the 12-column layout gives 9 columns to images, 3 to the controllers
 
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("data_dir", type=Path, help="folder with <uid>_img.ome.tif and <uid>_seg.ome.tif")
+ap.add_argument("data_dir", type=Path, help="folder with <uid>_img.ome.tif, <uid>_genes.ome.tif and <uid>_seg.ome.tif")
 ap.add_argument("ranking", type=Path, help="CSV with columns section, uid, qc_score_mean_rank (higher = worse)")
 ap.add_argument("--base-url", default="http://localhost:8791", help="URL the data folder is served from")
 ap.add_argument("--name", default="Spatial omics QC grid", help="name of the Vitessce config")
@@ -40,48 +51,63 @@ args = ap.parse_args()
 vdir, base = args.data_dir, args.base_url
 ranking = pd.read_csv(args.ranking).sort_values("qc_score_mean_rank", ascending=False).reset_index(drop=True)  # worst first
 
-# shared contrast windows: pooled 1st/99.7th percentiles over all sections, so panels are directly comparable
-samples = {idx: [] for idx, _, _ in PRESET_CHANNELS}
-for uid in ranking.uid:
-    with tifffile.TiffFile(vdir / f"{uid}_img.ome.tif") as t:
-        lowest_level = t.series[0].levels[-1].asarray()
-    for idx in samples:
-        samples[idx].append(lowest_level[idx].ravel()[::7])
-win = {idx: [int(np.percentile(np.concatenate(v), 1)), int(np.percentile(np.concatenate(v), 99.7))]
-       for idx, v in samples.items()}
+
+def pooled_pixels(suffix, channels):
+    """Pixel samples per channel from the lowest pyramid level of every section."""
+    pooled = {idx: [] for idx, _, _ in channels}
+    for uid in ranking.uid:
+        with tifffile.TiffFile(vdir / f"{uid}{suffix}") as t:
+            lowest_level = t.series[0].levels[-1].asarray()
+        for idx in pooled:
+            pooled[idx].append(lowest_level[idx].ravel()[::7])
+    return {idx: np.concatenate(v) for idx, v in pooled.items()}
+
+
+def marker_window(pixels):
+    """Transcripts are sparse, so the upper limit comes from the pixels that contain signal."""
+    signal = pixels[pixels > 0]
+    return [0, max(1, int(np.percentile(signal, 99))) if signal.size else 1]
+
+
+# shared contrast windows, pooled over all sections, so panels are directly comparable
+win = {idx: [int(np.percentile(v, 1)), int(np.percentile(v, 99.7))] for idx, v in pooled_pixels("_img.ome.tif", PRESET_CHANNELS).items()}
+marker_win = {idx: marker_window(v) for idx, v in pooled_pixels("_genes.ome.tif", PRESET_MARKERS).items()}
 
 vc = VitessceConfig(schema_version="1.0.17", name=args.name)
 views, dsets = [], []
 for i, r in ranking.iterrows():
     tag = "worst" if i == 0 else ("best" if i == len(ranking) - 1 else "")
-    failing = f" · {r.pct_cells_flagged:.0f}% cells fail" if "pct_cells_flagged" in ranking else ""
-    title = f"#{i+1}{' (' + tag + ')' if tag else ''} {r.section} · score {r.qc_score_mean_rank:.2f}{failing}"
+    title = f"#{i+1}{' (' + tag + ')' if tag else ''} {r.section} · score {r.qc_score_mean_rank:.2f}"
     ds = vc.add_dataset(name=title).add_object(ImageOmeTiffWrapper(img_url=f"{base}/{r.uid}_img.ome.tif"))
+    ds.add_object(ImageOmeTiffWrapper(img_url=f"{base}/{r.uid}_genes.ome.tif"))
     ds.add_object(ObsSegmentationsOmeTiffWrapper(img_url=f"{base}/{r.uid}_seg.ome.tif", obs_types_from_channel_names=True))
     dsets.append(ds)
     views.append(vc.add_view("spatialBeta", dataset=ds).set_props(title=title))
 lc = vc.add_view("layerControllerBeta", dataset=dsets[0])
 
-image_layer = {
-    "imageLayer": CL([{
-        "fileUid": "image", "spatialLayerOpacity": 1.0, "spatialLayerVisible": True,
+
+def image_layer_definition(file_uid, channels, windows):
+    return {
+        "fileUid": file_uid, "spatialLayerOpacity": 1.0, "spatialLayerVisible": True,
         "photometricInterpretation": "BlackIsZero",
         "imageChannel": CL([
             {"spatialTargetC": idx, "spatialChannelColor": color, "spatialChannelVisible": visible,
-             "spatialChannelOpacity": 1.0, "spatialChannelWindow": win[idx]}
-            for idx, color, visible in PRESET_CHANNELS
+             "spatialChannelOpacity": 1.0, "spatialChannelWindow": windows[idx]}
+            for idx, color, visible in channels
         ]),
-    }]),
-}
+    }
+
+
+image_layer = {"imageLayer": CL([
+    image_layer_definition("image", PRESET_CHANNELS, win),
+    image_layer_definition("markers", PRESET_MARKERS, marker_win),
+])}
 segmentation_layer = {
     "segmentationLayer": CL([{
         "fileUid": "segmentation", "spatialLayerVisible": True, "spatialLayerOpacity": 1.0,
         "segmentationChannel": CL([
             {"obsType": "Cells", "spatialTargetC": 0, "spatialChannelColor": [255, 255, 255], "spatialChannelVisible": True,
              "spatialChannelOpacity": 0.6, "spatialSegmentationFilled": False, "spatialSegmentationStrokeWidth": 1.0,
-             "obsColorEncoding": "spatialChannelColor"},
-            {"obsType": "QC fail", "spatialTargetC": 1, "spatialChannelColor": [255, 40, 40], "spatialChannelVisible": True,
-             "spatialChannelOpacity": 0.45, "spatialSegmentationFilled": True, "spatialSegmentationStrokeWidth": 1.0,
              "obsColorEncoding": "spatialChannelColor"},
         ]),
     }]),
@@ -104,7 +130,7 @@ cfg["layout"][-1].update(x=GRID_WIDTH, y=0, w=12 - GRID_WIDTH, h=n_rows * PANEL_
 # give every dataset's files the fileUids referenced in the shared layer coordination
 for d in cfg["datasets"]:
     for f in d["files"]:
-        f.setdefault("coordinationValues", {})["fileUid"] = "image" if f["fileType"] == "image.ome-tiff" else "segmentation"
+        f.setdefault("coordinationValues", {})["fileUid"] = next(uid for end, uid in FILE_UIDS.items() if f["url"].endswith(end))
 
 (vdir / "config.json").write_text(json.dumps(cfg, indent=1))
 shutil.copy(Path(__file__).resolve().parent.parent / "viewer" / "viewer.html", vdir / "viewer.html")
