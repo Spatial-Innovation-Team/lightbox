@@ -5,7 +5,7 @@
  "datasets": [
   {
    "uid": "A",
-   "name": "#1 (worst) s2-top \u00b7 score 7.91 \u00b7 38% cells fail",
+   "name": "#1 (worst) s2-top \u00b7 score 7.91",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -35,7 +35,7 @@
   },
   {
    "uid": "B",
-   "name": "#2 s4-top \u00b7 score 7.82 \u00b7 44% cells fail",
+   "name": "#2 s4-top \u00b7 score 7.82",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -65,7 +65,7 @@
   },
   {
    "uid": "C",
-   "name": "#3 s3-mid \u00b7 score 7.27 \u00b7 42% cells fail",
+   "name": "#3 s3-mid \u00b7 score 7.27",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -95,7 +95,7 @@
   },
   {
    "uid": "D",
-   "name": "#4 s3-top \u00b7 score 7.18 \u00b7 39% cells fail",
+   "name": "#4 s3-top \u00b7 score 7.18",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -125,7 +125,7 @@
   },
   {
    "uid": "E",
-   "name": "#5 s2-mid \u00b7 score 6.91 \u00b7 35% cells fail",
+   "name": "#5 s2-mid \u00b7 score 6.91",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -155,7 +155,7 @@
   },
   {
    "uid": "F",
-   "name": "#6 s2-bot \u00b7 score 6.91 \u00b7 33% cells fail",
+   "name": "#6 s2-bot \u00b7 score 6.91",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -185,7 +185,7 @@
   },
   {
    "uid": "G",
-   "name": "#7 s4-bot \u00b7 score 6.64 \u00b7 46% cells fail",
+   "name": "#7 s4-bot \u00b7 score 6.64",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -215,7 +215,7 @@
   },
   {
    "uid": "H",
-   "name": "#8 s1-bot \u00b7 score 6.09 \u00b7 36% cells fail",
+   "name": "#8 s1-bot \u00b7 score 6.09",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -245,7 +245,7 @@
   },
   {
    "uid": "I",
-   "name": "#9 s4-mid \u00b7 score 5.64 \u00b7 45% cells fail",
+   "name": "#9 s4-mid \u00b7 score 5.64",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -275,7 +275,7 @@
   },
   {
    "uid": "J",
-   "name": "#10 s1-top \u00b7 score 5.55 \u00b7 37% cells fail",
+   "name": "#10 s1-top \u00b7 score 5.55",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -305,7 +305,7 @@
   },
   {
    "uid": "K",
-   "name": "#11 s3-bot \u00b7 score 5.45 \u00b7 36% cells fail",
+   "name": "#11 s3-bot \u00b7 score 5.45",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -335,7 +335,7 @@
   },
   {
    "uid": "L",
-   "name": "#12 (best) s1-mid \u00b7 score 4.64 \u00b7 36% cells fail",
+   "name": "#12 (best) s1-mid \u00b7 score 4.64",
    "files": [
     {
      "fileType": "image.ome-tiff",
@@ -824,7 +824,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#1 (worst) s2-top \u00b7 score 7.91 \u00b7 38% cells fail"
+    "title": "#1 (worst) s2-top \u00b7 score 7.91"
    },
    "coordinationScopesBy": {}
   },
@@ -847,7 +847,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#2 s4-top \u00b7 score 7.82 \u00b7 44% cells fail"
+    "title": "#2 s4-top \u00b7 score 7.82"
    },
    "coordinationScopesBy": {}
   },
@@ -870,7 +870,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#3 s3-mid \u00b7 score 7.27 \u00b7 42% cells fail"
+    "title": "#3 s3-mid \u00b7 score 7.27"
    },
    "coordinationScopesBy": {}
   },
@@ -893,7 +893,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#4 s3-top \u00b7 score 7.18 \u00b7 39% cells fail"
+    "title": "#4 s3-top \u00b7 score 7.18"
    },
    "coordinationScopesBy": {}
   },
@@ -916,7 +916,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#5 s2-mid \u00b7 score 6.91 \u00b7 35% cells fail"
+    "title": "#5 s2-mid \u00b7 score 6.91"
    },
    "coordinationScopesBy": {}
   },
@@ -939,7 +939,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#6 s2-bot \u00b7 score 6.91 \u00b7 33% cells fail"
+    "title": "#6 s2-bot \u00b7 score 6.91"
    },
    "coordinationScopesBy": {}
   },
@@ -962,7 +962,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#7 s4-bot \u00b7 score 6.64 \u00b7 46% cells fail"
+    "title": "#7 s4-bot \u00b7 score 6.64"
    },
    "coordinationScopesBy": {}
   },
@@ -985,7 +985,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#8 s1-bot \u00b7 score 6.09 \u00b7 36% cells fail"
+    "title": "#8 s1-bot \u00b7 score 6.09"
    },
    "coordinationScopesBy": {}
   },
@@ -1008,7 +1008,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#9 s4-mid \u00b7 score 5.64 \u00b7 45% cells fail"
+    "title": "#9 s4-mid \u00b7 score 5.64"
    },
    "coordinationScopesBy": {}
   },
@@ -1031,7 +1031,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#10 s1-top \u00b7 score 5.55 \u00b7 37% cells fail"
+    "title": "#10 s1-top \u00b7 score 5.55"
    },
    "coordinationScopesBy": {}
   },
@@ -1054,7 +1054,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#11 s3-bot \u00b7 score 5.45 \u00b7 36% cells fail"
+    "title": "#11 s3-bot \u00b7 score 5.45"
    },
    "coordinationScopesBy": {}
   },
@@ -1077,7 +1077,7 @@
    "w": 3,
    "h": 3,
    "props": {
-    "title": "#12 (best) s1-mid \u00b7 score 4.64 \u00b7 36% cells fail"
+    "title": "#12 (best) s1-mid \u00b7 score 4.64"
    },
    "coordinationScopesBy": {}
   },

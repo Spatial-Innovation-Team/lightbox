@@ -134,7 +134,7 @@ One row per section. See [`examples/section_ranking.csv`](examples/section_ranki
 | `section` | yes | Name shown in the panel title |
 | `uid` | yes | File prefix of the section's OME-TIFFs |
 | `qc_score_mean_rank` | yes | Composite score, where higher is worse. Sets the initial worst-to-best order |
-| `pct_cells_flagged` | no | Percentage of failing cells, added to the panel titles |
+| `pct_cells_flagged` | no | Percentage of failing cells, available as a sort metric |
 | any other numeric column | no | Appears in the sort panel automatically |
 
 Values must not contain commas, because the viewer uses a simple CSV parser.

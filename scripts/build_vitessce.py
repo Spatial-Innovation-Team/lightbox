@@ -77,8 +77,7 @@ vc = VitessceConfig(schema_version="1.0.17", name=args.name)
 views, dsets = [], []
 for i, r in ranking.iterrows():
     tag = "worst" if i == 0 else ("best" if i == len(ranking) - 1 else "")
-    failing = f" · {r.pct_cells_flagged:.0f}% cells fail" if "pct_cells_flagged" in ranking else ""
-    title = f"#{i+1}{' (' + tag + ')' if tag else ''} {r.section} · score {r.qc_score_mean_rank:.2f}{failing}"
+    title = f"#{i+1}{' (' + tag + ')' if tag else ''} {r.section} · score {r.qc_score_mean_rank:.2f}"
     ds = vc.add_dataset(name=title).add_object(ImageOmeTiffWrapper(img_url=f"{base}/{r.uid}_img.ome.tif"))
     ds.add_object(ImageOmeTiffWrapper(img_url=f"{base}/{r.uid}_genes.ome.tif"))
     ds.add_object(ObsSegmentationsOmeTiffWrapper(img_url=f"{base}/{r.uid}_seg.ome.tif", obs_types_from_channel_names=True))
