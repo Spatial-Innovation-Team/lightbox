@@ -1,0 +1,13 @@
+# Exported images and viewer data are too large for git
+*.ome.tif
+*.ome.tiff
+*.zarr/
+data/
+
+logs/
+__pycache__/
+.venv/
+.DS_Store
+*_loaded.png
+*_zoomed.png
+*_sorted.png

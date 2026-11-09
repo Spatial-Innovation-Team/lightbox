@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QC Grid Viewer</title>
+<!-- Serve next to config.json and section_ranking.csv; scripts/build_vitessce.py installs it there. -->
+<style>
+  html, body, #root { height: 100%; margin: 0; background: #1a1a1a; }
+  #msg { color: #ddd; font: 14px system-ui, sans-serif; padding: 24px; }
+  .qc-sort { box-sizing: border-box; height: 100%; overflow: auto; padding: 10px 12px; color: #ddd;
+             background: #222; border-radius: 4px; font: 13px system-ui, sans-serif; }
+  .qc-sort label { display: block; margin-bottom: 3px; color: #aaa; font-size: 12px; }
+  .qc-sort select { width: 100%; padding: 4px; margin-bottom: 8px; color: #eee; background: #333;
+                    border: 1px solid #555; border-radius: 3px; font: inherit; }
+  .qc-order { display: flex; gap: 4px; }
+  .qc-order button { flex: 1; padding: 4px; color: #ccc; background: #333; border: 1px solid #555;
+                     border-radius: 3px; font: inherit; cursor: pointer; }
+  .qc-order button[aria-pressed="true"] { color: #111; background: #9ec5fe; border-color: #9ec5fe; }
+  .qc-hint { margin: 6px 0 0; color: #aaa; font-size: 12px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "react": "https://esm.sh/react@18.2.0",
+  "react/jsx-runtime": "https://esm.sh/react@18.2.0/jsx-runtime",
+  "react-dom": "https://esm.sh/react-dom@18.2.0",
+  "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+  "vitessce": "https://unpkg.com/vitessce@4.1.2"
+} }
+</script>
+</head>
+<body>
+<div id="root"><div id="msg">Loading…</div></div>
+<script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { Vitessce, PluginViewType } from 'vitessce';
+
+const e = React.createElement;
+const SORT_VIEW = 'qcSortPanel';
+
+// Display settings for known columns of section_ranking.csv. Other numeric columns are listed under their column name.
+// better: which end of the metric means good segmentation; null = no good or bad direction.
+const KNOWN_METRICS = [
+  { key: 'qc_score_mean_rank', label: 'QC score (mean rank)', digits: 2, better: 'low' },
+  { key: 'pct_cells_flagged', label: '% cells failing QC', digits: 1, unit: '%', better: 'low' },
+  { key: 'n_cells', label: 'Number of cells', digits: 0, better: null },
+  { key: 'median_tx_per_cell', label: 'Median transcripts per cell', digits: 0, better: 'high' },
+  { key: 'pct_unassigned_tx', label: '% unassigned transcripts', digits: 1, unit: '%', better: 'low' },
+  { key: 'pct_no_nucleus', label: '% cells without nucleus', digits: 1, unit: '%', better: 'low' },
+  { key: 'pct_low_nuc_cell_sim', label: '% low nucleus–cell similarity', digits: 1, unit: '%', better: 'low' },
+  { key: 'pct_low_nuc_cyto_sim', label: '% low nucleus–cytoplasm similarity', digits: 1, unit: '%', better: 'low' },
+  { key: 'median_border_admixture', label: 'Median border admixture', digits: 3, better: 'low' },
+  { key: 'pct_border_admixture', label: '% cells with border admixture', digits: 1, unit: '%', better: 'low' },
+  { key: 'connectedness', label: 'Cluster connectedness', digits: 3, better: 'high' },
+  { key: 'silhouette', label: 'Silhouette score', digits: 3, better: 'high' },
+  { key: 'purity', label: 'Cluster purity', digits: 3, better: 'high' },
+  { key: 'ari', label: 'Cluster stability (ARI)', digits: 3, better: 'high' },
+];
+const ID_COLUMNS = ['section', 'uid'];
+let METRICS = [];
+const metricOf = key => METRICS.find(m => m.key === key);
+
+function metricsFor(ranking) {
+  const columns = Object.keys(ranking[0]).filter(c => !ID_COLUMNS.includes(c)
+    && ranking.every(r => r[c] === '' || !Number.isNaN(Number(r[c]))));
+  const known = KNOWN_METRICS.filter(m => columns.includes(m.key));
+  const extra = columns.filter(c => !KNOWN_METRICS.some(m => m.key === c))
+    .map(key => ({ key, label: key, digits: 3, better: null }));
+  return [...known, ...extra];
+}
+
+// The sort choice lives outside Vitessce so it survives the remount on every re-sort.
+let sort = { metric: 'qc_score_mean_rank', dir: 'desc' };
+const listeners = new Set();
+const subscribe = fn => { listeners.add(fn); return () => listeners.delete(fn); };
+const getSort = () => sort;
+const setSort = patch => { sort = { ...sort, ...patch }; listeners.forEach(fn => fn()); };
+
+function hint({ metric, dir }) {
+  const { better } = metricOf(metric);
+  const end = dir === 'asc' ? 'Lowest' : 'Highest';
+  if (!better) return `${end} value first`;
+  const bestFirst = (better === 'low') === (dir === 'asc');
+  return `${end} value first (${bestFirst ? 'best' : 'worst'} sections first)`;
+}
+
+function SortPanel() {
+  const current = React.useSyncExternalStore(subscribe, getSort);
+  const orderButton = (dir, text) => e('button', {
+    type: 'button', 'aria-pressed': current.dir === dir, onClick: () => setSort({ dir }),
+  }, text);
+  return e('div', { className: 'qc-sort' },
+    e('label', { htmlFor: 'qc-metric' }, 'Sort sections by QC metric'),
+    e('select', { id: 'qc-metric', value: current.metric, onChange: ev => setSort({ metric: ev.target.value }) },
+      METRICS.map(m => e('option', { key: m.key, value: m.key }, m.label))),
+    e('div', { className: 'qc-order' },
+      orderButton('asc', 'Ascending'), orderButton('desc', 'Descending')),
+    e('p', { className: 'qc-hint' }, hint(current)));
+}
+
+const pluginViewTypes = [new PluginViewType(SORT_VIEW, SortPanel, [])];
+
+function parseCsv(text) {
+  const [header, ...lines] = text.trim().split(/\r?\n/).map(l => l.split(','));
+  return lines.map(cells => Object.fromEntries(header.map((h, i) => [h, cells[i]])));
+}
+
+function value(row, key) {
+  const raw = row[key];
+  return raw === undefined || raw === '' ? NaN : Number(raw);
+}
+
+function format(row, m) {
+  const v = value(row, m.key);
+  return Number.isNaN(v) ? 'n/a' : `${v.toFixed(m.digits)}${m.unit || ''}`;
+}
+
+function rowsByDataset(config, ranking) {
+  const byUid = new Map(ranking.map(r => [r.uid, r]));
+  const result = new Map();
+  for (const dataset of config.datasets) {
+    const match = dataset.files[0].url.match(/([^/]+)_img\.ome\.tiff?$/);
+    const row = match && byUid.get(match[1]);
+    if (!row) throw new Error(`No row in section_ranking.csv for dataset ${dataset.uid}`);
+    result.set(dataset.uid, row);
+  }
+  return result;
+}
+
+// Adds the sort panel above the layer controller, and records the grid slots of the image panels.
+function prepare(config) {
+  const next = structuredClone(config);
+  const controller = next.layout.find(v => v.component === 'layerControllerBeta');
+  const panelHeight = Math.ceil(controller.h / 6); // grid rows scale with the number of sections
+  next.layout.push({ component: SORT_VIEW, coordinationScopes: {}, x: controller.x, y: 0, w: controller.w, h: panelHeight });
+  controller.y = panelHeight;
+  controller.h -= panelHeight;
+  const slots = next.layout.filter(v => v.component === 'spatialBeta')
+    .map(({ x, y, w, h }) => ({ x, y, w, h }))
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  return { prepared: next, slots };
+}
+
+// Rearranges the panels of a config. Starting from the live config keeps the user's layer settings and each section's camera.
+function arrange(live, slots, datasetRows, { metric, dir }) {
+  const next = structuredClone(live);
+  const m = metricOf(metric);
+  const sign = dir === 'asc' ? 1 : -1;
+  const compare = (a, b) => {
+    const [va, vb] = [value(datasetRows.get(a.coordinationScopes.dataset), metric),
+                      value(datasetRows.get(b.coordinationScopes.dataset), metric)];
+    if (Number.isNaN(va) || Number.isNaN(vb)) return Number.isNaN(va) - Number.isNaN(vb); // missing values last
+    return sign * (va - vb);
+  };
+  const failing = metricOf('pct_cells_flagged');
+  next.layout.filter(v => v.component === 'spatialBeta').sort(compare).forEach((view, i) => {
+    const row = datasetRows.get(view.coordinationScopes.dataset);
+    const suffix = !failing || metric === failing.key ? '' : ` · ${value(row, failing.key).toFixed(0)}% cells fail`;
+    const title = `#${i + 1} ${row.section} · ${m.label} ${format(row, m)}${suffix}`;
+    Object.assign(view, slots[i]);
+    view.props = { ...view.props, title };
+    next.datasets.find(d => d.uid === view.coordinationScopes.dataset).name = title;
+  });
+  next.name = `SegTraQ QC, sorted by ${m.label} (${dir === 'asc' ? 'ascending' : 'descending'})`;
+  next.uid = `${metric}-${dir}`; // a new uid makes Vitessce load the rearranged config
+  return next;
+}
+
+function App({ prepared, slots, datasetRows }) {
+  const current = React.useSyncExternalStore(subscribe, getSort);
+  const live = React.useRef(prepared);
+  const config = React.useMemo(
+    () => arrange(live.current, slots, datasetRows, current), [current, slots, datasetRows]);
+  const [height, setHeight] = React.useState(window.innerHeight);
+  React.useEffect(() => {
+    const onResize = () => setHeight(window.innerHeight);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const onConfigChange = React.useCallback(c => { live.current = c; }, []);
+  return e(Vitessce, { config, height, theme: 'dark', onConfigChange, pluginViewTypes });
+}
+
+async function fetchOk(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+  return response;
+}
+
+const root = createRoot(document.getElementById('root'));
+try {
+  const [config, csv] = await Promise.all([
+    fetchOk('config.json').then(r => r.json()),
+    fetchOk('section_ranking.csv').then(r => r.text()),
+  ]);
+  const ranking = parseCsv(csv);
+  METRICS = metricsFor(ranking);
+  const datasetRows = rowsByDataset(config, ranking);
+  root.render(e(App, { ...prepare(config), datasetRows }));
+} catch (err) {
+  root.render(e('div', { id: 'msg' }, `Could not load the viewer: ${err.message}`));
+}
+</script>
+</body>
+</html>
