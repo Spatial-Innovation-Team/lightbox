@@ -7,6 +7,7 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 - **One panel per section** in a 3-column grid, titled with its rank and metric value
 - **Sort panel**: choose any QC metric and ascending or descending order, and the sections rearrange
 - **Custom QC score**: combine several metrics with your own weights, preview the ranking, then apply it to the grid
+- **Saved score versions**: name scores, switch between them, and compare two rankings side by side with arrows
 - **One shared layer controller** for channels, contrast and segmentation overlays across all panels
 - **Independent pan and zoom**: only the panel under the pointer moves
 - **Same contrast everywhere**: channel windows are pooled over all sections, so panels are directly comparable
@@ -101,6 +102,15 @@ The score runs from 0 to 1 and **higher is better**, which is the opposite of `q
 The ranking list updates as you edit, and the grid doesn't change until you press **Apply order to panels**. The score is then available as `Custom QC score` in the metric dropdown until the page is reloaded.
 
 Because the scaling is relative to the sections in the table, a score is only comparable within one set of sections.
+
+### Saving and comparing scores
+
+Next to the **+** are two more buttons:
+
+- **Save** asks for a name and stores the score in your browser, so it's still there after a reload. Saved scores belong to this browser and this set of sections, and aren't shared with other people. Saving a changed score under a new name keeps the original as a separate version.
+- **Compare** lets you pick two scores: any saved score, or the current one, which doesn't have to be saved. The two rankings appear side by side, with an arrow from each section on the left to its place on the right. The arrows are green for sections that move up, red for down, and grey for no change. If you compare the current score, the rankings and arrows update as you edit it.
+
+`< name >` next to the heading switches between versions. A `.` after the name, as in `< name . >`, means the version has changes that aren't saved. Each version keeps its unsaved changes while you switch.
 
 ## Input files
 
