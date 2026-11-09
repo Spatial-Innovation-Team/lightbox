@@ -524,11 +524,9 @@ function arrange(live, slots, datasetRows, { metric, dir, revision }) {
   const m = metricOf(metric);
   const metricValue = view => value(datasetRows.get(view.coordinationScopes.dataset), metric);
   const compare = (a, b) => compareValues(metricValue(a), metricValue(b), dir);
-  const failing = metricOf('pct_cells_flagged');
   next.layout.filter(v => v.component === 'spatialBeta').sort(compare).forEach((view, i) => {
     const row = datasetRows.get(view.coordinationScopes.dataset);
-    const suffix = !failing || metric === failing.key ? '' : ` · ${value(row, failing.key).toFixed(0)}% cells fail`;
-    const title = `#${i + 1} ${row.section} · ${m.label} ${format(row, m)}${suffix}`;
+    const title = `#${i + 1} ${row.section} · ${m.label} ${format(row, m)}`;
     Object.assign(view, slots[i]);
     view.props = { ...view.props, title };
     next.datasets.find(d => d.uid === view.coordinationScopes.dataset).name = title;
