@@ -15,9 +15,38 @@
                     border: 1px solid #555; border-radius: 3px; font: inherit; }
   .qc-order { display: flex; gap: 4px; }
   .qc-order button { flex: 1; padding: 4px; color: #ccc; background: #333; border: 1px solid #555;
-                     border-radius: 3px; font: inherit; cursor: pointer; }
+                     border-radius: 3px; font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
   .qc-order button[aria-pressed="true"] { color: #111; background: #9ec5fe; border-color: #9ec5fe; }
   .qc-hint { margin: 6px 0 0; color: #aaa; font-size: 12px; }
+  .qc-custom { position: fixed; z-index: 1000; top: 8px; right: calc(25% + 8px); box-sizing: border-box;
+               display: flex; flex-direction: column; width: min(460px, 70vw); max-height: calc(100vh - 16px);
+               color: #ddd; background: #262626; border: 1px solid #555; border-radius: 6px;
+               box-shadow: 0 8px 24px rgba(0, 0, 0, .6); font: 13px system-ui, sans-serif; }
+  .qc-custom header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 0; }
+  .qc-custom h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .qc-close { padding: 0 6px; color: #ccc; background: none; border: 0; font-size: 18px; cursor: pointer; }
+  .qc-custom-body { overflow: auto; padding: 8px 12px; }
+  .qc-custom-body > p { margin: 0 0 8px; color: #aaa; font-size: 12px; }
+  .qc-row { display: grid; grid-template-columns: 1fr 64px 104px; gap: 8px; align-items: center; padding: 2px 0; }
+  .qc-row label { display: flex; gap: 6px; align-items: center; }
+  .qc-row-head { color: #aaa; font-size: 12px; }
+  .qc-row input[type="number"] { box-sizing: border-box; width: 100%; padding: 2px 4px; color: #eee; background: #333;
+                                 border: 1px solid #555; border-radius: 3px; font: inherit; }
+  .qc-row input:disabled, .qc-row button:disabled { opacity: .4; }
+  .qc-direction { display: flex; gap: 2px; }
+  .qc-direction button { flex: 1; padding: 2px; color: #ccc; background: #333; border: 1px solid #555;
+                         border-radius: 3px; font: inherit; cursor: pointer; }
+  .qc-direction button[aria-pressed="true"] { color: #111; background: #9ec5fe; border-color: #9ec5fe; }
+  .qc-custom h3 { margin: 12px 0 4px; font-size: 13px; font-weight: 600; }
+  .qc-status { margin: 8px 0 0; color: #f4b183; font-size: 12px; }
+  .qc-rank { margin: 0; padding: 0; list-style: none; }
+  .qc-rank li { display: flex; gap: 8px; padding: 1px 0; font-variant-numeric: tabular-nums; }
+  .qc-rank .qc-pos { width: 2em; color: #aaa; text-align: right; }
+  .qc-rank .qc-score { margin-left: auto; }
+  .qc-custom footer { padding: 8px 12px 12px; border-top: 1px solid #444; }
+  .qc-apply { width: 100%; padding: 6px; color: #111; background: #9ec5fe; border: 0; border-radius: 3px;
+              font: inherit; font-weight: 600; cursor: pointer; }
+  .qc-apply:disabled { color: #888; background: #444; cursor: default; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -71,11 +100,16 @@ function metricsFor(ranking) {
 }
 
 // The sort choice lives outside Vitessce so it survives the remount on every re-sort.
-let sort = { metric: 'qc_score_mean_rank', dir: 'desc' };
+// revision changes when custom scores are re-applied, because the metric and direction may then stay the same.
+let sort = { metric: 'qc_score_mean_rank', dir: 'desc', revision: 0 };
+let builderOpen = false;
 const listeners = new Set();
 const subscribe = fn => { listeners.add(fn); return () => listeners.delete(fn); };
+const notify = () => listeners.forEach(fn => fn());
 const getSort = () => sort;
-const setSort = patch => { sort = { ...sort, ...patch }; listeners.forEach(fn => fn()); };
+const setSort = patch => { sort = { ...sort, ...patch }; notify(); };
+const getBuilderOpen = () => builderOpen;
+const setBuilderOpen = open => { builderOpen = open; notify(); };
 
 function hint({ metric, dir }) {
   const { better } = metricOf(metric);
@@ -95,11 +129,106 @@ function SortPanel() {
     e('select', { id: 'qc-metric', value: current.metric, onChange: ev => setSort({ metric: ev.target.value }) },
       METRICS.map(m => e('option', { key: m.key, value: m.key }, m.label))),
     e('div', { className: 'qc-order' },
-      orderButton('asc', 'Ascending'), orderButton('desc', 'Descending')),
+      orderButton('asc', 'Ascending'), orderButton('desc', 'Descending'),
+      e('button', { type: 'button', onClick: () => setBuilderOpen(true) }, 'Custom score…')),
     e('p', { className: 'qc-hint' }, hint(current)));
 }
 
 const pluginViewTypes = [new PluginViewType(SORT_VIEW, SortPanel, [])];
+
+const CUSTOM_METRIC = { key: '__custom_qc_score', label: 'Custom QC score', digits: 3, better: 'high' };
+
+// Returns { items, problem }: the score definition, or the reason it can't be computed yet.
+function validateForm(form) {
+  const chosen = METRICS.filter(m => m.key !== CUSTOM_METRIC.key && form[m.key].selected);
+  if (!chosen.length) return { problem: 'Select at least one metric.' };
+  const items = chosen.map(m => ({
+    key: m.key, label: m.label, direction: form[m.key].direction,
+    weight: form[m.key].weight.trim() === '' ? NaN : Number(form[m.key].weight),
+  }));
+  if (items.some(i => Number.isNaN(i.weight) || i.weight < 0 || i.weight > 1)) {
+    return { problem: 'Enter a weight between 0 and 1 for every selected metric.' };
+  }
+  const sum = items.reduce((total, i) => total + i.weight, 0);
+  if (Math.abs(sum - 1) > 1e-6) return { problem: `Weights add up to ${Number(sum.toFixed(4))}; they must add up to 1.` };
+  const undecided = items.filter(i => !i.direction).map(i => i.label);
+  if (undecided.length) return { problem: `Choose whether high or low is good for: ${undecided.join(', ')}.` };
+  return { items };
+}
+
+// Scales each metric to 0-1 across sections (1 = best section) and sums the weighted values.
+// A section missing a selected metric gets NaN. A metric with the same value everywhere contributes 0.
+function customScores(rows, items) {
+  const ranges = items.map(({ key }) => {
+    const values = rows.map(r => value(r, key)).filter(v => !Number.isNaN(v));
+    return { min: Math.min(...values), max: Math.max(...values) };
+  });
+  const scaled = (v, { min, max }, direction) => {
+    if (max === min) return Number.isNaN(v) ? NaN : 0;
+    return direction === 'high' ? (v - min) / (max - min) : (max - v) / (max - min);
+  };
+  return new Map(rows.map(row => [row, items.reduce(
+    (score, item, i) => score + item.weight * scaled(value(row, item.key), ranges[i], item.direction), 0)]));
+}
+
+function applyCustomScores(scores) {
+  scores.forEach((score, row) => { row[CUSTOM_METRIC.key] = score; });
+  if (!metricOf(CUSTOM_METRIC.key)) METRICS = [...METRICS, CUSTOM_METRIC];
+  builderOpen = false;
+  setSort({ metric: CUSTOM_METRIC.key, dir: 'desc', revision: sort.revision + 1 });
+}
+
+function MetricRow({ metric, state, onChange }) {
+  const { selected, weight, direction } = state;
+  const directionButton = (dir, text) => e('button', {
+    type: 'button', disabled: !selected, 'aria-pressed': direction === dir,
+    'aria-label': `${text} is good: ${metric.label}`, onClick: () => onChange({ direction: dir }),
+  }, text);
+  return e('div', { className: 'qc-row' },
+    e('label', null,
+      e('input', { type: 'checkbox', checked: selected, onChange: ev => onChange({ selected: ev.target.checked }) }),
+      metric.label),
+    e('input', {
+      type: 'number', min: 0, max: 1, step: 0.05, value: weight, disabled: !selected,
+      'aria-label': `Weight of ${metric.label}`, onChange: ev => onChange({ weight: ev.target.value }),
+    }),
+    e('div', { className: 'qc-direction' }, directionButton('high', 'High'), directionButton('low', 'Low')));
+}
+
+function CustomScorePanel({ rows }) {
+  const open = React.useSyncExternalStore(subscribe, getBuilderOpen);
+  const [form, setForm] = React.useState(() => Object.fromEntries(
+    METRICS.map(m => [m.key, { selected: false, weight: '', direction: m.better }])));
+  if (!open) return null;
+
+  const inputs = METRICS.filter(m => m.key !== CUSTOM_METRIC.key);
+  const update = (key, patch) => setForm(f => ({ ...f, [key]: { ...f[key], ...patch } }));
+  const { items, problem } = validateForm(form);
+  const scores = items ? customScores(rows, items) : null;
+  const ranked = scores ? [...rows].sort((a, b) => compareValues(scores.get(a), scores.get(b), 'desc')) : [];
+
+  return e('section', { className: 'qc-custom', 'aria-label': 'Custom QC score' },
+    e('header', null,
+      e('h2', null, 'Custom QC score'),
+      e('button', { type: 'button', className: 'qc-close', 'aria-label': 'Close', onClick: () => setBuilderOpen(false) }, '×')),
+    e('div', { className: 'qc-custom-body' },
+      e('p', null, 'Each metric is min-max scaled across sections so that 1 is the best section and 0 the worst. '
+        + 'The score is the sum of weight × scaled value, so a higher score is better.'),
+      e('div', { className: 'qc-row qc-row-head' }, e('span', null, 'Metric'), e('span', null, 'Weight'), e('span', null, 'Good when')),
+      inputs.map(m => e(MetricRow, { key: m.key, metric: m, state: form[m.key], onChange: patch => update(m.key, patch) })),
+      problem && e('p', { className: 'qc-status', role: 'status' }, problem),
+      scores && e('h3', null, 'Ranking (best first)'),
+      scores && e('ol', { className: 'qc-rank' }, ranked.map((row, i) => {
+        const score = scores.get(row);
+        return e('li', { key: row.uid },
+          e('span', { className: 'qc-pos' }, i + 1),
+          e('span', null, row.section),
+          e('span', { className: 'qc-score' }, Number.isNaN(score) ? 'n/a' : score.toFixed(CUSTOM_METRIC.digits)));
+      }))),
+    e('footer', null,
+      e('button', { type: 'button', className: 'qc-apply', disabled: !scores, onClick: () => applyCustomScores(scores) },
+        'Apply order to panels')));
+}
 
 function parseCsv(text) {
   const [header, ...lines] = text.trim().split(/\r?\n/).map(l => l.split(','));
@@ -109,6 +238,12 @@ function parseCsv(text) {
 function value(row, key) {
   const raw = row[key];
   return raw === undefined || raw === '' ? NaN : Number(raw);
+}
+
+// Missing values always sort last.
+function compareValues(a, b, dir) {
+  if (Number.isNaN(a) || Number.isNaN(b)) return Number.isNaN(a) - Number.isNaN(b);
+  return (dir === 'asc' ? 1 : -1) * (a - b);
 }
 
 function format(row, m) {
@@ -143,16 +278,11 @@ function prepare(config) {
 }
 
 // Rearranges the panels of a config. Starting from the live config keeps the user's layer settings and each section's camera.
-function arrange(live, slots, datasetRows, { metric, dir }) {
+function arrange(live, slots, datasetRows, { metric, dir, revision }) {
   const next = structuredClone(live);
   const m = metricOf(metric);
-  const sign = dir === 'asc' ? 1 : -1;
-  const compare = (a, b) => {
-    const [va, vb] = [value(datasetRows.get(a.coordinationScopes.dataset), metric),
-                      value(datasetRows.get(b.coordinationScopes.dataset), metric)];
-    if (Number.isNaN(va) || Number.isNaN(vb)) return Number.isNaN(va) - Number.isNaN(vb); // missing values last
-    return sign * (va - vb);
-  };
+  const metricValue = view => value(datasetRows.get(view.coordinationScopes.dataset), metric);
+  const compare = (a, b) => compareValues(metricValue(a), metricValue(b), dir);
   const failing = metricOf('pct_cells_flagged');
   next.layout.filter(v => v.component === 'spatialBeta').sort(compare).forEach((view, i) => {
     const row = datasetRows.get(view.coordinationScopes.dataset);
@@ -163,7 +293,7 @@ function arrange(live, slots, datasetRows, { metric, dir }) {
     next.datasets.find(d => d.uid === view.coordinationScopes.dataset).name = title;
   });
   next.name = `SegTraQ QC, sorted by ${m.label} (${dir === 'asc' ? 'ascending' : 'descending'})`;
-  next.uid = `${metric}-${dir}`; // a new uid makes Vitessce load the rearranged config
+  next.uid = `${metric}-${dir}-${revision}`; // a new uid makes Vitessce load the rearranged config
   return next;
 }
 
@@ -179,7 +309,9 @@ function App({ prepared, slots, datasetRows }) {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   const onConfigChange = React.useCallback(c => { live.current = c; }, []);
-  return e(Vitessce, { config, height, theme: 'dark', onConfigChange, pluginViewTypes });
+  return e(React.Fragment, null,
+    e(Vitessce, { config, height, theme: 'dark', onConfigChange, pluginViewTypes }),
+    e(CustomScorePanel, { rows: [...datasetRows.values()] }));
 }
 
 async function fetchOk(url) {
