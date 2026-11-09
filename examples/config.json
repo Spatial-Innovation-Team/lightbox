@@ -1,6 +1,6 @@
 {
  "version": "1.0.17",
- "name": "SegTraQ QC \u2013 Xenium breast biomarkers (1 mm centre crops, worst \u2192 best)",
+ "name": "SegTraQ QC \u2013 Xenium breast biomarkers",
  "description": "",
  "datasets": [
   {
@@ -12,6 +12,13 @@
      "url": "http://localhost:8791/NluumPgIJBAk8b3u0001_img.ome.tif",
      "coordinationValues": {
       "fileUid": "image"
+     }
+    },
+    {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/NluumPgIJBAk8b3u0001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
      }
     },
     {
@@ -38,6 +45,13 @@
      }
     },
     {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/yPN7hOjFU3JihgKS0001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
+     }
+    },
+    {
      "fileType": "obsSegmentations.ome-tiff",
      "url": "http://localhost:8791/yPN7hOjFU3JihgKS0001_seg.ome.tif",
      "options": {
@@ -58,6 +72,13 @@
      "url": "http://localhost:8791/XXeyNnBTewPiLRTH0001_img.ome.tif",
      "coordinationValues": {
       "fileUid": "image"
+     }
+    },
+    {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/XXeyNnBTewPiLRTH0001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
      }
     },
     {
@@ -84,6 +105,13 @@
      }
     },
     {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/Y6xbzGEQBvGGxIz30001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
+     }
+    },
+    {
      "fileType": "obsSegmentations.ome-tiff",
      "url": "http://localhost:8791/Y6xbzGEQBvGGxIz30001_seg.ome.tif",
      "options": {
@@ -104,6 +132,13 @@
      "url": "http://localhost:8791/dNKJ7pgFj8SVgwaf0001_img.ome.tif",
      "coordinationValues": {
       "fileUid": "image"
+     }
+    },
+    {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/dNKJ7pgFj8SVgwaf0001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
      }
     },
     {
@@ -130,6 +165,13 @@
      }
     },
     {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/2ZdD7abGEZBfjb500001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
+     }
+    },
+    {
      "fileType": "obsSegmentations.ome-tiff",
      "url": "http://localhost:8791/2ZdD7abGEZBfjb500001_seg.ome.tif",
      "options": {
@@ -150,6 +192,13 @@
      "url": "http://localhost:8791/9LMFX39bVnIxqjN10001_img.ome.tif",
      "coordinationValues": {
       "fileUid": "image"
+     }
+    },
+    {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/9LMFX39bVnIxqjN10001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
      }
     },
     {
@@ -176,6 +225,13 @@
      }
     },
     {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/KjDkeTwHCZ354K6p0001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
+     }
+    },
+    {
      "fileType": "obsSegmentations.ome-tiff",
      "url": "http://localhost:8791/KjDkeTwHCZ354K6p0001_seg.ome.tif",
      "options": {
@@ -196,6 +252,13 @@
      "url": "http://localhost:8791/R8L8lvXszssMJRo40001_img.ome.tif",
      "coordinationValues": {
       "fileUid": "image"
+     }
+    },
+    {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/R8L8lvXszssMJRo40001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
      }
     },
     {
@@ -222,6 +285,13 @@
      }
     },
     {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/OZVryzDTPIeJscKV0001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
+     }
+    },
+    {
      "fileType": "obsSegmentations.ome-tiff",
      "url": "http://localhost:8791/OZVryzDTPIeJscKV0001_seg.ome.tif",
      "options": {
@@ -245,6 +315,13 @@
      }
     },
     {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/vPLoGF8ScIzFraWP0001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
+     }
+    },
+    {
      "fileType": "obsSegmentations.ome-tiff",
      "url": "http://localhost:8791/vPLoGF8ScIzFraWP0001_seg.ome.tif",
      "options": {
@@ -265,6 +342,13 @@
      "url": "http://localhost:8791/599jJLlRpryTyghy0001_img.ome.tif",
      "coordinationValues": {
       "fileUid": "image"
+     }
+    },
+    {
+     "fileType": "image.ome-tiff",
+     "url": "http://localhost:8791/599jJLlRpryTyghy0001_genes.ome.tif",
+     "coordinationValues": {
+      "fileUid": "markers"
      }
     },
     {
@@ -338,22 +422,27 @@
    "cam110": -1.9
   },
   "imageLayer": {
-   "A": "__dummy__"
+   "A": "__dummy__",
+   "B": "__dummy__"
   },
   "fileUid": {
    "A": "image",
-   "B": "segmentation"
+   "B": "markers",
+   "C": "segmentation"
   },
   "spatialLayerOpacity": {
    "A": 1.0,
-   "B": 1.0
+   "B": 1.0,
+   "C": 1.0
   },
   "spatialLayerVisible": {
    "A": true,
-   "B": true
+   "B": true,
+   "C": true
   },
   "photometricInterpretation": {
-   "A": "BlackIsZero"
+   "A": "BlackIsZero",
+   "B": "BlackIsZero"
   },
   "imageChannel": {
    "A": "__dummy__",
@@ -361,7 +450,13 @@
    "C": "__dummy__",
    "D": "__dummy__",
    "E": "__dummy__",
-   "F": "__dummy__"
+   "F": "__dummy__",
+   "G": "__dummy__",
+   "H": "__dummy__",
+   "I": "__dummy__",
+   "J": "__dummy__",
+   "K": "__dummy__",
+   "L": "__dummy__"
   },
   "spatialTargetC": {
    "A": 0,
@@ -371,7 +466,12 @@
    "E": 5,
    "F": 6,
    "G": 0,
-   "H": 1
+   "H": 1,
+   "I": 2,
+   "J": 3,
+   "K": 4,
+   "L": 5,
+   "M": 0
   },
   "spatialChannelColor": {
    "A": [
@@ -405,14 +505,39 @@
     255
    ],
    "G": [
-    255,
+    0,
     255,
     255
    ],
    "H": [
     255,
-    40,
-    40
+    255,
+    0
+   ],
+   "I": [
+    0,
+    255,
+    0
+   ],
+   "J": [
+    255,
+    128,
+    0
+   ],
+   "K": [
+    255,
+    60,
+    60
+   ],
+   "L": [
+    180,
+    120,
+    255
+   ],
+   "M": [
+    255,
+    255,
+    255
    ]
   },
   "spatialChannelVisible": {
@@ -423,7 +548,12 @@
    "E": false,
    "F": false,
    "G": true,
-   "H": true
+   "H": true,
+   "I": true,
+   "J": true,
+   "K": true,
+   "L": true,
+   "M": true
   },
   "spatialChannelOpacity": {
    "A": 1.0,
@@ -432,8 +562,13 @@
    "D": 1.0,
    "E": 1.0,
    "F": 1.0,
-   "G": 0.6,
-   "H": 0.45
+   "G": 1.0,
+   "H": 1.0,
+   "I": 1.0,
+   "J": 1.0,
+   "K": 1.0,
+   "L": 1.0,
+   "M": 0.6
   },
   "spatialChannelWindow": {
    "A": [
@@ -459,35 +594,55 @@
    "F": [
     21845,
     65535
+   ],
+   "G": [
+    0,
+    101
+   ],
+   "H": [
+    0,
+    95
+   ],
+   "I": [
+    0,
+    88
+   ],
+   "J": [
+    0,
+    99
+   ],
+   "K": [
+    0,
+    115
+   ],
+   "L": [
+    0,
+    112
    ]
   },
   "segmentationLayer": {
    "A": "__dummy__"
   },
   "segmentationChannel": {
-   "A": "__dummy__",
-   "B": "__dummy__"
+   "A": "__dummy__"
   },
   "obsType": {
-   "A": "Cells",
-   "B": "QC fail"
+   "A": "Cells"
   },
   "spatialSegmentationFilled": {
-   "A": false,
-   "B": true
+   "A": false
   },
   "spatialSegmentationStrokeWidth": {
-   "A": 1.0,
-   "B": 1.0
+   "A": 1.0
   },
   "obsColorEncoding": {
-   "A": "spatialChannelColor",
-   "B": "spatialChannelColor"
+   "A": "spatialChannelColor"
   },
   "metaCoordinationScopes": {
    "A": {
     "imageLayer": [
-     "A"
+     "A",
+     "B"
     ],
     "segmentationLayer": [
      "A"
@@ -498,16 +653,20 @@
    "A": {
     "imageLayer": {
      "fileUid": {
-      "A": "A"
+      "A": "A",
+      "B": "B"
      },
      "spatialLayerOpacity": {
-      "A": "A"
+      "A": "A",
+      "B": "B"
      },
      "spatialLayerVisible": {
-      "A": "A"
+      "A": "A",
+      "B": "B"
      },
      "photometricInterpretation": {
-      "A": "A"
+      "A": "A",
+      "B": "B"
      },
      "imageChannel": {
       "A": [
@@ -517,6 +676,14 @@
        "D",
        "E",
        "F"
+      ],
+      "B": [
+       "G",
+       "H",
+       "I",
+       "J",
+       "K",
+       "L"
       ]
      }
     },
@@ -527,7 +694,13 @@
       "C": "C",
       "D": "D",
       "E": "E",
-      "F": "F"
+      "F": "F",
+      "G": "G",
+      "H": "H",
+      "I": "I",
+      "J": "J",
+      "K": "K",
+      "L": "L"
      },
      "spatialChannelColor": {
       "A": "A",
@@ -535,7 +708,13 @@
       "C": "C",
       "D": "D",
       "E": "E",
-      "F": "F"
+      "F": "F",
+      "G": "G",
+      "H": "H",
+      "I": "I",
+      "J": "J",
+      "K": "K",
+      "L": "L"
      },
      "spatialChannelVisible": {
       "A": "A",
@@ -543,7 +722,13 @@
       "C": "C",
       "D": "D",
       "E": "E",
-      "F": "F"
+      "F": "F",
+      "G": "G",
+      "H": "H",
+      "I": "I",
+      "J": "J",
+      "K": "K",
+      "L": "L"
      },
      "spatialChannelOpacity": {
       "A": "A",
@@ -551,7 +736,13 @@
       "C": "C",
       "D": "D",
       "E": "E",
-      "F": "F"
+      "F": "F",
+      "G": "G",
+      "H": "H",
+      "I": "I",
+      "J": "J",
+      "K": "K",
+      "L": "L"
      },
      "spatialChannelWindow": {
       "A": "A",
@@ -559,58 +750,55 @@
       "C": "C",
       "D": "D",
       "E": "E",
-      "F": "F"
+      "F": "F",
+      "G": "G",
+      "H": "H",
+      "I": "I",
+      "J": "J",
+      "K": "K",
+      "L": "L"
      }
     },
     "segmentationLayer": {
      "fileUid": {
-      "A": "B"
+      "A": "C"
      },
      "spatialLayerVisible": {
-      "A": "B"
+      "A": "C"
      },
      "spatialLayerOpacity": {
-      "A": "B"
+      "A": "C"
      },
      "segmentationChannel": {
       "A": [
-       "A",
-       "B"
+       "A"
       ]
      }
     },
     "segmentationChannel": {
      "obsType": {
-      "A": "A",
-      "B": "B"
+      "A": "A"
      },
      "spatialTargetC": {
-      "A": "G",
-      "B": "H"
+      "A": "M"
      },
      "spatialChannelColor": {
-      "A": "G",
-      "B": "H"
+      "A": "M"
      },
      "spatialChannelVisible": {
-      "A": "G",
-      "B": "H"
+      "A": "M"
      },
      "spatialChannelOpacity": {
-      "A": "G",
-      "B": "H"
+      "A": "M"
      },
      "spatialSegmentationFilled": {
-      "A": "A",
-      "B": "B"
+      "A": "A"
      },
      "spatialSegmentationStrokeWidth": {
-      "A": "A",
-      "B": "B"
+      "A": "A"
      },
      "obsColorEncoding": {
-      "A": "A",
-      "B": "B"
+      "A": "A"
      }
     }
    }

@@ -2,7 +2,7 @@
 
 An interactive [Vitessce](https://vitessce.io) view for comparing the segmentation quality of many tissue sections side by side.
 
-![Twelve Xenium sections in a three-column grid, sorted by silhouette score, with the sort panel and layer controller on the right](docs/viewer.png)
+![Twelve Xenium sections in a three-column grid showing marker gene channels, with the sort panel and layer controller on the right](docs/viewer.png)
 
 - **One panel per section** in a 3-column grid, titled with its rank and metric value
 - **Sort panel**: choose any QC metric and ascending or descending order, and the sections rearrange
@@ -11,7 +11,8 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 - **One shared layer controller** for channels, contrast and segmentation overlays across all panels
 - **Independent pan and zoom**: only the panel under the pointer moves
 - **Same contrast everywhere**: channel windows are pooled over all sections, so panels are directly comparable
-- **Two segmentation overlays**: `Cells` (white outlines) and `QC fail` (red fill on failing cells only)
+- **Marker gene layer**: one transcript-density channel per gene, with the same controls as the other channels
+- **Cell outlines**: a `Cells` segmentation overlay
 
 Channel, contrast and zoom settings are kept when you re-sort.
 
@@ -22,7 +23,7 @@ It was built for [SegTraQ](https://github.com/LazDaria/SegTraQ) QC of 1 mm centr
 ```
 ├── viewer/viewer.html              the viewer page: Vitessce plus the sort panel
 ├── scripts/
-│   ├── export_vitessce.py          SpatialData zarr + per-cell QC → OME-TIFFs
+│   ├── export_vitessce.py          SpatialData zarr → image, marker gene and segmentation OME-TIFFs
 │   ├── slurm/export_array.sbatch   runs the export for every section on a SLURM cluster
 │   ├── build_vitessce.py           OME-TIFFs + ranking CSV → config.json, installs the viewer
 │   ├── serve_cors.py               local file server with CORS and byte ranges
@@ -40,25 +41,25 @@ The exported images are not in this repository (about 50 MB per section), so `ex
 - [uv](https://docs.astral.sh/uv/) to run the build script, which then installs its own dependencies
 - Python 3.10 or newer
 - A Chromium-based browser such as Chrome or Edge, with internet access (Vitessce is loaded from a CDN)
-- For the export only: a Python environment with `spatialdata`, `tifffile`, `numpy` and `pandas`
+- For the export only: a Python environment with `spatialdata`, `tifffile`, `numpy`, `pandas` and `scipy`
 
 ## Usage
 
 ### 1. Export each section to OME-TIFF
 
 ```bash
-python scripts/export_vitessce.py <section.zarr> <cells.parquet> data/<uid>
+python scripts/export_vitessce.py <section.zarr> data/<uid>
 ```
 
-This writes `data/<uid>_img.ome.tif` and `data/<uid>_seg.ome.tif`. To run all sections on a SLURM cluster:
+This writes `data/<uid>_img.ome.tif`, `data/<uid>_genes.ome.tif` and `data/<uid>_seg.ome.tif`. To run all sections on a SLURM cluster:
 
 ```bash
-export DATA_DIR=/path/to/zarrs CELLS_DIR=/path/to/qc_results OUT_DIR=/path/to/output CONDA_ENV=/path/to/env
+export DATA_DIR=/path/to/zarrs OUT_DIR=/path/to/output CONDA_ENV=/path/to/env
 mkdir -p logs
 sbatch -a 0-$(( $(ls -d "$DATA_DIR"/*.zarr | wc -l) - 1 )) -p <partition> scripts/slurm/export_array.sbatch
 ```
 
-The script expects `$CELLS_DIR/<uid>/cells.parquet` for each `$DATA_DIR/<uid>.zarr`. If you ran the export on a cluster, copy the OME-TIFFs to a local `data/` folder.
+If you ran the export on a cluster, copy the OME-TIFFs to a local `data/` folder.
 
 ### 2. Build the viewer
 
@@ -112,6 +113,16 @@ Next to the **+** are two more buttons:
 
 `< name >` next to the heading switches between versions. A `.` after the name, as in `< name . >`, means the version has changes that aren't saved. Each version keeps its unsaved changes while you switch.
 
+## Marker gene layer
+
+The export bins each gene's transcripts (quality value of at least 20) onto the image grid and smooths them slightly, one channel per gene, in `<uid>_genes.ome.tif`. They appear as a separate **Marker genes** layer in the layer controller.
+
+| Preset channels | Other channels in the file |
+|---|---|
+| EPCAM (epithelial), KRT5 (basal), CD3E (T cells), CD68 (macrophages), ACTA2 (smooth muscle), PECAM1 (endothelial) | MS4A1 (B cells), ESR1, PGR, ERBB2, MKI67, GATA3 |
+
+Viv draws at most 6 channels per image layer. To see a gene that isn't preset, choose it from a channel's dropdown in the **Marker genes** layer, then lower that channel's upper contrast slider, because Vitessce resets it to the full range. To see the markers clearly in the overview, hide the **Cells** and **Morphology and H&E** layers with their eye icons. Channel intensities show relative transcript density, and each gene's contrast is shared across sections.
+
 ## Input files
 
 ### `section_ranking.csv`
@@ -128,28 +139,14 @@ One row per section. See [`examples/section_ranking.csv`](examples/section_ranki
 
 Values must not contain commas, because the viewer uses a simple CSV parser.
 
-### `cells.parquet` (export step only)
-
-One row per cell, with these columns:
-
-| Column | Used for |
-|---|---|
-| `cell_labels` | Links the row to the id in the cell label image |
-| `transcript_count` | QC rule |
-| `num_nuclei` | QC rule |
-| `similarity_nucleus_cell_p_value` | QC rule |
-| `border_admixture_p_value` | QC rule |
-
-A cell fails QC if it has fewer than 10 transcripts, has no nucleus, or has a p-value below 0.05 in either test.
-
 ## Adapting to your data
 
 | To change | Edit |
 |---|---|
 | Crop size, pixel size, downsampling | `SIZE_UM`, `PX`, `DS` in `export_vitessce.py` |
 | SpatialData element names (`he_image`, `morphology_focus`, `cell_labels`, `table`) | `export_vitessce.py` |
-| QC fail rule | `fail = ...` in `export_vitessce.py` |
-| Channels shown by default, and their colors | `PRESET_CHANNELS` in `build_vitessce.py` |
+| Marker genes in the file | `MARKER_GENES` in `export_vitessce.py` |
+| Channels shown by default, and their colors | `PRESET_CHANNELS` and `PRESET_MARKERS` in `build_vitessce.py` |
 | Initial framing of each panel | `CAMERA` in `build_vitessce.py` |
 | Panels per row | `COLUMNS` in `build_vitessce.py` |
 | Metric labels, decimals, default good direction | `KNOWN_METRICS` in `viewer/viewer.html` |
@@ -172,7 +169,7 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 
 | Symptom | Cause and fix |
 |---|---|
-| Panels go blank on hover or redraw, with "only 6 are allowed" in the console | Viv renders at most 6 channels per image layer. Keep `PRESET_CHANNELS` at 6 or fewer |
+| Panels go blank on hover or redraw, with "only 6 are allowed" in the console | Viv renders at most 6 channels per image layer. Keep `PRESET_CHANNELS` and `PRESET_MARKERS` at 6 or fewer each |
 | Old config keeps loading | Browser cache. The server sends `Cache-Control: no-store`, so a hard reload should clear it |
 | `Could not load the viewer: ...` | `config.json` or `section_ranking.csv` is missing from the served folder. Re-run step 2 |
 | Blank panels or network errors for the images | The file server isn't running, or its port differs from `--base-url` |
@@ -180,7 +177,7 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 | "OME-TIFF offsets JSON file is missing" in the console | Harmless; it only slows loading a little |
 | "Too many active WebGL contexts" after several re-sorts | Expected: the browser drops contexts from the panels replaced by the re-sort |
 
-The label pyramids are downsampled by striding (nearest neighbour), so cell ids stay intact at every level.
+The label pyramids are downsampled by striding (nearest neighbour), so cell ids stay intact at every level. Marker gene pyramids are averaged instead, so sparse transcripts don't disappear when zoomed out.
 
 ## Checking a render
 
