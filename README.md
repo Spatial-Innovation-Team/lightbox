@@ -79,11 +79,12 @@ To serve on a different port, pass the matching `--base-url http://localhost:<po
 
 ## Custom QC score
 
-Press **Custom score…** in the sort panel. For each metric you want to include:
+Press **Custom score…** in the sort panel. It starts with one metric:
 
-1. Tick the metric.
-2. Enter its weight. The weights of all selected metrics must add up to 1, for example 0.6 and 0.4.
+1. Choose the metric from the dropdown.
+2. Enter a weight. Weights can be any numbers of 0 or more. Each metric's share of the total is shown next to its weight, so weights of 1 and 1 give 50% and 50%.
 3. Choose whether **High** or **Low** is good. Known metrics start with the usual direction, which you can change. Others, such as cell count or your own columns, must be set by hand.
+4. Press **+** under the last metric to add another, or the bin icon to remove one. Each metric can be used once.
 
 Each metric is min-max normalized across sections, so the best section gets 1 and the worst gets 0:
 
@@ -91,7 +92,8 @@ Each metric is min-max normalized across sections, so the best section gets 1 an
 high is good:  scaled = (value - min) / (max - min)
 low is good:   scaled = (max - value) / (max - min)
 
-score = sum over selected metrics of (weight × scaled)
+share = weight / sum of all weights
+score = sum over selected metrics of (share × scaled)
 ```
 
 The score runs from 0 to 1 and **higher is better**, which is the opposite of `qc_score_mean_rank`. A metric with the same value in every section contributes 0. A section missing a selected metric gets `n/a` and is ranked last.

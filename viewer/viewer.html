@@ -19,7 +19,7 @@
   .qc-order button[aria-pressed="true"] { color: #111; background: #9ec5fe; border-color: #9ec5fe; }
   .qc-hint { margin: 6px 0 0; color: #aaa; font-size: 12px; }
   .qc-custom { position: fixed; z-index: 1000; top: 8px; right: calc(25% + 8px); box-sizing: border-box;
-               display: flex; flex-direction: column; width: min(460px, 70vw); max-height: calc(100vh - 16px);
+               display: flex; flex-direction: column; width: min(540px, 70vw); max-height: calc(100vh - 16px);
                color: #ddd; background: #262626; border: 1px solid #555; border-radius: 6px;
                box-shadow: 0 8px 24px rgba(0, 0, 0, .6); font: 13px system-ui, sans-serif; }
   .qc-custom header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 0; }
@@ -27,12 +27,16 @@
   .qc-close { padding: 0 6px; color: #ccc; background: none; border: 0; font-size: 18px; cursor: pointer; }
   .qc-custom-body { overflow: auto; padding: 8px 12px; }
   .qc-custom-body > p { margin: 0 0 8px; color: #aaa; font-size: 12px; }
-  .qc-row { display: grid; grid-template-columns: 1fr 64px 104px; gap: 8px; align-items: center; padding: 2px 0; }
-  .qc-row label { display: flex; gap: 6px; align-items: center; }
+  .qc-row { display: grid; grid-template-columns: minmax(0, 1fr) 60px 52px 92px 26px; gap: 6px; align-items: center; padding: 2px 0; }
   .qc-row-head { color: #aaa; font-size: 12px; }
-  .qc-row input[type="number"] { box-sizing: border-box; width: 100%; padding: 2px 4px; color: #eee; background: #333;
-                                 border: 1px solid #555; border-radius: 3px; font: inherit; }
-  .qc-row input:disabled, .qc-row button:disabled { opacity: .4; }
+  .qc-row select, .qc-row input[type="number"] { box-sizing: border-box; width: 100%; padding: 2px 4px; color: #eee; background: #333;
+                                                 border: 1px solid #555; border-radius: 3px; font: inherit; }
+  .qc-share { text-align: right; font-variant-numeric: tabular-nums; }
+  .qc-remove { display: flex; justify-content: center; padding: 3px; color: #ccc; background: none; border: 0; cursor: pointer; }
+  .qc-remove:disabled { opacity: .3; cursor: default; }
+  .qc-add { width: 26px; height: 26px; margin-top: 4px; padding: 0; color: #ccc; background: #333; border: 1px solid #555;
+            border-radius: 3px; font-size: 16px; line-height: 1; cursor: pointer; }
+  .qc-add:disabled { opacity: .3; cursor: default; }
   .qc-direction { display: flex; gap: 2px; }
   .qc-direction button { flex: 1; padding: 2px; color: #ccc; background: #333; border: 1px solid #555;
                          border-radius: 3px; font: inherit; cursor: pointer; }
@@ -138,22 +142,20 @@ const pluginViewTypes = [new PluginViewType(SORT_VIEW, SortPanel, [])];
 
 const CUSTOM_METRIC = { key: '__custom_qc_score', label: 'Custom QC score', digits: 3, better: 'high' };
 
-// Returns { items, problem }: the score definition, or the reason it can't be computed yet.
-function validateForm(form) {
-  const chosen = METRICS.filter(m => m.key !== CUSTOM_METRIC.key && form[m.key].selected);
-  if (!chosen.length) return { problem: 'Select at least one metric.' };
-  const items = chosen.map(m => ({
-    key: m.key, label: m.label, direction: form[m.key].direction,
-    weight: form[m.key].weight.trim() === '' ? NaN : Number(form[m.key].weight),
-  }));
-  if (items.some(i => Number.isNaN(i.weight) || i.weight < 0 || i.weight > 1)) {
-    return { problem: 'Enter a weight between 0 and 1 for every selected metric.' };
-  }
-  const sum = items.reduce((total, i) => total + i.weight, 0);
-  if (Math.abs(sum - 1) > 1e-6) return { problem: `Weights add up to ${Number(sum.toFixed(4))}; they must add up to 1.` };
-  const undecided = items.filter(i => !i.direction).map(i => i.label);
-  if (undecided.length) return { problem: `Choose whether high or low is good for: ${undecided.join(', ')}.` };
-  return { items };
+let nextRowId = 0;
+const newFormRow = metric => ({ id: nextRowId++, metric: metric.key, weight: '1', direction: metric.better });
+
+// Each weight as a fraction of all weights, or null while a weight is unusable.
+function weightShares(formRows) {
+  const weights = formRows.map(r => (r.weight.trim() === '' ? NaN : Number(r.weight)));
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  return weights.every(w => Number.isFinite(w) && w >= 0) && total > 0 ? weights.map(w => w / total) : null;
+}
+
+function formProblem(formRows, shares) {
+  if (!shares) return 'Enter a weight of 0 or more for every metric, with at least one above 0.';
+  const undecided = formRows.filter(r => !r.direction).map(r => metricOf(r.metric).label);
+  return undecided.length ? `Choose whether high or low is good for: ${undecided.join(', ')}.` : null;
 }
 
 // Scales each metric to 0-1 across sections (1 = best section) and sums the weighted values.
@@ -178,32 +180,49 @@ function applyCustomScores(scores) {
   setSort({ metric: CUSTOM_METRIC.key, dir: 'desc', revision: sort.revision + 1 });
 }
 
-function MetricRow({ metric, state, onChange }) {
-  const { selected, weight, direction } = state;
+function TrashIcon() {
+  return e('svg', {
+    viewBox: '0 0 24 24', width: 16, height: 16, fill: 'none', stroke: 'currentColor',
+    strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+  }, e('path', { d: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6' }));
+}
+
+function MetricRow({ row, options, share, canRemove, onChange, onRemove }) {
+  const { label } = metricOf(row.metric);
   const directionButton = (dir, text) => e('button', {
-    type: 'button', disabled: !selected, 'aria-pressed': direction === dir,
-    'aria-label': `${text} is good: ${metric.label}`, onClick: () => onChange({ direction: dir }),
+    type: 'button', 'aria-pressed': row.direction === dir,
+    'aria-label': `${text} is good: ${label}`, onClick: () => onChange({ direction: dir }),
   }, text);
   return e('div', { className: 'qc-row' },
-    e('label', null,
-      e('input', { type: 'checkbox', checked: selected, onChange: ev => onChange({ selected: ev.target.checked }) }),
-      metric.label),
+    e('select', {
+      value: row.metric, 'aria-label': 'Metric',
+      onChange: ev => onChange({ metric: ev.target.value, direction: metricOf(ev.target.value).better }),
+    }, options.map(m => e('option', { key: m.key, value: m.key }, m.label))),
     e('input', {
-      type: 'number', min: 0, max: 1, step: 0.05, value: weight, disabled: !selected,
-      'aria-label': `Weight of ${metric.label}`, onChange: ev => onChange({ weight: ev.target.value }),
+      type: 'number', min: 0, step: 'any', value: row.weight,
+      'aria-label': `Weight of ${label}`, onChange: ev => onChange({ weight: ev.target.value }),
     }),
-    e('div', { className: 'qc-direction' }, directionButton('high', 'High'), directionButton('low', 'Low')));
+    e('span', { className: 'qc-share', 'aria-label': `Share of ${label}` },
+      share === null ? '–' : `${Number((share * 100).toFixed(1))}%`),
+    e('div', { className: 'qc-direction' }, directionButton('high', 'High'), directionButton('low', 'Low')),
+    e('button', {
+      type: 'button', className: 'qc-remove', disabled: !canRemove, title: 'Remove metric',
+      'aria-label': `Remove ${label}`, onClick: onRemove,
+    }, e(TrashIcon)));
 }
 
 function CustomScorePanel({ rows }) {
   const open = React.useSyncExternalStore(subscribe, getBuilderOpen);
-  const [form, setForm] = React.useState(() => Object.fromEntries(
-    METRICS.map(m => [m.key, { selected: false, weight: '', direction: m.better }])));
+  const [formRows, setFormRows] = React.useState(() => [newFormRow(METRICS[0])]);
   if (!open) return null;
 
   const inputs = METRICS.filter(m => m.key !== CUSTOM_METRIC.key);
-  const update = (key, patch) => setForm(f => ({ ...f, [key]: { ...f[key], ...patch } }));
-  const { items, problem } = validateForm(form);
+  const used = new Set(formRows.map(r => r.metric));
+  const unused = inputs.filter(m => !used.has(m.key));
+  const update = (id, patch) => setFormRows(current => current.map(r => (r.id === id ? { ...r, ...patch } : r)));
+  const shares = weightShares(formRows);
+  const problem = formProblem(formRows, shares);
+  const items = problem ? null : formRows.map((r, i) => ({ key: r.metric, direction: r.direction, weight: shares[i] }));
   const scores = items ? customScores(rows, items) : null;
   const ranked = scores ? [...rows].sort((a, b) => compareValues(scores.get(a), scores.get(b), 'desc')) : [];
 
@@ -213,9 +232,20 @@ function CustomScorePanel({ rows }) {
       e('button', { type: 'button', className: 'qc-close', 'aria-label': 'Close', onClick: () => setBuilderOpen(false) }, '×')),
     e('div', { className: 'qc-custom-body' },
       e('p', null, 'Each metric is min-max scaled across sections so that 1 is the best section and 0 the worst. '
-        + 'The score is the sum of weight × scaled value, so a higher score is better.'),
-      e('div', { className: 'qc-row qc-row-head' }, e('span', null, 'Metric'), e('span', null, 'Weight'), e('span', null, 'Good when')),
-      inputs.map(m => e(MetricRow, { key: m.key, metric: m, state: form[m.key], onChange: patch => update(m.key, patch) })),
+        + 'The score is the sum of share × scaled value, so a higher score is better.'),
+      e('div', { className: 'qc-row qc-row-head' },
+        e('span', null, 'Metric'), e('span', null, 'Weight'), e('span', { className: 'qc-share' }, 'Share'),
+        e('span', null, 'Good when'), e('span')),
+      formRows.map((r, i) => e(MetricRow, {
+        key: r.id, row: r, share: shares ? shares[i] : null, canRemove: formRows.length > 1,
+        options: inputs.filter(m => m.key === r.metric || !used.has(m.key)),
+        onChange: patch => update(r.id, patch),
+        onRemove: () => setFormRows(current => current.filter(x => x.id !== r.id)),
+      })),
+      e('button', {
+        type: 'button', className: 'qc-add', disabled: !unused.length, title: 'Add metric', 'aria-label': 'Add metric',
+        onClick: () => setFormRows(current => [...current, newFormRow(unused[0])]),
+      }, '+'),
       problem && e('p', { className: 'qc-status', role: 'status' }, problem),
       scores && e('h3', null, 'Ranking (best first)'),
       scores && e('ol', { className: 'qc-rank' }, ranked.map((row, i) => {
