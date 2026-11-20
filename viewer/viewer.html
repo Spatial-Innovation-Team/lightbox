@@ -32,7 +32,7 @@
   .qc-controller { flex: 1; min-height: 0; overflow: auto; border-radius: 4px; }
   .qc-cell { min-width: 0; }
   /* LayerSync and CameraReport views have nothing to show; hide their grid items so they don't cover the image. */
-  .react-grid-item:has(.qc-hidden-view) { display: none; }
+  .react-grid-item:has(.qc-hidden-view) { display: none !important; pointer-events: none !important; }
   .qc-panel { aspect-ratio: 4 / 3; overflow: hidden; background: #111; border-radius: 4px; }
   .qc-panel-title { padding: 2px 4px 4px; overflow: hidden; color: #eee; font: 13px system-ui, sans-serif;
                     white-space: nowrap; text-overflow: ellipsis; }
