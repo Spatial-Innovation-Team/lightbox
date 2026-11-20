@@ -605,13 +605,30 @@ function LayerSync({ coordinationScopes }) {
   return null;
 }
 
-// The section's spatial view fills the first grid row; the LayerSync views sit in a second row, which the panel
-// clips out of sight.
+// ---- Camera reports -------------------------------------------------------------------------------------------
+// Vitessce doesn't call onConfigChange for pan and zoom, so an invisible plugin view reads the camera with
+// useCoordination and reports it under its reportKey. Panels use it to keep each section's camera while unmounted.
+const CAMERA_VIEW = 'qcCameraReport';
+const CAMERA_TYPES = ['spatialTargetX', 'spatialTargetY', 'spatialZoom'];
+const cameraListeners = new Map();
+
+function CameraReport({ coordinationScopes, reportKey }) {
+  const [values] = useCoordination(CAMERA_TYPES, coordinationScopes);
+  React.useEffect(() => { cameraListeners.get(reportKey)?.(values); },
+    [values.spatialTargetX, values.spatialTargetY, values.spatialZoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+// The section's spatial view fills the first grid row; the LayerSync and CameraReport views sit in a second row,
+// which the panel clips out of sight.
 function sectionConfig(base, section, layers, own, revision) {
   const sync = syncScopes(layers).map((coordinationScopes, i) => ({
     component: SYNC_VIEW, coordinationScopes, x: i % 12, y: 1, w: 1, h: 1 }));
+  const scopes = section.view.coordinationScopes;
+  const camera = { component: CAMERA_VIEW, x: sync.length % 12, y: 1, w: 1, h: 1, props: { reportKey: section.uid },
+                   coordinationScopes: Object.fromEntries(CAMERA_TYPES.map(type => [type, scopes[type]])) };
   return { ...base, name: section.uid, uid: `${section.uid}-${revision}`, datasets: [section.dataset],
-           coordinationSpace: { ...layers, ...own }, layout: [section.view, ...sync] };
+           coordinationSpace: { ...layers, ...own }, layout: [section.view, ...sync, camera] };
 }
 
 // The build script fits each section's longer side into 380 px; rescale that to the space the panel really has
@@ -661,14 +678,17 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, camer
     mo.observe(el, { childList: true, subtree: true });
     return () => { mo.disconnect(); el.querySelectorAll('canvas').forEach(loseContext); };
   }, []);
-  const onConfigChange = React.useCallback(c => {
-    cameras.set(section.uid, Object.fromEntries(OWN_TYPES.map(type => [type, c.coordinationSpace[type]])));
-  }, [section.uid, cameras]);
+  React.useEffect(() => {
+    const scopes = section.view.coordinationScopes;
+    cameraListeners.set(section.uid, values => cameras.set(section.uid, {
+      ...section.own, ...Object.fromEntries(CAMERA_TYPES.map(type => [type, { [scopes[type]]: values[type] }])) }));
+    return () => cameraListeners.delete(section.uid);
+  }, [section, cameras]);
   return e('div', { className: 'qc-cell' },
     e('div', { className: 'qc-panel-title', title }, title),
     e('div', { className: 'qc-panel', ref },
       // rowHeight instead of height: the panel shows the first grid row, minus the grid's 10 px margin.
-      config ? e(Vitessce, { config, rowHeight: height - 10, theme: 'dark', onConfigChange, pluginViewTypes })
+      config ? e(Vitessce, { config, rowHeight: height - 10, theme: 'dark', pluginViewTypes })
         : e('div', { className: 'qc-panel-idle' }, 'Scroll here to load')));
 }
 
@@ -771,7 +791,8 @@ function App({ prepared, datasetRows }) {
   const cameras = React.useRef(new Map()).current;
 
   const pluginViewTypes = React.useMemo(
-    () => [new PluginViewType(SYNC_VIEW, LayerSync, valueTypes(prepared.layers))], [prepared]);
+    () => [new PluginViewType(SYNC_VIEW, LayerSync, valueTypes(prepared.layers)),
+           new PluginViewType(CAMERA_VIEW, CameraReport, CAMERA_TYPES)], [prepared]);
 
   // Shared layer settings. Value changes (visibility, colors, contrast, opacity) are copied into the running viewers
   // by LayerSync; changes to the layer structure remount the panels.
