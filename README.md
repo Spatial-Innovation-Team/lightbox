@@ -10,6 +10,7 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 - **Any number of sections**: the grid scrolls, and only the panels on screen are drawn, so browsers don't run out of WebGL contexts
 - **Controls always in reach**: the sort panel and layer controller stay fixed on the right while you scroll
 - **Sort panel**: choose any QC metric and ascending or descending order, and the sections rearrange
+- **Group by**: group sections by one or two sample metadata columns, such as tissue, then treatment, under collapsible headers
 - **Custom QC score**: combine several metrics with your own weights, preview the ranking, then apply it to the grid
 - **Saved score versions**: name scores, switch between them, and compare two rankings side by side with arrows
 - **One shared layer controller** for channels, contrast and segmentation overlays across all panels
@@ -163,6 +164,21 @@ The local and remote port numbers in `-L local:host:remote` can differ, for exam
 
 **Sharing with others.** Each person runs their own tunnel to the same server and opens the same URL. Everyone must use the local port in `--base-url`, or you build one copy of the config per port.
 
+## Grouping sections
+
+The bar above the sections has two dropdowns: **Group by** *column* **→ then by** *column*. They list the sample metadata columns of `section_ranking.csv`. These are text columns, plus numeric columns with at most 12 different values that aren't QC metrics, such as a treatment code.
+
+- **none** (the default) shows one flat grid.
+- With a first column, sections appear under a collapsible header for each value, with the number of sections in that group. A second column adds sub-headers inside each group. The second dropdown leaves out the first column, and a second column equal to the first is ignored.
+- Groups are ordered by value, numbers in numeric order. Sections with an empty value go into a `(missing)` group at the end.
+- Inside each group, sections keep the current sort order. The `#` rank in each title is the rank over all sections, so it doesn't change when you group.
+- Click a header to collapse or expand it, or use **Expand all** and **Collapse all**. Collapsed groups don't draw their panels, so they cost no memory or WebGL contexts.
+- The grouping is stored in the page URL, for example `viewer.html?group=tissue&then=treatment`, so it survives a reload and you can send someone a link to the same view. Collapsed groups aren't stored.
+
+Panels, zoom, channels and colors are the same with or without grouping.
+
+To group by your own sample attributes, add them as columns to `section_ranking.csv`, for example `date`, `treatment` or `batch`.
+
 ## Custom QC score
 
 Press **Custom score…** in the sort panel. It starts with one metric:
@@ -220,6 +236,7 @@ One row per section. See [`examples/section_ranking.csv`](examples/section_ranki
 | `qc_score_mean_rank` | yes | Composite score, where higher is worse. Sets the initial worst-to-best order |
 | `pct_cells_flagged` | no | Percentage of failing cells, available as a sort metric |
 | any other numeric column | no | Appears in the sort panel automatically |
+| any text column, e.g. `tissue`, `treatment`, `date` | no | Sample metadata, offered under **Group by** |
 
 Values must not contain commas, because the viewer uses a simple CSV parser.
 

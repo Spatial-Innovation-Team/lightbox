@@ -8,7 +8,24 @@
 <style>
   html, body { margin: 0; background: #1a1a1a; }
   .qc-page { display: flex; align-items: flex-start; gap: 8px; padding: 8px; }
-  .qc-grid { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
+  .qc-main { flex: 1; min-width: 0; }
+  .qc-groupbar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 8px; padding: 8px 10px;
+                 color: #ccc; background: #222; border-radius: 4px; font: 13px system-ui, sans-serif; }
+  .qc-groupbar select { padding: 3px 4px; color: #eee; background: #333; border: 1px solid #555; border-radius: 3px; font: inherit; }
+  .qc-groupbar .qc-arrow { color: #888; }
+  .qc-groupbar .qc-expand { margin-left: auto; display: flex; gap: 4px; }
+  .qc-groupbar button { padding: 3px 8px; color: #ccc; background: #333; border: 1px solid #555; border-radius: 3px;
+                        font: inherit; font-size: 12px; cursor: pointer; }
+  .qc-group { margin-bottom: 10px; }
+  .qc-group .qc-group { margin: 0 0 8px 14px; }
+  .qc-group-head { display: flex; gap: 8px; align-items: baseline; width: 100%; margin: 0 0 6px; padding: 5px 8px;
+                   color: #eee; background: #262626; border: 0; border-left: 3px solid #9ec5fe; border-radius: 3px;
+                   font: 600 14px system-ui, sans-serif; text-align: left; cursor: pointer; }
+  .qc-group .qc-group .qc-group-head { background: #1f1f1f; border-left-color: #6b8fb8; font-size: 13px; }
+  .qc-group-head .qc-caret { display: inline-block; width: 1em; color: #aaa; }
+  .qc-group-head .qc-col { color: #999; font-weight: 400; }
+  .qc-group-head .qc-count { margin-left: auto; color: #aaa; font-weight: 400; font-size: 12px; }
+  .qc-grid { min-width: 0; display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
   .qc-side { position: sticky; top: 8px; flex: 0 0 25%; max-width: 420px; display: flex; flex-direction: column; gap: 8px;
              height: calc(100vh - 16px); }
   .qc-side .qc-sort { height: auto; }
@@ -621,6 +638,81 @@ function Controller({ base, controller, layers, onLayersChange }) {
   return e('div', { className: 'qc-controller', ref }, e(Vitessce, { config, height, theme: 'dark', onConfigChange }));
 }
 
+// ---- Group by -------------------------------------------------------------------------------------------------
+// Sample metadata columns: text columns, plus numeric columns with few distinct values (for example a treatment
+// code) that aren't QC metrics. Missing values form their own group, shown last.
+const MAX_NUMERIC_GROUPS = 12;
+const MISSING = '(missing)';
+
+function groupColumns(rows) {
+  const metricKeys = new Set(KNOWN_METRICS.map(m => m.key));
+  return Object.keys(rows[0]).filter(c => {
+    if (ID_COLUMNS.includes(c)) return false;
+    const values = rows.map(r => r[c]).filter(v => v !== undefined && v !== '');
+    if (values.length === 0) return false;
+    if (values.some(v => Number.isNaN(Number(v)))) return true;
+    return !metricKeys.has(c) && new Set(values).size <= MAX_NUMERIC_GROUPS;
+  });
+}
+
+// The grouping is kept in the URL (?group=<column>&then=<column>), so it survives a reload and can be shared.
+function readGrouping(columns) {
+  const params = new URLSearchParams(window.location.search);
+  const first = columns.includes(params.get('group')) ? params.get('group') : '';
+  const second = first && columns.includes(params.get('then')) && params.get('then') !== first ? params.get('then') : '';
+  return { first, second };
+}
+
+function writeGrouping({ first, second }) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('group');
+  url.searchParams.delete('then');
+  if (first) url.searchParams.set('group', first);
+  if (first && second) url.searchParams.set('then', second);
+  window.history.replaceState(null, '', url);
+}
+
+const naturalCompare = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
+
+// Splits sections (already in sort order) by a column's value, keeping the sort order inside each group.
+function splitBy(sections, column, rowOf) {
+  const groups = new Map();
+  for (const sec of sections) {
+    const raw = rowOf(sec)[column];
+    const key = raw === undefined || raw === '' ? MISSING : raw;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(sec);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === MISSING) - (b === MISSING) || naturalCompare(a, b))
+    .map(([key, items]) => ({ key, items }));
+}
+
+function GroupBar({ columns, grouping, onChange, onExpandAll }) {
+  const select = (value, onSelect, options, label) => e('select', { value, 'aria-label': label, onChange: ev => onSelect(ev.target.value) },
+    e('option', { value: '' }, 'none'),
+    options.map(c => e('option', { key: c, value: c }, c)));
+  return e('div', { className: 'qc-groupbar' },
+    e('span', null, 'Group by'),
+    select(grouping.first, first => onChange({ first, second: first === grouping.second ? '' : grouping.second }),
+      columns, 'Group by'),
+    e('span', { className: 'qc-arrow' }, '→ then by'),
+    e('span', { style: { opacity: grouping.first ? 1 : 0.4 } },
+      grouping.first
+        ? select(grouping.second, second => onChange({ ...grouping, second }), columns.filter(c => c !== grouping.first), 'Then by')
+        : e('select', { disabled: true, 'aria-label': 'Then by' }, e('option', null, 'none'))),
+    grouping.first && e('span', { className: 'qc-expand' },
+      e('button', { type: 'button', onClick: () => onExpandAll(true) }, 'Expand all'),
+      e('button', { type: 'button', onClick: () => onExpandAll(false) }, 'Collapse all')));
+}
+
+function GroupHeader({ column, value, count, open, onToggle }) {
+  return e('button', { type: 'button', className: 'qc-group-head', 'aria-expanded': open, onClick: onToggle },
+    e('span', { className: 'qc-caret' }, open ? '▾' : '▸'),
+    e('span', null, e('span', { className: 'qc-col' }, `${column}: `), value),
+    e('span', { className: 'qc-count' }, `${count} ${count === 1 ? 'section' : 'sections'}`));
+}
+
 function App({ prepared, datasetRows }) {
   const { sections, controller, base } = prepared;
   const current = React.useSyncExternalStore(subscribe, getSort);
@@ -665,18 +757,52 @@ function App({ prepared, datasetRows }) {
     const metricValue = sec => value(datasetRows.get(sec.uid), current.metric);
     return [...sections].sort((a, b) => compareValues(metricValue(a), metricValue(b), current.dir));
   }, [sections, datasetRows, current]);
-  const live = new Set(ready ? ordered.filter(sec => visible.has(sec.uid)).slice(0, MAX_LIVE).map(sec => sec.uid) : []);
+  // Grouping. Collapsed groups don't render their panels, so they don't use WebGL contexts either.
+  const rows = React.useMemo(() => [...datasetRows.values()], [datasetRows]);
+  const columns = React.useMemo(() => groupColumns(rows), [rows]);
+  const [grouping, setGroupingState] = React.useState(() => readGrouping(columns));
+  const setGrouping = next => { setGroupingState(next); writeGrouping(next); };
+  const [collapsed, setCollapsed] = React.useState(() => new Set());
+  const toggle = key => setCollapsed(prev => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const rowOf = sec => datasetRows.get(sec.uid);
+  const groups = React.useMemo(() => {
+    if (!grouping.first) return null;
+    return splitBy(ordered, grouping.first, rowOf).map(g => ({
+      ...g, sub: grouping.second ? splitBy(g.items, grouping.second, rowOf) : null,
+    }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ordered, grouping]);
+  const expandAll = open => setCollapsed(open || !groups ? new Set()
+    : new Set(groups.flatMap(g => [g.key, ...(g.sub || []).map(s => `${g.key}\u0000${s.key}`)])));
+
+  const shown = !groups ? ordered : groups.flatMap(g => collapsed.has(g.key) ? []
+    : g.sub ? g.sub.flatMap(s => collapsed.has(`${g.key}\u0000${s.key}`) ? [] : s.items) : g.items);
+  const live = new Set(ready ? shown.filter(sec => visible.has(sec.uid)).slice(0, MAX_LIVE).map(sec => sec.uid) : []);
+  const rank = new Map(ordered.map((sec, i) => [sec.uid, i + 1])); // rank over all sections, also when grouped
+
+  const grid = items => e('div', { className: 'qc-grid', style: { '--cols': COLUMNS } },
+    items.map(sec => {
+      const row = datasetRows.get(sec.uid);
+      return e(SectionPanel, {
+        key: sec.uid, base, section: sec, title: `#${rank.get(sec.uid)} ${row.section} · ${m.label} ${format(row, m)}`,
+        layers: layers.value, layerRevision: layers.revision, live: live.has(sec.uid), cameras, onVisible,
+      });
+    }));
+  const group = (key, column, value, items, body) => e('section', { key, className: 'qc-group' },
+    e(GroupHeader, { column, value, count: items.length, open: !collapsed.has(key), onToggle: () => toggle(key) }),
+    !collapsed.has(key) && body);
+  const content = !groups ? grid(ordered) : groups.map(g => group(g.key, grouping.first, g.key, g.items,
+    g.sub ? g.sub.map(s => group(`${g.key}\u0000${s.key}`, grouping.second, s.key, s.items, grid(s.items))) : grid(g.items)));
 
   return e(React.Fragment, null,
     e('div', { className: 'qc-page' },
-      e('div', { className: 'qc-grid', style: { '--cols': COLUMNS } },
-        ordered.map((sec, i) => {
-          const row = datasetRows.get(sec.uid);
-          return e(SectionPanel, {
-            key: sec.uid, base, section: sec, title: `#${i + 1} ${row.section} · ${m.label} ${format(row, m)}`,
-            layers: layers.value, layerRevision: layers.revision, live: live.has(sec.uid), cameras, onVisible,
-          });
-        })),
+      e('div', { className: 'qc-main' },
+        columns.length > 0 && e(GroupBar, { columns, grouping, onChange: setGrouping, onExpandAll: expandAll }),
+        content),
       e('div', { className: 'qc-side' },
         e(SortPanel),
         e(Controller, { base, controller, layers: layers.value, onLayersChange }))),
