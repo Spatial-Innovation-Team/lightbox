@@ -31,6 +31,8 @@
   .qc-side .qc-sort { height: auto; }
   .qc-controller { flex: 1; min-height: 0; overflow: auto; border-radius: 4px; }
   .qc-cell { min-width: 0; }
+  /* LayerSync and CameraReport views have nothing to show; hide their grid items so they don't cover the image. */
+  .react-grid-item:has(.qc-hidden-view) { display: none; }
   .qc-panel { aspect-ratio: 4 / 3; overflow: hidden; background: #111; border-radius: 4px; }
   .qc-panel-title { padding: 2px 4px 4px; overflow: hidden; color: #eee; font: 13px system-ui, sans-serif;
                     white-space: nowrap; text-overflow: ellipsis; }
@@ -602,7 +604,7 @@ function LayerSync({ coordinationScopes }) {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shared]);
-  return null;
+  return e('span', { className: 'qc-hidden-view' });
 }
 
 // ---- Camera reports -------------------------------------------------------------------------------------------
@@ -616,11 +618,11 @@ function CameraReport({ coordinationScopes, reportKey }) {
   const [values] = useCoordination(CAMERA_TYPES, coordinationScopes);
   React.useEffect(() => { cameraListeners.get(reportKey)?.(values); },
     [values.spatialTargetX, values.spatialTargetY, values.spatialZoom]); // eslint-disable-line react-hooks/exhaustive-deps
-  return null;
+  return e('span', { className: 'qc-hidden-view' });
 }
 
-// The section's spatial view fills the first grid row; the LayerSync and CameraReport views sit in a second row,
-// which the panel clips out of sight.
+// The section's spatial view fills the first grid row. The LayerSync and CameraReport views go in a second row and
+// their grid items are hidden with CSS, so they never cover the image.
 function sectionConfig(base, section, layers, own, revision) {
   const sync = syncScopes(layers).map((coordinationScopes, i) => ({
     component: SYNC_VIEW, coordinationScopes, x: i % 12, y: 1, w: 1, h: 1 }));
