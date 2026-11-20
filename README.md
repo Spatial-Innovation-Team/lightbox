@@ -2,7 +2,9 @@
 
 An interactive [Vitessce](https://vitessce.io) view for comparing the segmentation quality of many tissue sections side by side.
 
-![Twelve Xenium sections in a three-column grid showing marker gene channels, with the sort panel and layer controller on the right](docs/viewer.png)
+![Xenium sections in a scrolling three-column grid, each showing its SpoQC pixel quality map, with the sort panel and layer controller fixed on the right](docs/viewer.png)
+
+*36 Xenium sections sorted worst first, showing the SpoQC pixel quality map. The layer controller switches every panel to the transcript quality map at once.*
 
 - **One panel per section** in a 3-column grid, titled with its rank and metric value
 - **Any number of sections**: the grid scrolls, and only the panels on screen are drawn, so browsers don't run out of WebGL contexts
@@ -244,7 +246,7 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 
 **Independent cameras.** Each panel gets its own coordination scope for `spatialTargetX`, `spatialTargetY` and `spatialZoom`.
 
-**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and one more for the layer controller. A panel is mounted only while it is near the visible part of the page, with at most 12 at once (`MAX_LIVE`). When it scrolls away it is unmounted and its camera is remembered. Layer changes in the controller are copied to all panels 0.3 s after the last change, which briefly reloads the visible panels.
+**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and one more for the layer controller. A panel is mounted only while it is near the visible part of the page, with at most 12 at once (`MAX_LIVE`). When it scrolls away it is unmounted, its WebGL context is released straight away (browsers otherwise keep it until garbage collection), and its camera is remembered. Layer changes in the controller are copied to all panels 0.3 s after the last change, which briefly reloads the visible panels. While it starts up, the controller reports its settings several times, so the panels are drawn only once it has been quiet for 1.5 s.
 
 **Sort panel.** vitessce.io can't host custom controls, so `viewer.html` embeds the Vitessce React component and adds the sort panel and grid around it. A re-sort only reorders the panels on the page, so nothing reloads.
 

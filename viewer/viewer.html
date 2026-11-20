@@ -13,10 +13,10 @@
              height: calc(100vh - 16px); }
   .qc-side .qc-sort { height: auto; }
   .qc-controller { flex: 1; min-height: 0; overflow: auto; border-radius: 4px; }
-  .qc-panel { position: relative; aspect-ratio: 4 / 3; overflow: hidden; background: #111; border-radius: 4px; }
-  .qc-panel-title { position: absolute; z-index: 2; top: 0; left: 0; right: 0; padding: 3px 8px; overflow: hidden;
-                    color: #eee; background: rgba(0, 0, 0, .55); font: 12px system-ui, sans-serif;
-                    white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+  .qc-cell { min-width: 0; }
+  .qc-panel { aspect-ratio: 4 / 3; overflow: hidden; background: #111; border-radius: 4px; }
+  .qc-panel-title { padding: 2px 4px 4px; overflow: hidden; color: #eee; font: 13px system-ui, sans-serif;
+                    white-space: nowrap; text-overflow: ellipsis; }
   .qc-panel-idle { display: flex; height: 100%; align-items: center; justify-content: center; color: #666;
                    font: 12px system-ui, sans-serif; }
   #msg { color: #ddd; font: 14px system-ui, sans-serif; padding: 24px; }
@@ -547,11 +547,26 @@ function sectionConfig(base, section, layers, own, revision) {
            coordinationSpace: { ...layers, ...own }, layout: [section.view] };
 }
 
-// The build script fits each section into a 380 px wide panel; rescale that to the real panel width.
+// The build script fits each section's longer side into 380 px; rescale that to the space the panel really has
+// (Vitessce's header and footer take about 60 px).
 const PANEL_PX = 380;
-function fitCamera(section, width) {
+function fitCamera(section, width, height) {
   const scope = section.view.coordinationScopes.spatialZoom;
-  return { ...section.own, spatialZoom: { [scope]: section.buildZoom + Math.log2(width / PANEL_PX) } };
+  const space = 0.95 * Math.min(width, height - 60);
+  return { ...section.own, spatialZoom: { [scope]: section.buildZoom + Math.log2(space / PANEL_PX) } };
+}
+
+// Unmounting a panel doesn't free its WebGL context until garbage collection, so free it explicitly.
+// Contexts are recorded when they are created: asking a canvas for one would create a new context.
+const getContext = HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+  const ctx = getContext.call(this, type, ...args);
+  if (ctx && type.startsWith('webgl') && !this.qcGl) this.qcGl = ctx;
+  return ctx;
+};
+function loseContext(canvas) {
+  if (!canvas.qcGl || canvas.qcGl.isContextLost()) return;
+  canvas.qcGl.getExtension('WEBGL_lose_context')?.loseContext();
 }
 
 function SectionPanel({ base, section, title, layers, layerRevision, live, cameras, onVisible }) {
@@ -567,16 +582,26 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, camer
   const height = Math.round(width * 0.75);
   // Rebuilt only when it is (re)mounted or the shared layer settings change; the camera is kept across remounts.
   const config = React.useMemo(() => live && width > 0
-    ? sectionConfig(base, section, layers, cameras.get(section.uid) || fitCamera(section, width), layerRevision) : null,
+    ? sectionConfig(base, section, layers, cameras.get(section.uid) || fitCamera(section, width, height), layerRevision) : null,
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [live, width > 0, layerRevision]);
+  React.useEffect(() => {
+    const el = ref.current;
+    const mo = new MutationObserver(records => records.forEach(r => r.removedNodes.forEach(n => {
+      if (n.nodeType !== 1) return;
+      (n.tagName === 'CANVAS' ? [n] : n.querySelectorAll('canvas')).forEach(loseContext);
+    })));
+    mo.observe(el, { childList: true, subtree: true });
+    return () => { mo.disconnect(); el.querySelectorAll('canvas').forEach(loseContext); };
+  }, []);
   const onConfigChange = React.useCallback(c => {
     cameras.set(section.uid, Object.fromEntries(OWN_TYPES.map(type => [type, c.coordinationSpace[type]])));
   }, [section.uid, cameras]);
-  return e('div', { className: 'qc-panel', ref },
+  return e('div', { className: 'qc-cell' },
     e('div', { className: 'qc-panel-title', title }, title),
-    config ? e(Vitessce, { config, height, theme: 'dark', onConfigChange })
-      : e('div', { className: 'qc-panel-idle' }, 'Scroll here to load'));
+    e('div', { className: 'qc-panel', ref },
+      config ? e(Vitessce, { config, height, theme: 'dark', onConfigChange })
+        : e('div', { className: 'qc-panel-idle' }, 'Scroll here to load')));
 }
 
 function Controller({ base, controller, layers, onLayersChange }) {
@@ -603,13 +628,29 @@ function App({ prepared, datasetRows }) {
   const cameras = React.useRef(new Map()).current;
 
   // Shared layer settings. Panels are remounted when they change, so slider drags are applied once they stop.
+  // While the layer controller starts up it reports its settings several times with defaults filled in; panels are
+  // drawn only after it has been quiet for SETTLE_MS, so they aren't remounted (and their contexts wasted) at load.
+  const SETTLE_MS = 1500;
   const [layers, setLayers] = React.useState({ value: prepared.layers, revision: 0 });
+  const [ready, setReady] = React.useState(false);
+  const readyRef = React.useRef(false);
   const pending = React.useRef(null);
+  const settle = React.useRef(null);
+  const markReady = React.useCallback(() => {
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => { readyRef.current = true; setReady(true); }, SETTLE_MS);
+  }, []);
+  React.useEffect(() => { markReady(); return () => clearTimeout(settle.current); }, [markReady]);
   const onLayersChange = React.useCallback(next => {
+    if (!readyRef.current) {
+      setLayers(prev => ({ value: next, revision: prev.revision }));
+      markReady();
+      return;
+    }
     clearTimeout(pending.current);
     pending.current = setTimeout(() => setLayers(prev => JSON.stringify(prev.value) === JSON.stringify(next)
       ? prev : { value: next, revision: prev.revision + 1 }), 300);
-  }, []);
+  }, [markReady]);
 
   // Which panels are near the viewport; at most MAX_LIVE of them are drawn.
   const [visible, setVisible] = React.useState(() => new Set());
@@ -624,7 +665,7 @@ function App({ prepared, datasetRows }) {
     const metricValue = sec => value(datasetRows.get(sec.uid), current.metric);
     return [...sections].sort((a, b) => compareValues(metricValue(a), metricValue(b), current.dir));
   }, [sections, datasetRows, current]);
-  const live = new Set(ordered.filter(sec => visible.has(sec.uid)).slice(0, MAX_LIVE).map(sec => sec.uid));
+  const live = new Set(ready ? ordered.filter(sec => visible.has(sec.uid)).slice(0, MAX_LIVE).map(sec => sec.uid) : []);
 
   return e(React.Fragment, null,
     e('div', { className: 'qc-page' },
