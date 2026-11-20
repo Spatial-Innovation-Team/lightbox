@@ -14,6 +14,13 @@
   .qc-groupbar select { padding: 3px 4px; color: #eee; background: #333; border: 1px solid #555; border-radius: 3px; font: inherit; }
   .qc-groupbar .qc-arrow { color: #888; }
   .qc-groupbar .qc-expand { display: flex; gap: 4px; }
+  .qc-groupbar .qc-lock[aria-pressed="true"] { color: #111; background: #9ec5fe; border-color: #9ec5fe; }
+  .qc-locked { position: relative; height: calc(100vh - 70px); overflow: hidden; background: #111; border-radius: 4px; }
+  .qc-locked-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .qc-locked-label { position: absolute; max-width: var(--w); overflow: hidden; color: #eee; font: 12px system-ui, sans-serif;
+                     white-space: nowrap; text-overflow: ellipsis; text-shadow: 0 0 3px #000, 0 0 3px #000;
+                     transform: translateY(-100%); }
+  .qc-locked-label.qc-group-label { color: #9ec5fe; font-weight: 600; font-size: 14px; }
   .qc-groupbar .qc-columns { margin-left: auto; display: flex; gap: 6px; align-items: center; }
   .qc-groupbar .qc-columns input { width: 120px; accent-color: #9ec5fe; }
   .qc-groupbar .qc-columns output { width: 1.2em; text-align: right; font-variant-numeric: tabular-nums; }
@@ -735,20 +742,21 @@ function groupColumns(rows) {
   });
 }
 
-// The grouping and the sections per row are kept in the URL (?group=<column>&then=<column>&cols=<n>), so they survive
-// a reload and can be shared.
+// The grouping, the sections per row and lock mode are kept in the URL (?group=<column>&then=<column>&cols=<n>&lock=1),
+// so they survive a reload and can be shared.
 function readGrouping(columns) {
   const params = new URLSearchParams(window.location.search);
   const first = columns.includes(params.get('group')) ? params.get('group') : '';
   const second = first && columns.includes(params.get('then')) && params.get('then') !== first ? params.get('then') : '';
   const n = Number.parseInt(params.get('cols'), 10);
   const cols = n >= MIN_COLUMNS && n <= MAX_COLUMNS ? n : DEFAULT_COLUMNS;
-  return { first, second, cols };
+  return { first, second, cols, lock: params.get('lock') === '1' };
 }
 
-function writeGrouping({ first, second, cols }) {
+function writeGrouping({ first, second, cols, lock }) {
   const url = new URL(window.location.href);
-  ['group', 'then', 'cols'].forEach(key => url.searchParams.delete(key));
+  ['group', 'then', 'cols', 'lock'].forEach(key => url.searchParams.delete(key));
+  if (lock) url.searchParams.set('lock', '1');
   if (first) url.searchParams.set('group', first);
   if (first && second) url.searchParams.set('then', second);
   if (cols !== DEFAULT_COLUMNS) url.searchParams.set('cols', cols);
@@ -785,9 +793,13 @@ function GroupBar({ columns, grouping, onChange, onExpandAll }) {
         grouping.first
           ? select(grouping.second, second => onChange({ ...grouping, second }), columns.filter(c => c !== grouping.first), 'Then by')
           : e('select', { disabled: true, 'aria-label': 'Then by' }, e('option', null, 'none')))),
-    grouping.first && e('span', { className: 'qc-expand' },
+    !grouping.lock && grouping.first && e('span', { className: 'qc-expand' },
       e('button', { type: 'button', onClick: () => onExpandAll(true) }, 'Expand all'),
       e('button', { type: 'button', onClick: () => onExpandAll(false) }, 'Collapse all')),
+    e('button', {
+      type: 'button', className: 'qc-lock', 'aria-pressed': grouping.lock, onClick: () => onChange({ ...grouping, lock: !grouping.lock }),
+      title: 'Draw all sections on one canvas: pan and zoom move every section together',
+    }, grouping.lock ? '🔒 One canvas' : '🔓 Separate panels'),
     e('label', { className: 'qc-columns' }, 'Sections per row',
       e('input', { type: 'range', min: MIN_COLUMNS, max: MAX_COLUMNS, step: 1, value: grouping.cols,
                    onChange: ev => onChange({ ...grouping, cols: Number(ev.target.value) }) }),
@@ -799,6 +811,129 @@ function GroupHeader({ column, value, count, open, onToggle }) {
     e('span', { className: 'qc-caret' }, open ? '▾' : '▸'),
     e('span', null, e('span', { className: 'qc-col' }, `${column}: `), value),
     e('span', { className: 'qc-count' }, `${count} ${count === 1 ? 'section' : 'sections'}`));
+}
+
+// ---- Lock mode: all sections on one canvas ---------------------------------------------------------------------
+// One Vitessce viewer with one dataset holding every section's files. Each file is moved to its place with an
+// OME-TIFF coordinate transformation, so pan and zoom move all sections together and the page needs one WebGL context.
+// Every section's layers point at the same channel settings, so the layer controller (and LayerSync) work unchanged.
+const LOCK_GAP = 0.08; // space between sections, as a fraction of the widest section
+const LOCK_KEY = '__locked__'; // CameraReport key of the one-canvas view
+
+// A section's extent in µm. The build scripts centre the camera on the section, so the target is half its size.
+function extentOf(section) {
+  const scopes = section.view.coordinationScopes;
+  return { w: 2 * section.own.spatialTargetX[scopes.spatialTargetX], h: 2 * section.own.spatialTargetY[scopes.spatialTargetY] };
+}
+
+// Places blocks of sections (one block per group) in rows of `cols`, each block starting on a new row under its labels.
+function lockLayout(blocks, cols) {
+  const cellW = Math.max(...blocks.flatMap(b => b.items.map(sec => extentOf(sec).w))) * (1 + LOCK_GAP);
+  // Vertical space (µm) for a group label line and for the section titles above each row.
+  const labelLine = cellW * 0.22, titleSpace = cellW * 0.12;
+  const placements = [], labels = [];
+  let y = 0;
+  for (const block of blocks) {
+    for (const label of block.labels) {
+      y += labelLine;
+      labels.push({ ...label, x: 0, y: y - labelLine * 0.25, width: cellW * cols });
+    }
+    for (let i = 0; i < block.items.length; i += cols) {
+      const row = block.items.slice(i, i + cols);
+      const top = y + titleSpace;
+      row.forEach((sec, j) => {
+        const { w, h } = extentOf(sec);
+        placements.push({ section: sec, x: j * cellW + (cellW - w) / 2, y: top, w, h });
+      });
+      y = top + Math.max(...row.map(sec => extentOf(sec).h)) * (1 + LOCK_GAP);
+    }
+  }
+  return { placements, labels, width: cellW * Math.min(cols, Math.max(...blocks.map(b => b.items.length))), height: y };
+}
+
+// Builds the one-canvas config. Each layer scope of the original config becomes one scope per section, linked to that
+// section's file and to the original (shared) settings scopes.
+function lockedConfig(base, layout, layers, revision, camera) {
+  const files = layout.placements.flatMap((p, i) => p.section.dataset.files.map(f => ({
+    ...f,
+    // DimensionOrder XYCZT, as written by tifffile: one translation value per axis, in µm.
+    options: { ...(f.options || {}), coordinateTransformations: [{ type: 'translation', translation: [p.x, p.y, 0, 0, 0] }] },
+    coordinationValues: { ...(f.coordinationValues || {}), fileUid: `${f.coordinationValues.fileUid}-${i}` },
+  })));
+  const [metaName] = Object.keys(layers.metaCoordinationScopes);
+  const meta = layers.metaCoordinationScopes[metaName], by = layers.metaCoordinationScopesBy[metaName];
+  const cs = { ...layers, fileUid: { ...layers.fileUid } };
+  const newMeta = {}, newBy = { ...by };
+  for (const kind of ['imageLayer', 'segmentationLayer'].filter(k => meta[k])) {
+    cs[kind] = {};
+    newMeta[kind] = [];
+    newBy[kind] = Object.fromEntries(Object.keys(by[kind]).map(type => [type, {}]));
+    for (const scope of meta[kind]) {
+      layout.placements.forEach((_, i) => {
+        const name = `${scope}_${i}`, fileScope = `F${kind}_${scope}_${i}`;
+        cs[kind][name] = '__dummy__';
+        newMeta[kind].push(name);
+        cs.fileUid[fileScope] = `${layers.fileUid[by[kind].fileUid[scope]]}-${i}`;
+        for (const type of Object.keys(by[kind])) newBy[kind][type][name] = type === 'fileUid' ? fileScope : by[kind][type][scope];
+      });
+    }
+  }
+  const sync = syncScopes(layers).map((coordinationScopes, i) => ({ component: SYNC_VIEW, coordinationScopes, x: i % 12, y: 1, w: 1, h: 1 }));
+  const cameraView = { component: CAMERA_VIEW, x: sync.length % 12, y: 1, w: 1, h: 1, props: { reportKey: LOCK_KEY },
+                       coordinationScopes: { spatialTargetX: 'LOCK', spatialTargetY: 'LOCK', spatialZoom: 'LOCK' } };
+  return {
+    ...base, name: 'All sections', uid: `locked-${revision}-${layout.key}`,
+    datasets: [{ uid: 'locked', name: 'All sections', files }],
+    coordinationSpace: {
+      ...cs, metaCoordinationScopes: { LOCK: newMeta }, metaCoordinationScopesBy: { LOCK: newBy },
+      dataset: { LOCK: 'locked' }, spatialTargetX: { LOCK: camera.x }, spatialTargetY: { LOCK: camera.y }, spatialZoom: { LOCK: camera.zoom },
+      // Vitessce would list every layer's channels down the side of the view; the labels above the sections replace it.
+      spatialChannelLabelsVisible: { LOCK: false },
+    },
+    layout: [{
+      component: 'spatialBeta', x: 0, y: 0, w: 12, h: 1,
+      coordinationScopes: { dataset: 'LOCK', spatialTargetX: 'LOCK', spatialTargetY: 'LOCK', spatialZoom: 'LOCK', spatialChannelLabelsVisible: 'LOCK',
+                            metaCoordinationScopes: ['LOCK'], metaCoordinationScopesBy: ['LOCK'] },
+    }, ...sync, cameraView],
+  };
+}
+
+function LockedCanvas({ base, layout, layers, layerRevision, pluginViewTypes }) {
+  const ref = React.useRef(null);
+  const [size, setSize] = React.useState({ width: 0, height: 0 });
+  React.useEffect(() => {
+    const ro = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, []);
+  // The whole layout fits the view at first; Vitessce's header and footer take about 60 px.
+  const fit = React.useMemo(() => {
+    const space = Math.min(size.width / layout.width, (size.height - 60) / layout.height) * 0.97;
+    return { x: layout.width / 2, y: layout.height / 2, zoom: Math.log2(space) };
+  }, [layout, size.width > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [camera, setCamera] = React.useState(fit);
+  React.useEffect(() => setCamera(fit), [fit]);
+  const config = React.useMemo(() => size.width > 0 ? lockedConfig(base, layout, layers, layerRevision, fit) : null,
+    [layout, layerRevision, size.width > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => {
+    cameraListeners.set(LOCK_KEY, v => setCamera({ x: v.spatialTargetX, y: v.spatialTargetY, zoom: v.spatialZoom }));
+    return () => cameraListeners.delete(LOCK_KEY);
+  }, []);
+  // Labels follow the camera. The spatial view sits under Vitessce's ~35 px header.
+  const scale = 2 ** camera.zoom, viewTop = 35, viewH = size.height - 10 - viewTop - 25;
+  const toScreen = (x, y) => [(x - camera.x) * scale + size.width / 2, (y - camera.y) * scale + viewTop + viewH / 2];
+  const labels = [
+    ...layout.labels.map(l => ({ ...l, className: 'qc-locked-label qc-group-label' })),
+    ...layout.placements.map(p => ({ text: p.title, x: p.x, y: p.y, width: p.w, className: 'qc-locked-label' })),
+  ].map((l, i) => {
+    const [left, top] = toScreen(l.x, l.y);
+    const width = l.width * scale;
+    if (width < 40 || top < viewTop || top > viewTop + viewH + 20) return null;
+    return e('div', { key: i, className: l.className, style: { left, top, '--w': `${width}px` } }, l.text);
+  });
+  return e('div', { className: 'qc-locked', ref },
+    config && e(Vitessce, { config, rowHeight: size.height - 10, theme: 'dark', pluginViewTypes }),
+    e('div', { className: 'qc-locked-labels' }, labels));
 }
 
 function App({ prepared, datasetRows }) {
@@ -883,7 +1018,7 @@ function App({ prepared, datasetRows }) {
 
   const shown = !groups ? ordered : groups.flatMap(g => collapsed.has(g.key) ? []
     : g.sub ? g.sub.flatMap(s => collapsed.has(`${g.key}\u0000${s.key}`) ? [] : s.items) : g.items);
-  const live = new Set(ready ? shown.filter(sec => visible.has(sec.uid)).slice(0, MAX_LIVE).map(sec => sec.uid) : []);
+  const live = new Set(ready && !grouping.lock ? shown.filter(sec => visible.has(sec.uid)).slice(0, MAX_LIVE).map(sec => sec.uid) : []);
   const rank = new Map(ordered.map((sec, i) => [sec.uid, i + 1])); // rank over all sections, also when grouped
 
   const grid = items => e('div', { className: 'qc-grid', style: { '--cols': grouping.cols } },
@@ -902,11 +1037,29 @@ function App({ prepared, datasetRows }) {
   const content = !groups ? grid(ordered) : groups.map(g => group(g.key, grouping.first, g.key, g.items,
     g.sub ? g.sub.map(s => group(`${g.key}\u0000${s.key}`, grouping.second, s.key, s.items, grid(s.items))) : grid(g.items)));
 
+  // Lock mode uses the same order, grouping and sections per row; groups can't be collapsed there.
+  const titleOf = sec => { const row = datasetRows.get(sec.uid); return `#${rank.get(sec.uid)} ${row.section} · ${m.label} ${format(row, m)}`; };
+  const lockBlocks = !grouping.lock ? null : !groups ? [{ labels: [], items: ordered }]
+    : groups.flatMap(g => g.sub
+      ? g.sub.map((s, j) => ({ items: s.items, labels: [
+        ...(j === 0 ? [{ text: `${grouping.first}: ${g.key} (${g.items.length})`, level: 1 }] : []),
+        { text: `${grouping.second}: ${s.key} (${s.items.length})`, level: 2 }] }))
+      : [{ items: g.items, labels: [{ text: `${grouping.first}: ${g.key} (${g.items.length})`, level: 1 }] }]);
+  const lockKey = lockBlocks && JSON.stringify([grouping.cols, lockBlocks.map(b => [b.labels.map(l => l.text), b.items.map(s => s.uid)])]);
+  const lockLayoutValue = React.useMemo(() => {
+    if (!lockBlocks) return null;
+    const layout = lockLayout(lockBlocks, grouping.cols);
+    layout.placements.forEach(p => { p.title = titleOf(p.section); });
+    return { ...layout, key: String(Math.abs([...lockKey].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7))) };
+  }, [lockKey, current.metric]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return e(React.Fragment, null,
     e('div', { className: 'qc-page' },
       e('div', { className: 'qc-main' },
         e(GroupBar, { columns, grouping, onChange: setGrouping, onExpandAll: expandAll }),
-        content),
+        grouping.lock
+          ? e(LockedCanvas, { base, layout: lockLayoutValue, layers: layers.value, layerRevision: layers.revision, pluginViewTypes })
+          : content),
       e('div', { className: 'qc-side' },
         e(SortPanel),
         e(Controller, { base, controller, layers: layers.value, onLayersChange }))),
