@@ -2,9 +2,13 @@
 
 An interactive [Vitessce](https://vitessce.io) view for comparing the segmentation quality of many tissue sections side by side.
 
-![Twelve Xenium sections in a three-column grid showing marker gene channels, with the sort panel and layer controller on the right](docs/viewer.png)
+![Xenium sections in a scrolling three-column grid, each showing its SpoQC pixel quality map, with the sort panel and layer controller fixed on the right](docs/viewer.png)
+
+*36 Xenium sections sorted worst first, showing the SpoQC pixel quality map. The layer controller switches every panel to the transcript quality map at once.*
 
 - **One panel per section** in a 3-column grid, titled with its rank and metric value
+- **Any number of sections**: the grid scrolls, and only the panels on screen are drawn, so browsers don't run out of WebGL contexts
+- **Controls always in reach**: the sort panel and layer controller stay fixed on the right while you scroll
 - **Sort panel**: choose any QC metric and ascending or descending order, and the sections rearrange
 - **Custom QC score**: combine several metrics with your own weights, preview the ranking, then apply it to the grid
 - **Saved score versions**: name scores, switch between them, and compare two rankings side by side with arrows
@@ -14,7 +18,7 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 - **Marker gene layer**: one transcript-density channel per gene, with the same controls as the other channels
 - **Cell outlines**: a `Cells` segmentation overlay
 
-Channel, contrast and zoom settings are kept when you re-sort.
+Channel, contrast and zoom settings are kept when you re-sort or scroll a panel out of view and back.
 
 It was built for [SegTraQ](https://github.com/LazDaria/SegTraQ) QC of 1 mm centre crops from 12 sections of the 10x Xenium FFPE human breast biomarkers dataset. The viewer itself only needs OME-TIFFs and a table of per-section metrics.
 
@@ -25,6 +29,7 @@ It was built for [SegTraQ](https://github.com/LazDaria/SegTraQ) QC of 1 mm centr
 ├── scripts/
 │   ├── export_vitessce.py          SpatialData zarr → image, marker gene and segmentation OME-TIFFs
 │   ├── slurm/export_array.sbatch   runs the export for every section on a SLURM cluster
+│   ├── slurm/serve.sbatch          serves the viewer from a SLURM compute node
 │   ├── build_vitessce.py           OME-TIFFs + ranking CSV → config.json, installs the viewer
 │   ├── serve_cors.py               local file server with CORS and byte ranges
 │   └── check_render.py             optional headless render check
@@ -59,7 +64,7 @@ mkdir -p logs
 sbatch -a 0-$(( $(ls -d "$DATA_DIR"/*.zarr | wc -l) - 1 )) -p <partition> scripts/slurm/export_array.sbatch
 ```
 
-If you ran the export on a cluster, copy the OME-TIFFs to a local `data/` folder.
+If you ran the export on a cluster, you can either copy the OME-TIFFs to your computer or leave them on the cluster and view them through an SSH tunnel. See [Viewing the data](#viewing-the-data).
 
 ### 2. Build the viewer
 
@@ -67,9 +72,13 @@ If you ran the export on a cluster, copy the OME-TIFFs to a local `data/` folder
 uv run scripts/build_vitessce.py data section_ranking.csv --name "My QC grid"
 ```
 
-This writes `config.json`, `viewer.html` and a copy of the ranking table into `data/`.
+This writes `config.json`, `viewer.html` and a copy of the ranking table into `data/`. Run it where the OME-TIFFs are, because it reads them to pool the contrast across sections.
+
+`config.json` stores the full URL of every image, built from `--base-url` (default `http://localhost:8791`). This must be the address *your browser* uses to reach the data. In both setups below that is `http://localhost:<port>`, so the same config works whether the data is on your computer or on a cluster.
 
 ### 3. Serve and open
+
+See [Viewing the data](#viewing-the-data) for the two setups. On your own computer it is:
 
 ```bash
 python3 scripts/serve_cors.py data 8791
@@ -77,7 +86,82 @@ python3 scripts/serve_cors.py data 8791
 
 Keep this running, then open <http://localhost:8791/viewer.html>.
 
-To serve on a different port, pass the matching `--base-url http://localhost:<port>` in step 2.
+## Viewing the data
+
+Vitessce runs in your browser and reads the OME-TIFFs over HTTP, tile by tile, so the data folder must be served by a web server that allows cross-origin and byte-range requests. `scripts/serve_cors.py` does this with the Python standard library only, so any machine with Python 3 can serve the data.
+
+Pick one port number and use it everywhere: in `--base-url` when building, for the server, and for the tunnel. Choose a port nobody else uses, for example a number between 8700 and 8999. On a shared cluster, check that it is free first with `ss -ltn | grep :<port>`.
+
+### Option A: data on your own computer
+
+Use this when the OME-TIFFs are on the computer you browse from. A few GB is fine.
+
+1. Build with the default base URL, or with `--base-url http://localhost:<port>` for another port.
+2. Serve the folder:
+
+   ```bash
+   python3 scripts/serve_cors.py data <port>
+   ```
+
+3. Open `http://localhost:<port>/viewer.html`.
+
+The server only listens on `127.0.0.1`, so nobody else on the network can reach it.
+
+### Option B: data on a cluster, viewed in your local browser
+
+Use this when the OME-TIFFs are on a remote machine, for example a SLURM cluster where the export ran. Nothing is copied: the server runs on the cluster and an SSH tunnel forwards one port to your computer. Only the tiles you look at are transferred.
+
+**What you need**
+
+- SSH access to the cluster from your computer (a login node you can `ssh` into)
+- Python 3 on the cluster for the server. The build step also needs [uv](https://docs.astral.sh/uv/), or a Python environment with `vitessce`, `tifffile`, `numpy` and `pandas`
+- A browser on your computer
+
+**1. Build on the cluster**, with `localhost` and your chosen port as the base URL, because the browser reaches the data through the tunnel:
+
+```bash
+uv run scripts/build_vitessce.py data section_ranking.csv --base-url http://localhost:<port>
+```
+
+**2. Start the server on the cluster.** Either on the login node, if your cluster allows small long-running processes there:
+
+```bash
+python3 scripts/serve_cors.py data <port>
+```
+
+or on a compute node, which is the usual rule on shared clusters:
+
+```bash
+mkdir -p logs
+sbatch -p <partition> --export=ALL,DATA_DIR=$PWD/data,PORT=<port> scripts/slurm/serve.sbatch
+cat logs/vitessce_serve_<jobid>.log   # shows the node name and the tunnel command
+```
+
+On a compute node the server listens on all network interfaces (`--host 0.0.0.0`), so the login node can reach it. Other users inside the cluster network can then read the files while the job runs. Don't serve sensitive data this way; use the login-node route or a `ProxyJump` tunnel (below) instead.
+
+**3. Open a tunnel from your own computer.** Leave it running in a terminal:
+
+```bash
+# server on the login node
+ssh -N -L <port>:localhost:<port> <user>@<login node>
+
+# server on a compute node (the node name is in the job log)
+ssh -N -L <port>:<compute node>:<port> <user>@<login node>
+```
+
+If your cluster lets you SSH into compute nodes that run your jobs, you can keep the server on `127.0.0.1` (run `python3 scripts/serve_cors.py data <port>` inside the job without `--host`) and tunnel straight to the node:
+
+```bash
+ssh -N -J <user>@<login node> -L <port>:localhost:<port> <user>@<compute node>
+```
+
+**4. Open** `http://localhost:<port>/viewer.html` in your browser.
+
+When you're done, stop the tunnel with Ctrl+C and the server with Ctrl+C or `scancel <jobid>`.
+
+The local and remote port numbers in `-L local:host:remote` can differ, for example when the port is already taken on your computer. `--base-url` must use the **local** one, because that is what the browser sees.
+
+**Sharing with others.** Each person runs their own tunnel to the same server and opens the same URL. Everyone must use the local port in `--base-url`, or you build one copy of the config per port.
 
 ## Custom QC score
 
@@ -148,7 +232,8 @@ Values must not contain commas, because the viewer uses a simple CSV parser.
 | Marker genes in the file | `MARKER_GENES` in `export_vitessce.py` |
 | Channels shown by default, and their colors | `PRESET_CHANNELS` and `PRESET_MARKERS` in `build_vitessce.py` |
 | Initial framing of each panel | `CAMERA` in `build_vitessce.py` |
-| Panels per row | `COLUMNS` in `build_vitessce.py` |
+| Panels per row | `COLUMNS` in `viewer/viewer.html` |
+| Panels drawn at the same time | `MAX_LIVE` in `viewer/viewer.html` |
 | Metric labels, decimals, default good direction | `KNOWN_METRICS` in `viewer/viewer.html` |
 
 `export_vitessce.py` assumes Xenium data with an H&E image. View units are micrometres because the OME-TIFFs set their physical pixel size, so a target of 500/500 centres a 1 mm crop. If you change the crop size, update `CAMERA` to match.
@@ -161,7 +246,11 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 
 **Independent cameras.** Each panel gets its own coordination scope for `spatialTargetX`, `spatialTargetY` and `spatialZoom`.
 
-**Sort panel.** vitessce.io can't host custom controls, so `viewer.html` embeds the Vitessce React component and registers the panel as a plugin view. A re-sort takes the live config, moves the panels to their new grid slots, rewrites the titles and sets a new `config.uid`. Vitessce then remounts, so the images reload after each sort.
+**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and one more for the layer controller. A panel is mounted only while it is near the visible part of the page, with at most 12 at once (`MAX_LIVE`). When it scrolls away it is unmounted, its WebGL context is released straight away (browsers otherwise keep it until garbage collection), and its camera is remembered. Layer changes in the controller are copied to all panels 0.3 s after the last change, which briefly reloads the visible panels. While it starts up, the controller reports its settings several times, so the panels are drawn only once it has been quiet for 1.5 s.
+
+**Sort panel.** vitessce.io can't host custom controls, so `viewer.html` embeds the Vitessce React component and adds the sort panel and grid around it. A re-sort only reorders the panels on the page, so nothing reloads.
+
+**Panel framing.** The build scripts set each camera for a panel about 380 px wide (`PANEL_PX` in `viewer.html`). The viewer rescales the zoom to the actual panel width the first time a panel is shown.
 
 **Using the config without the sort panel.** `config.json` is a plain Vitessce config, so it also opens at `https://vitessce.io/?url=http://localhost:8791/config.json`.
 
@@ -175,7 +264,11 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 | Blank panels or network errors for the images | The file server isn't running, or its port differs from `--base-url` |
 | Blank panels on vitessce.io only | The browser is blocking public site → localhost requests. Allow local network access when prompted |
 | "OME-TIFF offsets JSON file is missing" in the console | Harmless; it only slows loading a little |
-| "Too many active WebGL contexts" after several re-sorts | Expected: the browser drops contexts from the panels replaced by the re-sort |
+| Some panels stay white, with "Too many active WebGL contexts" in the console | More panels are drawn than the browser allows. Lower `MAX_LIVE` in `viewer.html` (default 12) |
+| Panels show "Scroll here to load" and never load | The panel isn't within 200 px of the visible area, or `MAX_LIVE` panels are already drawn above it. Scroll it into view |
+| Tunnel: `bind: Address already in use` | The local port is taken. Use another local port in `-L` and rebuild with that port in `--base-url` |
+| Tunnel: `channel 2: open failed: connect failed` | Nothing is listening at the remote end. Check that the server job is running, the node name and port match, and that the server on a compute node uses `--host 0.0.0.0` |
+| Viewer page loads but images don't, after moving the data | `config.json` still points at the old `--base-url`. Re-run the build with the URL your browser uses |
 
 The label pyramids are downsampled by striding (nearest neighbour), so cell ids stay intact at every level. Marker gene pyramids are averaged instead, so sparse transcripts don't disappear when zoomed out.
 

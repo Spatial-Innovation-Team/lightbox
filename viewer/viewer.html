@@ -6,7 +6,19 @@
 <title>QC Grid Viewer</title>
 <!-- Serve next to config.json and section_ranking.csv; scripts/build_vitessce.py installs it there. -->
 <style>
-  html, body, #root { height: 100%; margin: 0; background: #1a1a1a; }
+  html, body { margin: 0; background: #1a1a1a; }
+  .qc-page { display: flex; align-items: flex-start; gap: 8px; padding: 8px; }
+  .qc-grid { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
+  .qc-side { position: sticky; top: 8px; flex: 0 0 25%; max-width: 420px; display: flex; flex-direction: column; gap: 8px;
+             height: calc(100vh - 16px); }
+  .qc-side .qc-sort { height: auto; }
+  .qc-controller { flex: 1; min-height: 0; overflow: auto; border-radius: 4px; }
+  .qc-cell { min-width: 0; }
+  .qc-panel { aspect-ratio: 4 / 3; overflow: hidden; background: #111; border-radius: 4px; }
+  .qc-panel-title { padding: 2px 4px 4px; overflow: hidden; color: #eee; font: 13px system-ui, sans-serif;
+                    white-space: nowrap; text-overflow: ellipsis; }
+  .qc-panel-idle { display: flex; height: 100%; align-items: center; justify-content: center; color: #666;
+                   font: 12px system-ui, sans-serif; }
   #msg { color: #ddd; font: 14px system-ui, sans-serif; padding: 24px; }
   .qc-sort { box-sizing: border-box; height: 100%; overflow: auto; padding: 10px 12px; color: #ddd;
              background: #222; border-radius: 4px; font: 13px system-ui, sans-serif; }
@@ -89,10 +101,9 @@
 <script type="module">
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Vitessce, PluginViewType } from 'vitessce';
+import { Vitessce } from 'vitessce';
 
 const e = React.createElement;
-const SORT_VIEW = 'qcSortPanel';
 
 // Display settings for known columns of section_ranking.csv. Other numeric columns are listed under their column name.
 // better: which end of the metric means good segmentation; null = no good or bad direction.
@@ -128,6 +139,9 @@ function metricsFor(ranking) {
 // The sort choice lives outside Vitessce so it survives the remount on every re-sort.
 // revision changes when custom scores are re-applied, because the metric and direction may then stay the same.
 let sort = { metric: 'qc_score_mean_rank', dir: 'desc', revision: 0 };
+// Browsers keep only ~16 WebGL contexts and every section panel needs one, so only panels on screen are drawn.
+const MAX_LIVE = 12;
+const COLUMNS = 3;
 let builderOpen = false;
 const listeners = new Set();
 const subscribe = fn => { listeners.add(fn); return () => listeners.delete(fn); };
@@ -160,7 +174,7 @@ function SortPanel() {
     e('p', { className: 'qc-hint' }, hint(current)));
 }
 
-const pluginViewTypes = [new PluginViewType(SORT_VIEW, SortPanel, [])];
+
 
 const CUSTOM_METRIC = { key: '__custom_qc_score', label: 'Custom QC score', digits: 3, better: 'high' };
 
@@ -504,52 +518,168 @@ function rowsByDataset(config, ranking) {
   return result;
 }
 
-// Adds the sort panel above the layer controller, and records the grid slots of the image panels.
+// The layer settings (which images and channels are shown, colors, contrast) are the same for every section.
+// The camera and the dataset belong to one section.
+const OWN_TYPES = ['dataset', 'spatialTargetX', 'spatialTargetY', 'spatialZoom'];
+const layerPart = cs => Object.fromEntries(Object.entries(cs).filter(([type]) => !OWN_TYPES.includes(type)));
+
+// Splits the built config into one small config per section plus one for the layer controller.
 function prepare(config) {
-  const next = structuredClone(config);
-  const controller = next.layout.find(v => v.component === 'layerControllerBeta');
-  const panelHeight = Math.ceil(controller.h / 6); // grid rows scale with the number of sections
-  next.layout.push({ component: SORT_VIEW, coordinationScopes: {}, x: controller.x, y: 0, w: controller.w, h: panelHeight });
-  controller.y = panelHeight;
-  controller.h -= panelHeight;
-  const slots = next.layout.filter(v => v.component === 'spatialBeta')
-    .map(({ x, y, w, h }) => ({ x, y, w, h }))
-    .sort((a, b) => a.y - b.y || a.x - b.x);
-  return { prepared: next, slots };
-}
-
-// Rearranges the panels of a config. Starting from the live config keeps the user's layer settings and each section's camera.
-function arrange(live, slots, datasetRows, { metric, dir, revision }) {
-  const next = structuredClone(live);
-  const m = metricOf(metric);
-  const metricValue = view => value(datasetRows.get(view.coordinationScopes.dataset), metric);
-  const compare = (a, b) => compareValues(metricValue(a), metricValue(b), dir);
-  next.layout.filter(v => v.component === 'spatialBeta').sort(compare).forEach((view, i) => {
-    const row = datasetRows.get(view.coordinationScopes.dataset);
-    const title = `#${i + 1} ${row.section} · ${m.label} ${format(row, m)}`;
-    Object.assign(view, slots[i]);
-    view.props = { ...view.props, title };
-    next.datasets.find(d => d.uid === view.coordinationScopes.dataset).name = title;
+  const cs = config.coordinationSpace;
+  const sections = config.layout.filter(v => v.component === 'spatialBeta').map(view => {
+    const scopes = view.coordinationScopes;
+    const own = Object.fromEntries(OWN_TYPES.map(type => [type, { [scopes[type]]: cs[type][scopes[type]] }]));
+    const dataset = config.datasets.find(d => d.uid === cs.dataset[scopes.dataset]);
+    const { props, ...rest } = view;
+    return { uid: dataset.uid, dataset, view: { ...rest, x: 0, y: 0, w: 12, h: 1 }, own, buildZoom: own.spatialZoom[scopes.spatialZoom] };
   });
-  next.name = `SegTraQ QC, sorted by ${m.label} (${dir === 'asc' ? 'ascending' : 'descending'})`;
-  next.uid = `${metric}-${dir}-${revision}`; // a new uid makes Vitessce load the rearranged config
-  return next;
+  const controllerView = config.layout.find(v => v.component === 'layerControllerBeta');
+  const controller = {
+    dataset: config.datasets.find(d => d.uid === cs.dataset[controllerView.coordinationScopes.dataset]),
+    view: { ...controllerView, x: 0, y: 0, w: 12, h: 1 },
+    datasetScope: { [controllerView.coordinationScopes.dataset]: cs.dataset[controllerView.coordinationScopes.dataset] },
+  };
+  return { sections, controller, layers: layerPart(cs), base: { version: config.version, initStrategy: config.initStrategy } };
 }
 
-function App({ prepared, slots, datasetRows }) {
-  const current = React.useSyncExternalStore(subscribe, getSort);
-  const live = React.useRef(prepared);
-  const config = React.useMemo(
-    () => arrange(live.current, slots, datasetRows, current), [current, slots, datasetRows]);
-  const [height, setHeight] = React.useState(window.innerHeight);
+function sectionConfig(base, section, layers, own, revision) {
+  return { ...base, name: section.uid, uid: `${section.uid}-${revision}`, datasets: [section.dataset],
+           coordinationSpace: { ...layers, ...own }, layout: [section.view] };
+}
+
+// The build script fits each section's longer side into 380 px; rescale that to the space the panel really has
+// (Vitessce's header and footer take about 60 px).
+const PANEL_PX = 380;
+function fitCamera(section, width, height) {
+  const scope = section.view.coordinationScopes.spatialZoom;
+  const space = 0.95 * Math.min(width, height - 60);
+  return { ...section.own, spatialZoom: { [scope]: section.buildZoom + Math.log2(space / PANEL_PX) } };
+}
+
+// Unmounting a panel doesn't free its WebGL context until garbage collection, so free it explicitly.
+// Contexts are recorded when they are created: asking a canvas for one would create a new context.
+const getContext = HTMLCanvasElement.prototype.getContext;
+HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+  const ctx = getContext.call(this, type, ...args);
+  if (ctx && type.startsWith('webgl') && !this.qcGl) this.qcGl = ctx;
+  return ctx;
+};
+function loseContext(canvas) {
+  if (!canvas.qcGl || canvas.qcGl.isContextLost()) return;
+  canvas.qcGl.getExtension('WEBGL_lose_context')?.loseContext();
+}
+
+function SectionPanel({ base, section, title, layers, layerRevision, live, cameras, onVisible }) {
+  const ref = React.useRef(null);
+  const [width, setWidth] = React.useState(0);
   React.useEffect(() => {
-    const onResize = () => setHeight(window.innerHeight);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const el = ref.current;
+    const io = new IntersectionObserver(([entry]) => onVisible(section.uid, entry.isIntersecting), { rootMargin: '200px' });
+    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    io.observe(el); ro.observe(el);
+    return () => { io.disconnect(); ro.disconnect(); onVisible(section.uid, false); };
+  }, [section.uid, onVisible]);
+  const height = Math.round(width * 0.75);
+  // Rebuilt only when it is (re)mounted or the shared layer settings change; the camera is kept across remounts.
+  const config = React.useMemo(() => live && width > 0
+    ? sectionConfig(base, section, layers, cameras.get(section.uid) || fitCamera(section, width, height), layerRevision) : null,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [live, width > 0, layerRevision]);
+  React.useEffect(() => {
+    const el = ref.current;
+    const mo = new MutationObserver(records => records.forEach(r => r.removedNodes.forEach(n => {
+      if (n.nodeType !== 1) return;
+      (n.tagName === 'CANVAS' ? [n] : n.querySelectorAll('canvas')).forEach(loseContext);
+    })));
+    mo.observe(el, { childList: true, subtree: true });
+    return () => { mo.disconnect(); el.querySelectorAll('canvas').forEach(loseContext); };
   }, []);
-  const onConfigChange = React.useCallback(c => { live.current = c; }, []);
+  const onConfigChange = React.useCallback(c => {
+    cameras.set(section.uid, Object.fromEntries(OWN_TYPES.map(type => [type, c.coordinationSpace[type]])));
+  }, [section.uid, cameras]);
+  return e('div', { className: 'qc-cell' },
+    e('div', { className: 'qc-panel-title', title }, title),
+    e('div', { className: 'qc-panel', ref },
+      config ? e(Vitessce, { config, height, theme: 'dark', onConfigChange })
+        : e('div', { className: 'qc-panel-idle' }, 'Scroll here to load')));
+}
+
+function Controller({ base, controller, layers, onLayersChange }) {
+  const config = React.useMemo(() => ({
+    ...base, name: 'Layers', uid: 'layer-controller', datasets: [controller.dataset],
+    coordinationSpace: { ...layers, dataset: controller.datasetScope }, layout: [controller.view],
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), []);
+  const ref = React.useRef(null);
+  const [height, setHeight] = React.useState(400);
+  React.useEffect(() => {
+    const ro = new ResizeObserver(([entry]) => setHeight(Math.max(300, entry.contentRect.height)));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, []);
+  const onConfigChange = React.useCallback(c => onLayersChange(layerPart(c.coordinationSpace)), [onLayersChange]);
+  return e('div', { className: 'qc-controller', ref }, e(Vitessce, { config, height, theme: 'dark', onConfigChange }));
+}
+
+function App({ prepared, datasetRows }) {
+  const { sections, controller, base } = prepared;
+  const current = React.useSyncExternalStore(subscribe, getSort);
+  const m = metricOf(current.metric);
+  const cameras = React.useRef(new Map()).current;
+
+  // Shared layer settings. Panels are remounted when they change, so slider drags are applied once they stop.
+  // While the layer controller starts up it reports its settings several times with defaults filled in; panels are
+  // drawn only after it has been quiet for SETTLE_MS, so they aren't remounted (and their contexts wasted) at load.
+  const SETTLE_MS = 1500;
+  const [layers, setLayers] = React.useState({ value: prepared.layers, revision: 0 });
+  const [ready, setReady] = React.useState(false);
+  const readyRef = React.useRef(false);
+  const pending = React.useRef(null);
+  const settle = React.useRef(null);
+  const markReady = React.useCallback(() => {
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => { readyRef.current = true; setReady(true); }, SETTLE_MS);
+  }, []);
+  React.useEffect(() => { markReady(); return () => clearTimeout(settle.current); }, [markReady]);
+  const onLayersChange = React.useCallback(next => {
+    if (!readyRef.current) {
+      setLayers(prev => ({ value: next, revision: prev.revision }));
+      markReady();
+      return;
+    }
+    clearTimeout(pending.current);
+    pending.current = setTimeout(() => setLayers(prev => JSON.stringify(prev.value) === JSON.stringify(next)
+      ? prev : { value: next, revision: prev.revision + 1 }), 300);
+  }, [markReady]);
+
+  // Which panels are near the viewport; at most MAX_LIVE of them are drawn.
+  const [visible, setVisible] = React.useState(() => new Set());
+  const onVisible = React.useCallback((uid, isVisible) => setVisible(prev => {
+    if (prev.has(uid) === isVisible) return prev;
+    const next = new Set(prev);
+    if (isVisible) next.add(uid); else next.delete(uid);
+    return next;
+  }), []);
+
+  const ordered = React.useMemo(() => {
+    const metricValue = sec => value(datasetRows.get(sec.uid), current.metric);
+    return [...sections].sort((a, b) => compareValues(metricValue(a), metricValue(b), current.dir));
+  }, [sections, datasetRows, current]);
+  const live = new Set(ready ? ordered.filter(sec => visible.has(sec.uid)).slice(0, MAX_LIVE).map(sec => sec.uid) : []);
+
   return e(React.Fragment, null,
-    e(Vitessce, { config, height, theme: 'dark', onConfigChange, pluginViewTypes }),
+    e('div', { className: 'qc-page' },
+      e('div', { className: 'qc-grid', style: { '--cols': COLUMNS } },
+        ordered.map((sec, i) => {
+          const row = datasetRows.get(sec.uid);
+          return e(SectionPanel, {
+            key: sec.uid, base, section: sec, title: `#${i + 1} ${row.section} · ${m.label} ${format(row, m)}`,
+            layers: layers.value, layerRevision: layers.revision, live: live.has(sec.uid), cameras, onVisible,
+          });
+        })),
+      e('div', { className: 'qc-side' },
+        e(SortPanel),
+        e(Controller, { base, controller, layers: layers.value, onLayersChange }))),
     e(CustomScorePanel, { rows: [...datasetRows.values()] }));
 }
 
@@ -568,7 +698,7 @@ try {
   const ranking = parseCsv(csv);
   METRICS = metricsFor(ranking);
   const datasetRows = rowsByDataset(config, ranking);
-  root.render(e(App, { ...prepare(config), datasetRows }));
+  root.render(e(App, { prepared: prepare(config), datasetRows }));
 } catch (err) {
   root.render(e('div', { id: 'msg' }, `Could not load the viewer: ${err.message}`));
 }
