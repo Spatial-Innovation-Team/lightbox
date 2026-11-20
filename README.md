@@ -11,6 +11,7 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 - **Controls always in reach**: the sort panel and layer controller stay fixed on the right while you scroll
 - **Sort panel**: choose any QC metric and ascending or descending order, and the sections rearrange
 - **Group by**: group sections by one or two sample metadata columns, such as tissue, then treatment, under collapsible headers
+- **One canvas (lock mode)**: all sections side by side on one canvas, panned and zoomed together, with no limit on how many are drawn
 - **Custom QC score**: combine several metrics with your own weights, preview the ranking, then apply it to the grid
 - **Saved score versions**: name scores, switch between them, and compare two rankings side by side with arrows
 - **One shared layer controller** for channels, contrast and segmentation overlays across all panels
@@ -174,11 +175,24 @@ The bar above the sections has two dropdowns: **Group by** *column* **→ then b
 - Inside each group, sections keep the current sort order. The `#` rank in each title is the rank over all sections, so it doesn't change when you group.
 - Click a header to collapse or expand it, or use **Expand all** and **Collapse all**. Collapsed groups don't draw their panels, so they cost no memory or WebGL contexts.
 - **Sections per row** (slider on the right, 1–8, default 3) sets how many sections fit in a row, within each group when grouping is on. Changing it fits every section to its new panel size, so zoom is reset.
-- The grouping and sections per row are stored in the page URL, for example `viewer.html?group=tissue&then=treatment&cols=5`, so they survive a reload and you can send someone a link to the same view. Collapsed groups aren't stored.
+- The grouping, sections per row and lock mode are stored in the page URL, for example `viewer.html?group=tissue&then=treatment&cols=5`, so they survive a reload and you can send someone a link to the same view. Collapsed groups aren't stored.
 
 Panels, zoom, channels and colors are the same with or without grouping.
 
 To group by your own sample attributes, add them as columns to `section_ranking.csv`, for example `date`, `treatment` or `batch`.
+
+## One canvas (lock mode)
+
+The **🔓 Separate panels / 🔒 One canvas** button in the bar above the sections switches between two views:
+
+- **Separate panels** (default): one panel per section, each with its own pan and zoom. Browsers allow only about 16 drawing areas (WebGL contexts) per page, so at most 14 panels are drawn at a time; the others show a placeholder until you scroll to them.
+- **One canvas**: every section is drawn side by side on a single canvas. Pan and zoom move all sections together, and since the page needs only one WebGL context, all sections are visible at once, however many there are.
+
+On the canvas, sections keep their real size in µm and follow the current sort order, grouping and sections per row. Each row's cells are as wide as the widest section, so small sections look small next to large ones; zoom in to look closer. Group names and section titles are drawn above the sections and follow the camera; titles are hidden while a section is too small on screen to fit one. Groups can't be collapsed in this view.
+
+The layer controller works the same in both views. Changing the order, grouping or sections per row rebuilds the canvas and reloads its images. Lock mode is kept in the URL (`lock=1`).
+
+Lock mode moves each OME-TIFF into place with a `translation` coordinate transformation, which Vitessce applies per file. The translation has one value per axis of the file's `DimensionOrder`; the viewer assumes `XYCZT`, as written by `tifffile` and the export script.
 
 ## Custom QC score
 
