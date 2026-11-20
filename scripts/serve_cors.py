@@ -1,8 +1,11 @@
 """Static file server with CORS + HTTP range support for the viewer and its OME-TIFF tiles.
 
-Usage: python3 scripts/serve_cors.py <dir> [port=8791]
+Usage: python3 scripts/serve_cors.py <dir> [port=8791] [--host 127.0.0.1]
+
+By default only this machine can connect. On a cluster compute node, pass --host 0.0.0.0 so an SSH tunnel
+through the login node can reach it (other users on the cluster network can then read the files too).
 """
-import os, re, sys
+import argparse, os, re
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -42,5 +45,10 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    d, port = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 8791
-    ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=d)).serve_forever()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("dir")
+    ap.add_argument("port", nargs="?", type=int, default=8791)
+    ap.add_argument("--host", default="127.0.0.1", help="address to listen on (0.0.0.0 = all interfaces)")
+    args = ap.parse_args()
+    print(f"Serving {args.dir} on {args.host}:{args.port}", flush=True)
+    ThreadingHTTPServer((args.host, args.port), partial(Handler, directory=args.dir)).serve_forever()
