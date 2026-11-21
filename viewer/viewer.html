@@ -13,7 +13,10 @@
                  color: #ccc; background: #222; border-radius: 4px; font: 13px system-ui, sans-serif; }
   .qc-groupbar select { padding: 3px 4px; color: #eee; background: #333; border: 1px solid #555; border-radius: 3px; font: inherit; }
   .qc-groupbar .qc-arrow { color: #888; }
-  .qc-groupbar .qc-expand { margin-left: auto; display: flex; gap: 4px; }
+  .qc-groupbar .qc-expand { display: flex; gap: 4px; }
+  .qc-groupbar .qc-columns { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  .qc-groupbar .qc-columns input { width: 120px; accent-color: #9ec5fe; }
+  .qc-groupbar .qc-columns output { width: 1.2em; text-align: right; font-variant-numeric: tabular-nums; }
   .qc-groupbar button { padding: 3px 8px; color: #ccc; background: #333; border: 1px solid #555; border-radius: 3px;
                         font: inherit; font-size: 12px; cursor: pointer; }
   .qc-group { margin-bottom: 10px; }
@@ -36,7 +39,8 @@
   .qc-panel { aspect-ratio: 4 / 3; overflow: hidden; background: #111; border-radius: 4px; }
   .qc-panel-title { padding: 2px 4px 4px; overflow: hidden; color: #eee; font: 13px system-ui, sans-serif;
                     white-space: nowrap; text-overflow: ellipsis; }
-  .qc-panel-idle { display: flex; height: 100%; align-items: center; justify-content: center; color: #666;
+  .qc-panel-idle { display: flex; height: 100%; padding: 0 10px; box-sizing: border-box; align-items: center;
+                   justify-content: center; text-align: center; color: #666;
                    font: 12px system-ui, sans-serif; }
   #msg { color: #ddd; font: 14px system-ui, sans-serif; padding: 24px; }
   .qc-sort { box-sizing: border-box; height: 100%; overflow: auto; padding: 10px 12px; color: #ddd;
@@ -159,8 +163,9 @@ function metricsFor(ranking) {
 // revision changes when custom scores are re-applied, because the metric and direction may then stay the same.
 let sort = { metric: 'qc_score_mean_rank', dir: 'desc', revision: 0 };
 // Browsers keep only ~16 WebGL contexts and every section panel needs one, so only panels on screen are drawn.
-const MAX_LIVE = 12;
-const COLUMNS = 3;
+const MAX_LIVE = 14;
+// Sections per row, set with the slider above the sections (per group when grouping is on).
+const MIN_COLUMNS = 1, MAX_COLUMNS = 8, DEFAULT_COLUMNS = 3;
 let builderOpen = false;
 const listeners = new Set();
 const subscribe = fn => { listeners.add(fn); return () => listeners.delete(fn); };
@@ -655,7 +660,7 @@ function loseContext(canvas) {
   canvas.qcGl.getExtension('WEBGL_lose_context')?.loseContext();
 }
 
-function SectionPanel({ base, section, title, layers, layerRevision, live, cameras, onVisible, pluginViewTypes }) {
+function SectionPanel({ base, section, title, layers, layerRevision, live, capped, cameras, onVisible, pluginViewTypes, cols }) {
   const ref = React.useRef(null);
   const [width, setWidth] = React.useState(0);
   React.useEffect(() => {
@@ -670,7 +675,7 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, camer
   const config = React.useMemo(() => live && width > 0
     ? sectionConfig(base, section, layers, cameras.get(section.uid) || fitCamera(section, width, height), layerRevision) : null,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [live, width > 0, layerRevision]);
+  [live, width > 0, layerRevision, cols]);
   React.useEffect(() => {
     const el = ref.current;
     const mo = new MutationObserver(records => records.forEach(r => r.removedNodes.forEach(n => {
@@ -691,7 +696,9 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, camer
     e('div', { className: 'qc-panel', ref },
       // rowHeight instead of height: the panel shows the first grid row, minus the grid's 10 px margin.
       config ? e(Vitessce, { config, rowHeight: height - 10, theme: 'dark', pluginViewTypes })
-        : e('div', { className: 'qc-panel-idle' }, 'Scroll here to load')));
+        : e('div', { className: 'qc-panel-idle' }, capped
+          ? `Not drawn: browsers show at most ${MAX_LIVE} panels at once. Use fewer sections per row.`
+          : 'Scroll here to load')));
 }
 
 function Controller({ base, controller, layers, onLayersChange }) {
@@ -728,20 +735,23 @@ function groupColumns(rows) {
   });
 }
 
-// The grouping is kept in the URL (?group=<column>&then=<column>), so it survives a reload and can be shared.
+// The grouping and the sections per row are kept in the URL (?group=<column>&then=<column>&cols=<n>), so they survive
+// a reload and can be shared.
 function readGrouping(columns) {
   const params = new URLSearchParams(window.location.search);
   const first = columns.includes(params.get('group')) ? params.get('group') : '';
   const second = first && columns.includes(params.get('then')) && params.get('then') !== first ? params.get('then') : '';
-  return { first, second };
+  const n = Number.parseInt(params.get('cols'), 10);
+  const cols = n >= MIN_COLUMNS && n <= MAX_COLUMNS ? n : DEFAULT_COLUMNS;
+  return { first, second, cols };
 }
 
-function writeGrouping({ first, second }) {
+function writeGrouping({ first, second, cols }) {
   const url = new URL(window.location.href);
-  url.searchParams.delete('group');
-  url.searchParams.delete('then');
+  ['group', 'then', 'cols'].forEach(key => url.searchParams.delete(key));
   if (first) url.searchParams.set('group', first);
   if (first && second) url.searchParams.set('then', second);
+  if (cols !== DEFAULT_COLUMNS) url.searchParams.set('cols', cols);
   window.history.replaceState(null, '', url);
 }
 
@@ -766,17 +776,22 @@ function GroupBar({ columns, grouping, onChange, onExpandAll }) {
     e('option', { value: '' }, 'none'),
     options.map(c => e('option', { key: c, value: c }, c)));
   return e('div', { className: 'qc-groupbar' },
-    e('span', null, 'Group by'),
-    select(grouping.first, first => onChange({ first, second: first === grouping.second ? '' : grouping.second }),
-      columns, 'Group by'),
-    e('span', { className: 'qc-arrow' }, '→ then by'),
-    e('span', { style: { opacity: grouping.first ? 1 : 0.4 } },
-      grouping.first
-        ? select(grouping.second, second => onChange({ ...grouping, second }), columns.filter(c => c !== grouping.first), 'Then by')
-        : e('select', { disabled: true, 'aria-label': 'Then by' }, e('option', null, 'none'))),
+    columns.length > 0 && e(React.Fragment, null,
+      e('span', null, 'Group by'),
+      select(grouping.first, first => onChange({ ...grouping, first, second: first === grouping.second ? '' : grouping.second }),
+        columns, 'Group by'),
+      e('span', { className: 'qc-arrow' }, '→ then by'),
+      e('span', { style: { opacity: grouping.first ? 1 : 0.4 } },
+        grouping.first
+          ? select(grouping.second, second => onChange({ ...grouping, second }), columns.filter(c => c !== grouping.first), 'Then by')
+          : e('select', { disabled: true, 'aria-label': 'Then by' }, e('option', null, 'none')))),
     grouping.first && e('span', { className: 'qc-expand' },
       e('button', { type: 'button', onClick: () => onExpandAll(true) }, 'Expand all'),
-      e('button', { type: 'button', onClick: () => onExpandAll(false) }, 'Collapse all')));
+      e('button', { type: 'button', onClick: () => onExpandAll(false) }, 'Collapse all')),
+    e('label', { className: 'qc-columns' }, 'Sections per row',
+      e('input', { type: 'range', min: MIN_COLUMNS, max: MAX_COLUMNS, step: 1, value: grouping.cols,
+                   onChange: ev => onChange({ ...grouping, cols: Number(ev.target.value) }) }),
+      e('output', null, grouping.cols)));
 }
 
 function GroupHeader({ column, value, count, open, onToggle }) {
@@ -843,7 +858,12 @@ function App({ prepared, datasetRows }) {
   const rows = React.useMemo(() => [...datasetRows.values()], [datasetRows]);
   const columns = React.useMemo(() => groupColumns(rows), [rows]);
   const [grouping, setGroupingState] = React.useState(() => readGrouping(columns));
-  const setGrouping = next => { setGroupingState(next); writeGrouping(next); };
+  const setGrouping = next => {
+    // Panels change size with the column count, so each section is fitted again (zoom is reset).
+    if (next.cols !== grouping.cols) cameras.clear();
+    setGroupingState(next);
+    writeGrouping(next);
+  };
   const [collapsed, setCollapsed] = React.useState(() => new Set());
   const toggle = key => setCollapsed(prev => {
     const next = new Set(prev);
@@ -866,12 +886,14 @@ function App({ prepared, datasetRows }) {
   const live = new Set(ready ? shown.filter(sec => visible.has(sec.uid)).slice(0, MAX_LIVE).map(sec => sec.uid) : []);
   const rank = new Map(ordered.map((sec, i) => [sec.uid, i + 1])); // rank over all sections, also when grouped
 
-  const grid = items => e('div', { className: 'qc-grid', style: { '--cols': COLUMNS } },
+  const grid = items => e('div', { className: 'qc-grid', style: { '--cols': grouping.cols } },
     items.map(sec => {
       const row = datasetRows.get(sec.uid);
       return e(SectionPanel, {
         key: sec.uid, base, section: sec, title: `#${rank.get(sec.uid)} ${row.section} · ${m.label} ${format(row, m)}`,
-        layers: layers.value, layerRevision: layers.revision, live: live.has(sec.uid), cameras, onVisible, pluginViewTypes,
+        layers: layers.value, layerRevision: layers.revision, live: live.has(sec.uid),
+        capped: ready && visible.has(sec.uid) && !live.has(sec.uid), cameras, onVisible, pluginViewTypes,
+        cols: grouping.cols,
       });
     }));
   const group = (key, column, value, items, body) => e('section', { key, className: 'qc-group' },
@@ -883,7 +905,7 @@ function App({ prepared, datasetRows }) {
   return e(React.Fragment, null,
     e('div', { className: 'qc-page' },
       e('div', { className: 'qc-main' },
-        columns.length > 0 && e(GroupBar, { columns, grouping, onChange: setGrouping, onExpandAll: expandAll }),
+        e(GroupBar, { columns, grouping, onChange: setGrouping, onExpandAll: expandAll }),
         content),
       e('div', { className: 'qc-side' },
         e(SortPanel),

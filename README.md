@@ -173,7 +173,8 @@ The bar above the sections has two dropdowns: **Group by** *column* **→ then b
 - Groups are ordered by value, numbers in numeric order. Sections with an empty value go into a `(missing)` group at the end.
 - Inside each group, sections keep the current sort order. The `#` rank in each title is the rank over all sections, so it doesn't change when you group.
 - Click a header to collapse or expand it, or use **Expand all** and **Collapse all**. Collapsed groups don't draw their panels, so they cost no memory or WebGL contexts.
-- The grouping is stored in the page URL, for example `viewer.html?group=tissue&then=treatment`, so it survives a reload and you can send someone a link to the same view. Collapsed groups aren't stored.
+- **Sections per row** (slider on the right, 1–8, default 3) sets how many sections fit in a row, within each group when grouping is on. Changing it fits every section to its new panel size, so zoom is reset.
+- The grouping and sections per row are stored in the page URL, for example `viewer.html?group=tissue&then=treatment&cols=5`, so they survive a reload and you can send someone a link to the same view. Collapsed groups aren't stored.
 
 Panels, zoom, channels and colors are the same with or without grouping.
 
@@ -249,7 +250,7 @@ Values must not contain commas, because the viewer uses a simple CSV parser.
 | Marker genes in the file | `MARKER_GENES` in `export_vitessce.py` |
 | Channels shown by default, and their colors | `PRESET_CHANNELS` and `PRESET_MARKERS` in `build_vitessce.py` |
 | Initial framing of each panel | `CAMERA` in `build_vitessce.py` |
-| Panels per row | `COLUMNS` in `viewer/viewer.html` |
+| Panels per row | the slider in the viewer; range and default in `MIN_COLUMNS`, `MAX_COLUMNS`, `DEFAULT_COLUMNS` in `viewer/viewer.html` |
 | Panels drawn at the same time | `MAX_LIVE` in `viewer/viewer.html` |
 | Metric labels, decimals, default good direction | `KNOWN_METRICS` in `viewer/viewer.html` |
 
@@ -263,7 +264,7 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 
 **Independent cameras.** Each panel gets its own coordination scope for `spatialTargetX`, `spatialTargetY` and `spatialZoom`.
 
-**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and one more for the layer controller. A panel is mounted only while it is near the visible part of the page, with at most 12 at once (`MAX_LIVE`). When it scrolls away it is unmounted, its WebGL context is released straight away (browsers otherwise keep it until garbage collection), and its camera is remembered. Vitessce doesn't report pan and zoom through `onConfigChange`, so another invisible plugin view (`CameraReport`) reads each panel's camera with `useCoordination`. Layer changes in the controller (visibility, colors, contrast, opacity) are copied into the running panels without reloading them: each panel's config has small invisible plugin views (`LayerSync`) that set the same values in that panel's Vitessce state, so the panel only redraws. A plugin view can be linked to one scope per setting, so there is one `LayerSync` view per scope name. Their grid items are hidden with CSS (`:has(.qc-hidden-view)`), so they don't cover the image or catch the mouse. Changes to the layer structure, such as adding a channel, still remount the panels. While it starts up, the controller reports its settings several times, so the panels are drawn only once it has been quiet for 1.5 s.
+**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and one more for the layer controller. A panel is mounted only while it is near the visible part of the page, with at most 14 at once (`MAX_LIVE`). When it scrolls away it is unmounted, its WebGL context is released straight away (browsers otherwise keep it until garbage collection), and its camera is remembered. Vitessce doesn't report pan and zoom through `onConfigChange`, so another invisible plugin view (`CameraReport`) reads each panel's camera with `useCoordination`. Layer changes in the controller (visibility, colors, contrast, opacity) are copied into the running panels without reloading them: each panel's config has small invisible plugin views (`LayerSync`) that set the same values in that panel's Vitessce state, so the panel only redraws. A plugin view can be linked to one scope per setting, so there is one `LayerSync` view per scope name. Their grid items are hidden with CSS (`:has(.qc-hidden-view)`), so they don't cover the image or catch the mouse. Changes to the layer structure, such as adding a channel, still remount the panels. While it starts up, the controller reports its settings several times, so the panels are drawn only once it has been quiet for 1.5 s.
 
 **Sort panel.** vitessce.io can't host custom controls, so `viewer.html` embeds the Vitessce React component and adds the sort panel and grid around it. A re-sort only reorders the panels on the page, so nothing reloads.
 
@@ -281,7 +282,8 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 | Blank panels or network errors for the images | The file server isn't running, or its port differs from `--base-url` |
 | Blank panels on vitessce.io only | The browser is blocking public site → localhost requests. Allow local network access when prompted |
 | "OME-TIFF offsets JSON file is missing" in the console | Harmless; it only slows loading a little |
-| Some panels stay white, with "Too many active WebGL contexts" in the console | More panels are drawn than the browser allows. Lower `MAX_LIVE` in `viewer.html` (default 12) |
+| Some panels stay white, with "Too many active WebGL contexts" in the console | More panels are drawn than the browser allows. Lower `MAX_LIVE` in `viewer.html` (default 14) |
+| Panels on screen say "Not drawn: browsers show at most 14 panels at once" | More panels fit on the screen than can be drawn. Use fewer sections per row |
 | Panels show "Scroll here to load" and never load | The panel isn't within 200 px of the visible area, or `MAX_LIVE` panels are already drawn above it. Scroll it into view |
 | Tunnel: `bind: Address already in use` | The local port is taken. Use another local port in `-L` and rebuild with that port in `--base-url` |
 | Tunnel: `channel 2: open failed: connect failed` | Nothing is listening at the remote end. Check that the server job is running, the node name and port match, and that the server on a compute node uses `--host 0.0.0.0` |
