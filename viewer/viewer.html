@@ -31,6 +31,8 @@
   .qc-side .qc-sort { height: auto; }
   .qc-controller { flex: 1; min-height: 0; overflow: auto; border-radius: 4px; }
   .qc-cell { min-width: 0; }
+  /* LayerSync and CameraReport views have nothing to show; hide their grid items so they don't cover the image. */
+  .react-grid-item:has(.qc-hidden-view) { display: none !important; pointer-events: none !important; }
   .qc-panel { aspect-ratio: 4 / 3; overflow: hidden; background: #111; border-radius: 4px; }
   .qc-panel-title { padding: 2px 4px 4px; overflow: hidden; color: #eee; font: 13px system-ui, sans-serif;
                     white-space: nowrap; text-overflow: ellipsis; }
@@ -118,7 +120,7 @@
 <script type="module">
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Vitessce } from 'vitessce';
+import { Vitessce, PluginViewType, useCoordination } from 'vitessce';
 
 const e = React.createElement;
 
@@ -559,9 +561,76 @@ function prepare(config) {
   return { sections, controller, layers: layerPart(cs), base: { version: config.version, initStrategy: config.initStrategy } };
 }
 
+// ---- Live layer settings --------------------------------------------------------------------------------------
+// Vitessce only reads a config when it mounts, so changing a section's config would reload its images. Instead,
+// every section viewer gets small invisible plugin views (LayerSync) that copy the controller's settings into that
+// viewer's own state, so a change is only redrawn. A plugin view can be linked to one scope per setting, so there is
+// one LayerSync view per scope name (A, B, C, ...). Changes to the structure of the layers, such as an added channel,
+// still remount the viewers.
+const SYNC_VIEW = 'qcLayerSync';
+const STRUCTURE_TYPES = ['imageLayer', 'imageChannel', 'segmentationLayer', 'segmentationChannel',
+                         'metaCoordinationScopes', 'metaCoordinationScopesBy'];
+const valueTypes = layers => Object.keys(layers).filter(type => !STRUCTURE_TYPES.includes(type));
+const structureOf = layers => JSON.stringify([
+  STRUCTURE_TYPES.map(type => layers[type]),
+  Object.entries(layers).map(([type, scopes]) => [type, Object.keys(scopes).sort()]),
+]);
+const capitalize = type => type[0].toUpperCase() + type.slice(1);
+
+// One coordinationScopes object per scope name: { spatialChannelVisible: 'B', spatialChannelColor: 'B', ... }.
+function syncScopes(layers) {
+  const names = [...new Set(valueTypes(layers).flatMap(type => Object.keys(layers[type])))].sort();
+  return names.map(name => Object.fromEntries(valueTypes(layers)
+    .filter(type => name in layers[type]).map(type => [type, name])));
+}
+
+let liveLayers = null;
+const liveListeners = new Set();
+const subscribeLive = fn => { liveListeners.add(fn); return () => liveListeners.delete(fn); };
+const getLiveLayers = () => liveLayers;
+const setLiveLayers = layers => { liveLayers = layers; liveListeners.forEach(fn => fn()); };
+
+function LayerSync({ coordinationScopes }) {
+  const types = React.useMemo(() => valueTypes(coordinationScopes), [coordinationScopes]);
+  const [values, setters] = useCoordination(types, coordinationScopes);
+  const shared = React.useSyncExternalStore(subscribeLive, getLiveLayers);
+  React.useEffect(() => {
+    if (!shared) return;
+    for (const type of types) {
+      const target = shared[type]?.[coordinationScopes[type]];
+      if (target !== undefined && JSON.stringify(values[type]) !== JSON.stringify(target)) {
+        setters[`set${capitalize(type)}`]?.(target);
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared]);
+  return e('span', { className: 'qc-hidden-view' });
+}
+
+// ---- Camera reports -------------------------------------------------------------------------------------------
+// Vitessce doesn't call onConfigChange for pan and zoom, so an invisible plugin view reads the camera with
+// useCoordination and reports it under its reportKey. Panels use it to keep each section's camera while unmounted.
+const CAMERA_VIEW = 'qcCameraReport';
+const CAMERA_TYPES = ['spatialTargetX', 'spatialTargetY', 'spatialZoom'];
+const cameraListeners = new Map();
+
+function CameraReport({ coordinationScopes, reportKey }) {
+  const [values] = useCoordination(CAMERA_TYPES, coordinationScopes);
+  React.useEffect(() => { cameraListeners.get(reportKey)?.(values); },
+    [values.spatialTargetX, values.spatialTargetY, values.spatialZoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  return e('span', { className: 'qc-hidden-view' });
+}
+
+// The section's spatial view fills the first grid row. The LayerSync and CameraReport views go in a second row and
+// their grid items are hidden with CSS, so they never cover the image.
 function sectionConfig(base, section, layers, own, revision) {
+  const sync = syncScopes(layers).map((coordinationScopes, i) => ({
+    component: SYNC_VIEW, coordinationScopes, x: i % 12, y: 1, w: 1, h: 1 }));
+  const scopes = section.view.coordinationScopes;
+  const camera = { component: CAMERA_VIEW, x: sync.length % 12, y: 1, w: 1, h: 1, props: { reportKey: section.uid },
+                   coordinationScopes: Object.fromEntries(CAMERA_TYPES.map(type => [type, scopes[type]])) };
   return { ...base, name: section.uid, uid: `${section.uid}-${revision}`, datasets: [section.dataset],
-           coordinationSpace: { ...layers, ...own }, layout: [section.view] };
+           coordinationSpace: { ...layers, ...own }, layout: [section.view, ...sync, camera] };
 }
 
 // The build script fits each section's longer side into 380 px; rescale that to the space the panel really has
@@ -586,7 +655,7 @@ function loseContext(canvas) {
   canvas.qcGl.getExtension('WEBGL_lose_context')?.loseContext();
 }
 
-function SectionPanel({ base, section, title, layers, layerRevision, live, cameras, onVisible }) {
+function SectionPanel({ base, section, title, layers, layerRevision, live, cameras, onVisible, pluginViewTypes }) {
   const ref = React.useRef(null);
   const [width, setWidth] = React.useState(0);
   React.useEffect(() => {
@@ -611,13 +680,17 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, camer
     mo.observe(el, { childList: true, subtree: true });
     return () => { mo.disconnect(); el.querySelectorAll('canvas').forEach(loseContext); };
   }, []);
-  const onConfigChange = React.useCallback(c => {
-    cameras.set(section.uid, Object.fromEntries(OWN_TYPES.map(type => [type, c.coordinationSpace[type]])));
-  }, [section.uid, cameras]);
+  React.useEffect(() => {
+    const scopes = section.view.coordinationScopes;
+    cameraListeners.set(section.uid, values => cameras.set(section.uid, {
+      ...section.own, ...Object.fromEntries(CAMERA_TYPES.map(type => [type, { [scopes[type]]: values[type] }])) }));
+    return () => cameraListeners.delete(section.uid);
+  }, [section, cameras]);
   return e('div', { className: 'qc-cell' },
     e('div', { className: 'qc-panel-title', title }, title),
     e('div', { className: 'qc-panel', ref },
-      config ? e(Vitessce, { config, height, theme: 'dark', onConfigChange })
+      // rowHeight instead of height: the panel shows the first grid row, minus the grid's 10 px margin.
+      config ? e(Vitessce, { config, rowHeight: height - 10, theme: 'dark', pluginViewTypes })
         : e('div', { className: 'qc-panel-idle' }, 'Scroll here to load')));
 }
 
@@ -719,7 +792,12 @@ function App({ prepared, datasetRows }) {
   const m = metricOf(current.metric);
   const cameras = React.useRef(new Map()).current;
 
-  // Shared layer settings. Panels are remounted when they change, so slider drags are applied once they stop.
+  const pluginViewTypes = React.useMemo(
+    () => [new PluginViewType(SYNC_VIEW, LayerSync, valueTypes(prepared.layers)),
+           new PluginViewType(CAMERA_VIEW, CameraReport, CAMERA_TYPES)], [prepared]);
+
+  // Shared layer settings. Value changes (visibility, colors, contrast, opacity) are copied into the running viewers
+  // by LayerSync; changes to the layer structure remount the panels.
   // While the layer controller starts up it reports its settings several times with defaults filled in; panels are
   // drawn only after it has been quiet for SETTLE_MS, so they aren't remounted (and their contexts wasted) at load.
   const SETTLE_MS = 1500;
@@ -740,8 +818,12 @@ function App({ prepared, datasetRows }) {
       return;
     }
     clearTimeout(pending.current);
-    pending.current = setTimeout(() => setLayers(prev => JSON.stringify(prev.value) === JSON.stringify(next)
-      ? prev : { value: next, revision: prev.revision + 1 }), 300);
+    pending.current = setTimeout(() => setLayers(prev => {
+      if (JSON.stringify(prev.value) === JSON.stringify(next)) return prev;
+      if (structureOf(prev.value) !== structureOf(next)) return { value: next, revision: prev.revision + 1 };
+      setLiveLayers(next);
+      return { value: next, revision: prev.revision };
+    }), 50);
   }, [markReady]);
 
   // Which panels are near the viewport; at most MAX_LIVE of them are drawn.
@@ -789,7 +871,7 @@ function App({ prepared, datasetRows }) {
       const row = datasetRows.get(sec.uid);
       return e(SectionPanel, {
         key: sec.uid, base, section: sec, title: `#${rank.get(sec.uid)} ${row.section} · ${m.label} ${format(row, m)}`,
-        layers: layers.value, layerRevision: layers.revision, live: live.has(sec.uid), cameras, onVisible,
+        layers: layers.value, layerRevision: layers.revision, live: live.has(sec.uid), cameras, onVisible, pluginViewTypes,
       });
     }));
   const group = (key, column, value, items, body) => e('section', { key, className: 'qc-group' },
