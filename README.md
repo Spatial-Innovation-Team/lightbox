@@ -227,24 +227,25 @@ Without any link the panel is hidden.
 - **Highlight**: the union of all rules is drawn in magenta, filled, in every panel that is drawn. It is its own
   `Cells` layer in the layer controller (the one without a colour square), so its eye and opacity slider hide or
   fade it.
-- **Counts**: `excluded n/N` after each section's title, and **Exclude n/N (x%)** at the bottom of the panel for all
-  sections together (hover for the list of rules and their counts). Writing the decision to a file is not part of
-  this version yet; the button does nothing.
-- **Sections chart** (under the Exclude button): one bubble per section.
-  - x: the cells the section keeps under the current rules (all cells when nothing is excluded), log scale. Bubbles
-    move left while you drag a threshold.
-  - y: the median of a metric over the section's kept cells. By default it is the metric of the histogram used
-    last; the dropdown above the chart picks another one (combined metrics included). The y range is fixed from all
-    cells (1st–99th percentile), so movement stays visible.
-  - The grey ring has the area of the section's original cell count, the coloured bubble inside it the area of the
-    kept cells (same scale), so sections that lose many cells get a thick grey ring.
-  - Colour: the first **Group by** column (study, tissue, …), with a legend.
-  - Hover a bubble for the section, its group values, cells kept n/N (x% excluded), the median and how many cells
-    each active rule removes in that section. Click it to scroll to the section's panel (its group is opened, and the
-    panel loads and flashes).
-  - Bubbles are small and slightly transparent and get smaller with more sections. x and the rings come from the
-    per-section counts and move every frame; the medians are recomputed at most every 150 ms (each section's cells are
-    sorted by the y metric once, then the median is found by walking that order past the excluded cells).
+- **Counts**: `excluded n/N` after each section's title, and in the bubble tooltips. Writing the decision to a file
+  is not part of this version yet.
+- **Sections charts** (under the histograms): bubble charts with one bubble per section. **+ / −** add or remove
+  charts; each has its own **x**, **y** and **colour**:
+  - x and y: **cells kept**, **% excluded**, the **median** or **mean** of any per-cell metric over the section's kept
+    cells (combined metrics included), or a per-section value from `section_ranking.csv`. Default: x = cells kept
+    (log scale), y = median of the metric of the histogram used last.
+  - colour: a sample metadata column as categories (default: the current **Group by**), or any of the numeric values
+    above as a colour scale, or none.
+  - Size is always the number of cells: a grey ring with the area of the section's original cell count and a coloured
+    bubble inside it with the area of the kept cells (same scale), so sections that lose many cells get a thick ring.
+  - Axis and colour ranges are fixed (from the original counts, 0–100 %, the 1st–99th percentile of all cells, or the
+    range over sections), so bubbles move only because of the rules, live while you drag.
+  - Hover a bubble for the section, its group values, cells kept n/N (x% excluded), its x, y and colour values and
+    how many cells each active rule removes in that section. Click it to scroll to the section's panel (its group is
+    opened, and the panel loads and flashes).
+  - Bubbles are small and slightly transparent and get smaller with more sections. Counts are redrawn every frame;
+    medians and means are shared by all charts and recomputed at most every 150 ms (each section's cells are sorted
+    by a metric once, then the median is found by walking that order past the excluded cells).
 - By default nobody is excluded.
 
 **How it is fast.** Thresholds are applied to typed arrays in the page, and the histogram and counts update every
