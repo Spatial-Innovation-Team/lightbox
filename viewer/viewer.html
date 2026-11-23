@@ -117,7 +117,15 @@
   .qc-apply:disabled { color: #888; background: #444; cursor: default; }
   .qc-filter { flex: 0 1 auto; max-height: 55vh; overflow: auto; padding: 8px 10px; color: #ddd; background: #222;
                border-radius: 4px; font: 13px system-ui, sans-serif; }
-  .qc-filter h2 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+  .qc-filter h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .qc-filter-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .qc-filter-head button { padding: 2px 8px; color: #ccc; background: #333; border: 1px solid #555; border-radius: 3px;
+                           font: inherit; font-size: 12px; cursor: pointer; }
+  .qc-filter-head button:disabled { opacity: .4; cursor: default; }
+  .qc-combo-row { display: grid; grid-template-columns: minmax(0, 1fr) 26px; gap: 6px; align-items: center; padding: 2px 0; }
+  .qc-combo-row select { box-sizing: border-box; width: 100%; padding: 2px 4px; color: #eee; background: #333;
+                         border: 1px solid #555; border-radius: 3px; font: inherit; }
+  .qc-picker-list li.qc-combined { color: #f4b183; }
   .qc-filter .qc-hint { margin: 3px 0; }
   .qc-histbox { margin-bottom: 8px; padding: 6px; background: #1b1b1b; border-left: 3px solid var(--c);
                 border-radius: 3px; outline: 1px solid transparent; }
@@ -141,6 +149,13 @@
   .qc-ticks label { display: block; padding: 1px 0; cursor: pointer; }
   .qc-muted { color: #888; }
   .qc-excl { color: #ff7bff; }
+  /* Section titles: the name is shortened, the "excluded n/N" count after it always stays visible. */
+  .qc-panel-title, .qc-locked-label { display: flex; }
+  .qc-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .qc-panel-title > span:not(.qc-title-text), .qc-locked-label > span:not(.qc-title-text) { flex: none; white-space: pre; }
+  /* Labels on the one canvas can get very narrow: there the name keeps at least half and both are shortened. */
+  .qc-locked-label .qc-title-text { flex: 0 0 auto; max-width: 50%; }
+  .qc-locked-label > span:not(.qc-title-text) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .qc-filter-foot { position: sticky; bottom: -8px; margin: 0 -10px -8px; padding: 6px 10px 8px; background: #222; }
   .qc-exclude { width: 100%; padding: 5px; color: #111; background: #e7a0e7; border: 0; border-radius: 3px; font: inherit;
                 font-weight: 600; }
@@ -747,7 +762,7 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, cappe
     return () => cameraListeners.delete(section.uid);
   }, [section, cameras]);
   return e('div', { className: 'qc-cell' },
-    e('div', { className: 'qc-panel-title', title }, title, e(SectionCount, { sid: section.sid })),
+    e('div', { className: 'qc-panel-title', title }, e('span', { className: 'qc-title-text' }, title), e(SectionCount, { sid: section.sid })),
     e('div', { className: 'qc-panel', ref },
       // rowHeight instead of height: the panel shows the first grid row, minus the grid's 10 px margin.
       config ? e(Vitessce, { config, rowHeight: height - 10, theme: 'dark', pluginViewTypes, pluginFileTypes: filterFileTypes })
@@ -869,7 +884,9 @@ async function startSection(s) {
     s.status = 'ready';
     for (const name of names) {
       if (s.skip.has(name) || NOT_A_METRIC.test(name) || filter.metrics.has(name)) continue;
-      filter.metrics.set(name, { name, kind: 'pending' });
+      const { enc, dtype } = s.cols.get(name);
+      const numeric = enc.startsWith('nullable-integer') || (enc === 'array' && /^(u?int|float)/.test(dtype || ''));
+      filter.metrics.set(name, { name, kind: 'pending', numeric });
       filter.order.push(name);
     }
   } catch (err) {
@@ -914,6 +931,7 @@ function startFilter(sids) {
     filter.sections.set(sid, s);
   }
   filter.ready = Promise.all([...filter.sections.values()].map(startSection)).then(() => {
+    loadCombined().forEach(def => registerCombined(def));
     const first = filter.metrics.has(DEFAULT_METRIC) ? DEFAULT_METRIC : filter.order[0];
     if (first && !filter.hists.length) addHist(null, first);
     bumpUi();
@@ -928,11 +946,15 @@ function ensureMetric(name) {
   bumpUi();
   m.promise = (async () => {
     await filter.ready;
-    const raw = new Map();
-    await Promise.all(readySections().filter(s => s.cols.has(name)).map(async s => {
-      try { raw.set(s.sid, await readColumn(s, name)); } catch (err) { console.warn(`Filter cells: ${s.sid} ${name}: ${err.message}`); }
-    }));
-    finishMetric(m, raw);
+    let raw = new Map();
+    if (m.combined) {
+      raw = await combinedValues(m);
+    } else {
+      await Promise.all(readySections().filter(s => s.cols.has(name)).map(async s => {
+        try { raw.set(s.sid, await readColumn(s, name)); } catch (err) { console.warn(`Filter cells: ${s.sid} ${name}: ${err.message}`); }
+      }));
+    }
+    if (raw) finishMetric(m, raw);
     if (!filter.rules.has(name)) filter.rules.set(name, defaultRule(m));
     applyRule(name);
     bumpUi();
@@ -1009,6 +1031,114 @@ function finishCategories(m, cats) {
     if (codes) for (let i = 0; i < codes.length; i++) if (codes[i] >= 0) counts[codes[i]] += 1;
   }
   Object.assign(m, { kind: 'cat', cats, catCounts: counts });
+}
+
+// ---- Filter cells: combined metrics ----------------------------------------------------------------------------
+// A combined metric is computed per cell from several numeric metrics (mean, median, sum, min or max) and then
+// behaves like any other metric. A cell missing any input (no value, or the column is absent in its section) gets
+// no value, so it is never excluded by that metric. Definitions are kept in this browser's local storage.
+const COMBINE_OPS = {
+  mean: v => v.reduce((a, b) => a + b, 0) / v.length,
+  median: v => { const w = [...v].sort((a, b) => a - b), k = w.length >> 1; return w.length % 2 ? w[k] : (w[k - 1] + w[k]) / 2; },
+  sum: v => v.reduce((a, b) => a + b, 0),
+  min: v => Math.min(...v),
+  max: v => Math.max(...v),
+};
+const COMBINED_KEY = 'qc-viewer-combined-cell-metrics';
+
+function loadCombined() {
+  try {
+    return JSON.parse(localStorage.getItem(COMBINED_KEY) || '[]')
+      .filter(d => typeof d.name === 'string' && COMBINE_OPS[d.op] && Array.isArray(d.inputs) && d.inputs.length >= 2);
+  } catch {
+    return [];
+  }
+}
+
+function storeCombined() {
+  const defs = filter.order.map(n => filter.metrics.get(n)).filter(m => m.combined)
+    .map(({ name, combined: { op, inputs } }) => ({ name, op, inputs }));
+  try { localStorage.setItem(COMBINED_KEY, JSON.stringify(defs)); } catch { /* kept until the page is reloaded */ }
+}
+
+// 'mean(hqcr, hqtr, hqpr)' for spoqc_hqcr_mean, spoqc_hqtr_mean, spoqc_hqpr_mean: the parts of the names that all
+// inputs share (whole _-separated words at the start and end) are left out.
+function combinedName(op, inputs) {
+  const words = inputs.map(n => n.split('_'));
+  let head = 0, tail = 0;
+  const shortest = Math.min(...words.map(w => w.length));
+  while (head < shortest - 1 && words.every(w => w[head] === words[0][head])) head += 1;
+  while (tail < shortest - head - 1 && words.every(w => w[w.length - 1 - tail] === words[0][words[0].length - 1 - tail])) tail += 1;
+  const parts = new Set(words.map(w => w.slice(head, w.length - tail).join('_')));
+  return `${op}(${(parts.size === inputs.length ? [...parts] : inputs).join(', ')})`;
+}
+
+function registerCombined({ name, op, inputs }) {
+  if (filter.metrics.has(name)) return false;
+  filter.metrics.set(name, { name, kind: 'pending', numeric: true, combined: { op, inputs } });
+  filter.order.unshift(name);
+  return true;
+}
+
+function addCombined(def) {
+  if (!registerCombined(def)) return false;
+  storeCombined();
+  addHist(null, def.name);
+  return true;
+}
+
+function removeCombined(name) {
+  const m = filter.metrics.get(name);
+  if (!m?.combined) return;
+  for (const hist of filter.hists.filter(h => h.metric === name)) {
+    if (filter.hists.length > 1) filter.hists = filter.hists.filter(h => h !== hist);
+    else hist.metric = filter.order.find(n => n !== name && !filter.metrics.get(n).combined);
+  }
+  if (!filter.hists.some(h => h.id === filter.focus)) filter.focus = filter.hists[0]?.id ?? null;
+  filter.metrics.delete(name);
+  filter.order = filter.order.filter(n => n !== name);
+  filter.rules.delete(name);
+  for (const s of readySections()) {
+    s.data.delete(name); s.masks.delete(name); s.ruleCounts.delete(name);
+    combine(s);
+  }
+  filter.hists.forEach(h => ensureMetric(h.metric));
+  storeCombined();
+  schedulePush();
+  bumpUiNow();
+}
+
+async function combinedValues(m) {
+  const { op, inputs } = m.combined;
+  const missing = inputs.filter(n => !filter.metrics.has(n));
+  if (missing.length) { Object.assign(m, { kind: 'skip', reason: `unknown input ${missing.join(', ')}` }); return null; }
+  await Promise.all(inputs.map(ensureMetric));
+  const bad = inputs.filter(n => {
+    const k = filter.metrics.get(n);
+    return !(k.kind === 'num' || (k.kind === 'cat' && k.cats.join() === '0,1'));
+  });
+  if (bad.length) { Object.assign(m, { kind: 'skip', reason: `${bad.join(', ')} ${bad.length === 1 ? 'is' : 'are'} not numeric` }); return null; }
+  const combineOne = COMBINE_OPS[op];
+  const raw = new Map();
+  for (const s of readySections()) {
+    const columns = inputs.map(n => s.data.get(n));
+    const values = new Float32Array(s.n).fill(NaN);
+    if (columns.every(Boolean)) {
+      const cell = new Array(columns.length);
+      for (let i = 0; i < s.n; i++) {
+        let ok = true;
+        for (let j = 0; j < columns.length && ok; j++) {
+          const v = columns[j][i];
+          // 0/1 flags are stored as category codes, -1 = no value
+          cell[j] = columns[j] instanceof Int16Array && v < 0 ? NaN : v;
+          ok = !Number.isNaN(cell[j]);
+        }
+        if (ok) values[i] = combineOne(cell);
+      }
+    }
+    raw.set(s.sid, { values });
+  }
+  return raw;
 }
 
 // By default nobody is excluded: the threshold sits at the end of the range (ties are kept).
@@ -1112,31 +1242,52 @@ function pushSlice() {
   if (pushQueue.size) pushFrame = requestAnimationFrame(pushSlice);
 }
 
+// The cell set values for a section's current excluded cells, built once per pushVersion and shared by every
+// viewer that shows the section (new objects per version, because Vitessce only redraws on new references).
+// null while nothing was ever excluded: the config's empty set is then already right.
 function excludedSets(sid) {
   const s = filter.sections.get(sid);
-  if (!s || s.status !== 'ready') return null;
+  if (!s || s.status !== 'ready' || !s.pushVersion) return null;
+  if (s.sets?.version === s.pushVersion) return s.sets;
   if (!s.idStrings) s.idStrings = Array.from(s.ids, String);
   const set = [];
   for (let i = 0; i < s.excluded.length; i++) if (s.excluded[i]) set.push([s.idStrings[i], null]);
-  return {
+  s.sets = {
+    version: s.pushVersion,
     tree: { version: '0.1.3', datatype: 'obs', tree: [{ name: EXCLUDED_PATH[0], children: [{ name: EXCLUDED_PATH[1], set }] }] },
     selection: set.length ? [EXCLUDED_PATH] : [],
     color: [{ path: EXCLUDED_PATH, color: EXCLUDED_COLOR }],
   };
+  return s.sets;
 }
 
-// Hidden plugin view: copies its section's excluded cells into the filter layer's cell set.
+// Hidden plugin view: keeps its section's excluded cells in the filter layer's cell set. It writes whenever the
+// values Vitessce holds differ from the section's current set: when the set changes, and when a viewer mounts with
+// an older (usually empty) set, e.g. a panel scrolled into view or the one canvas rebuilt.
+// The write waits for a microtask, i.e. until React has run all effects of the current commit. When a viewer mounts,
+// Vitessce writes the config into its store in an effect of its grid component; React runs effects children first,
+// so the grid's effect comes after this view's effect and would replace a set written directly with the config's
+// initial set. That replacement restores the same object this view last rendered, so it would not even re-render
+// to notice. Writing after the commit's effects avoids the race; comparing with the last rendered values (valuesRef)
+// skips writes that are not needed.
 function FilterSync({ coordinationScopes, sectionUid }) {
-  const [, setters] = useCoordination(FILTER_TYPES, coordinationScopes);
+  const [values, setters] = useCoordination(FILTER_TYPES, coordinationScopes);
+  const valuesRef = React.useRef(values);
+  valuesRef.current = values;
   const version = React.useSyncExternalStore(subscribePush, () => filter.sections.get(sectionUid)?.pushVersion ?? 0);
   React.useEffect(() => {
-    if (!version) return;
-    const sets = excludedSets(sectionUid);
-    if (!sets) return;
-    setters.setAdditionalObsSets(sets.tree);
-    setters.setObsSetColor(sets.color);
-    setters.setObsSetSelection(sets.selection);
-  }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
+    let alive = true;
+    queueMicrotask(() => {
+      const sets = excludedSets(sectionUid);
+      const held = valuesRef.current;
+      if (!alive || !sets || (held.additionalObsSets === sets.tree && held.obsSetSelection === sets.selection
+                              && held.obsSetColor === sets.color)) return;
+      setters.setAdditionalObsSets(sets.tree);
+      setters.setObsSetColor(sets.color);
+      setters.setObsSetSelection(sets.selection);
+    });
+    return () => { alive = false; };
+  }, [version, values.additionalObsSets, values.obsSetSelection, values.obsSetColor]); // eslint-disable-line react-hooks/exhaustive-deps
   return e('span', { className: 'qc-hidden-view' });
 }
 
@@ -1210,7 +1361,7 @@ const pct = (n, total) => (total ? (100 * n / total).toFixed(1) : '0.0');
 let nextHistId = 0;
 function addHist(afterId, metric) {
   const shown = shownMetrics();
-  const name = metric || filter.order.find(n => !shown.has(n) && filter.metrics.get(n).kind !== 'skip');
+  const name = metric || filter.order.find(n => !shown.has(n) && filter.metrics.get(n).kind !== 'skip' && !filter.metrics.get(n).combined);
   if (!name) return;
   const hist = { id: nextHistId++, metric: name };
   const at = afterId === null ? filter.hists.length : filter.hists.findIndex(h => h.id === afterId) + 1;
@@ -1301,7 +1452,10 @@ function MetricPicker({ value, onPick }) {
     }),
     open && e('ul', { className: 'qc-picker-list', role: 'listbox' },
       options.length ? options.map(n => e('li', {
-        key: n, role: 'option', 'aria-selected': n === value, className: shown.has(n) && n !== value ? 'qc-shown' : '',
+        key: n, role: 'option', 'aria-selected': n === value,
+        className: shown.has(n) && n !== value ? 'qc-shown' : filter.metrics.get(n).combined ? 'qc-combined' : '',
+        title: filter.metrics.get(n).combined
+          ? `combined: ${filter.metrics.get(n).combined.op} of ${filter.metrics.get(n).combined.inputs.join(', ')}` : undefined,
         onMouseDown: ev => { ev.preventDefault(); pick(n); ev.target.closest('.qc-picker').querySelector('input').blur(); },
       }, n, shown.has(n) && n !== value ? ' (shown)' : '')) : e('li', { className: 'qc-none' }, 'No matching metric')));
 }
@@ -1445,8 +1599,72 @@ function HistBox({ hist, index, canRemove }) {
       `excluded by ${hist.metric}: ${count(nMetric)} cells`));
 }
 
+// The "Combine metrics…" dialog, built from the same parts as the Custom QC score dialog of the sort panel.
+function CombinePanel({ onClose }) {
+  React.useSyncExternalStore(subscribeFilter, getFilterVersion);
+  const inputsAllowed = filter.order.filter(n => {
+    const m = filter.metrics.get(n);
+    return !m.combined && m.kind !== 'skip' && (m.numeric || m.kind === 'num' || (m.kind === 'cat' && m.cats.join() === '0,1'));
+  });
+  const preferred = ['spoqc_hqcr_mean', 'spoqc_hqtr_mean', 'spoqc_hqpr_mean'].filter(n => inputsAllowed.includes(n));
+  const [rows, setRows] = React.useState(() => (preferred.length >= 2 ? preferred : inputsAllowed.slice(0, 2)));
+  const [op, setOp] = React.useState('mean');
+  const [name, setName] = React.useState('');
+  const auto = rows.length >= 2 ? combinedName(op, rows) : '';
+  const finalName = name.trim() || auto;
+  const problem = rows.length < 2 ? 'Choose at least two metrics.'
+    : new Set(rows).size < rows.length ? 'Each metric can be used once.'
+      : filter.metrics.has(finalName) ? `There already is a metric called "${finalName}". Choose another name.` : null;
+  const combined = filter.order.map(n => filter.metrics.get(n)).filter(m => m.combined);
+  const opButton = key => e('button', { key, type: 'button', 'aria-pressed': op === key, onClick: () => setOp(key) }, key);
+  return e('section', { className: 'qc-custom', 'aria-label': 'Combine cell metrics' },
+    e('header', null,
+      e('h2', null, 'Combine cell metrics'),
+      e('button', { type: 'button', className: 'qc-close', 'aria-label': 'Close', onClick: onClose }, '×')),
+    e('div', { className: 'qc-custom-body' },
+      e('p', null, 'A new per-cell metric computed from several metrics, for example the mean of the three SpoQC '
+        + 'quality scores. It appears in the metric box like any other metric. A cell missing any of the inputs gets '
+        + 'no value and is never excluded by it.'),
+      rows.map((metric, i) => e('div', { key: i, className: 'qc-combo-row' },
+        e('select', {
+          value: metric, 'aria-label': `Metric ${i + 1}`,
+          onChange: ev => setRows(current => current.map((r, j) => (j === i ? ev.target.value : r))),
+        }, inputsAllowed.filter(n => n === metric || !rows.includes(n)).map(n => e('option', { key: n, value: n }, n))),
+        e('button', {
+          type: 'button', className: 'qc-remove', disabled: rows.length <= 2, title: 'Remove metric',
+          'aria-label': `Remove ${metric}`, onClick: () => setRows(current => current.filter((_, j) => j !== i)),
+        }, e(Icon, { name: 'trash' })))),
+      e('div', { className: 'qc-tools' },
+        e('button', {
+          type: 'button', className: 'qc-tool', title: 'Add metric', 'aria-label': 'Add metric',
+          disabled: !inputsAllowed.some(n => !rows.includes(n)),
+          onClick: () => setRows(current => [...current, inputsAllowed.find(n => !current.includes(n))]),
+        }, '+')),
+      e('h3', null, 'Combine with'),
+      e('div', { className: 'qc-order' }, Object.keys(COMBINE_OPS).map(opButton)),
+      e('h3', null, 'Name'),
+      e('div', { className: 'qc-save-form' },
+        e('input', { value: name, placeholder: auto, maxLength: 60, 'aria-label': 'Name', onChange: ev => setName(ev.target.value) })),
+      problem && e('p', { className: 'qc-status', role: 'status' }, problem),
+      combined.length > 0 && e(React.Fragment, null,
+        e('h3', null, 'Combined metrics'),
+        e('ul', { className: 'qc-rank' }, combined.map(m => e('li', { key: m.name },
+          e('span', { title: `${m.combined.op} of ${m.combined.inputs.join(', ')}` }, m.name),
+          e('span', { className: 'qc-score qc-muted' }, `${m.combined.op} of ${m.combined.inputs.length}`),
+          e('button', {
+            type: 'button', className: 'qc-remove', title: 'Delete this combined metric', 'aria-label': `Delete ${m.name}`,
+            onClick: () => removeCombined(m.name),
+          }, e(Icon, { name: 'trash' })))))) ),
+    e('footer', null,
+      e('button', {
+        type: 'button', className: 'qc-apply', disabled: Boolean(problem),
+        onClick: () => { if (addCombined({ name: finalName, op, inputs: rows })) onClose(); },
+      }, 'Add metric and show its histogram')));
+}
+
 function FilterPanel() {
   React.useSyncExternalStore(subscribeFilter, getFilterVersion);
+  const [combining, setCombining] = React.useState(false);
   const sections = [...filter.sections.values()];
   const loading = sections.filter(s => s.status === 'loading').length;
   const missing = sections.filter(s => s.status === 'none');
@@ -1455,7 +1673,13 @@ function FilterPanel() {
   const excluded = ready.reduce((sum, s) => sum + s.nExcluded, 0);
   const rules = rulesSummary();
   return e('section', { className: 'qc-filter', 'aria-label': 'Filter cells' },
-    e('h2', null, 'Filter cells'),
+    e('div', { className: 'qc-filter-head' },
+      e('h2', null, 'Filter cells'),
+      e('button', {
+        type: 'button', disabled: !ready.length || loading > 0, onClick: () => setCombining(true),
+        title: 'Make a new metric from several metrics, e.g. the mean of the SpoQC scores',
+      }, 'Combine metrics…')),
+    combining && e(CombinePanel, { onClose: () => setCombining(false) }),
     loading > 0 && e('p', { className: 'qc-hint' }, `Opening cell tables: ${sections.length - loading}/${sections.length} sections`),
     missing.length > 0 && e('p', { className: 'qc-hint', title: missing.map(s => `${s.sid}: ${s.reason}`).join('\n') },
       `${missing.length} section${missing.length === 1 ? '' : 's'} without a cell table (hover for details)`),
@@ -1712,7 +1936,7 @@ function LockedCanvas({ base, layout, layers, layerRevision, pluginViewTypes }) 
     const width = l.width * scale;
     if (width < 40 || top < viewTop || top > viewTop + viewH + 20) return null;
     return e('div', { key: i, className: l.className, style: { left, top, '--w': `${width}px` } },
-      l.text, l.sid && e(SectionCount, { sid: l.sid }));
+      e('span', { className: 'qc-title-text' }, l.text), l.sid && e(SectionCount, { sid: l.sid }));
   });
   return e('div', { className: 'qc-locked', ref },
     config && e(Vitessce, { config, rowHeight: size.height - 10, theme: 'dark', pluginViewTypes, pluginFileTypes: filterFileTypes }),

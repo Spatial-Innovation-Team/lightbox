@@ -230,6 +230,14 @@ Without any link the panel is hidden.
   a value never are.
 - **+ / −** add a histogram below (with the next metric not shown yet) or remove one (at least one stays).
   Thresholds are remembered per metric, but **only the metrics shown in a histogram are applied**.
+- **Combine metrics…** (button at the top of the panel) makes a new per-cell metric from several numeric metrics:
+  choose the metrics (**+** adds one, the bin removes one, at least two), how to combine them (**mean**, **median**,
+  **sum**, **min**, **max**) and a name, or keep the automatic one, such as `mean(hqcr, hqtr, hqpr)` for the three
+  `spoqc_*_mean` scores. **Add metric** opens its histogram; afterwards it is in the metric box like any other metric
+  (in orange; hover for its definition) and works the same way: histogram over all sections, thresholds, tick
+  boxes if it is only 0/1, and the combined exclusion. A cell missing any input (no value, or the column is missing
+  in its section) gets no value and is never excluded by the combined metric. Combined metrics are stored in this
+  browser (local storage) and come back after a reload; delete them in the same dialog.
 - **Highlight**: the union of all rules is drawn in magenta, filled, in every section (separate panels and one
   canvas). It is its own `Cells` layer in the layer controller (the one without a colour square), so its eye and
   opacity slider hide or fade it.
@@ -244,6 +252,11 @@ channel, set by a hidden plugin view) at most every 150 ms while dragging, or as
 when the drag ends. Vitessce draws cells that belong to no set in grey, so the page patches that one line of the
 bitmask shader when it is compiled: in cell-set mode, cells without a set stay transparent. If a Vitessce update
 changes that shader, the patch is skipped and kept cells show in grey.
+
+A hidden plugin view per section (`FilterSync`) writes the section's excluded set into its viewer whenever the
+viewer holds a different one, so panels scrolled into view, panels loaded again and a rebuilt canvas show the
+current exclusion at once. It writes after React has run all effects of the current commit (a microtask), because
+Vitessce puts the config into its store in an effect of its grid that runs after the effects of the views inside it.
 
 ## Custom QC score
 
