@@ -9,16 +9,30 @@
   html, body { margin: 0; background: #1a1a1a; }
   .qc-page { display: flex; align-items: flex-start; gap: 8px; padding: 8px; }
   .qc-main { flex: 1; min-width: 0; }
-  .qc-groupbar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-bottom: 8px; padding: 8px 10px;
-                 color: #ccc; background: #222; border-radius: 4px; font: 13px system-ui, sans-serif; }
-  .qc-groupbar select { padding: 3px 4px; color: #eee; background: #333; border: 1px solid #555; border-radius: 3px; font: inherit; }
-  .qc-groupbar .qc-arrow { color: #888; }
-  .qc-groupbar .qc-expand { display: flex; gap: 4px; }
-  .qc-groupbar .qc-columns { margin-left: auto; display: flex; gap: 6px; align-items: center; }
-  .qc-groupbar .qc-columns input { width: 120px; accent-color: #9ec5fe; }
-  .qc-groupbar .qc-columns output { width: 1.2em; text-align: right; font-variant-numeric: tabular-nums; }
-  .qc-groupbar button { padding: 3px 8px; color: #ccc; background: #333; border: 1px solid #555; border-radius: 3px;
-                        font: inherit; font-size: 12px; cursor: pointer; }
+  /* Toolbar: sticky row of pill buttons; dark version of the light reference (same shape, thin border, line icons). */
+  .qc-groupbar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+                 margin: -8px -8px 8px; padding: 10px 8px; background: #1a1a1a; font: 13px system-ui, sans-serif; }
+  .qc-pill-wrap { position: relative; }
+  .qc-pill { display: inline-flex; gap: 8px; align-items: center; max-width: 360px; padding: 7px 14px 7px 12px; color: #ddd;
+             background: #212121; border: 1px solid #4a4a4a; border-radius: 999px; font: inherit; cursor: pointer;
+             white-space: nowrap; }
+  .qc-pill:hover, .qc-pill[aria-expanded="true"] { background: #2a2a2a; border-color: #6a6a6a; }
+  .qc-pill:focus-visible { outline: 2px solid #9ec5fe; outline-offset: 2px; }
+  .qc-pill .qc-line-icon { flex: none; color: #cfcfcf; }
+  .qc-pill .qc-line-icon:last-child { color: #888; margin-left: -2px; }
+  .qc-pill-label { color: #e6e6e6; }
+  .qc-pill-hint { overflow: hidden; margin-left: -4px; color: #9a9a9a; text-overflow: ellipsis; }
+  .qc-popover { position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; min-width: 260px; padding: 4px;
+                background: #262626; border: 1px solid #4a4a4a; border-radius: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+  .qc-popover .qc-sort { background: none; }
+  .qc-popover-body { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; color: #ddd; }
+  .qc-popover-body label { color: #aaa; font-size: 12px; }
+  .qc-popover-body select { padding: 4px; color: #eee; background: #333; border: 1px solid #555; border-radius: 6px; font: inherit; }
+  .qc-popover-row { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+  .qc-popover-row button { flex: 1; padding: 4px 8px; color: #ccc; background: #333; border: 1px solid #555; border-radius: 999px;
+                           font: inherit; font-size: 12px; cursor: pointer; }
+  .qc-columns input { flex: 1; accent-color: #9ec5fe; }
+  .qc-columns output { width: 1.2em; text-align: right; font-variant-numeric: tabular-nums; }
   .qc-group { margin-bottom: 10px; }
   .qc-group .qc-group { margin: 0 0 8px 14px; }
   .qc-group-head { display: flex; gap: 8px; align-items: baseline; width: 100%; margin: 0 0 6px; padding: 5px 8px;
@@ -2046,27 +2060,75 @@ function splitBy(sections, column, rowOf) {
     .map(([key, items]) => ({ key, items }));
 }
 
-function GroupBar({ columns, grouping, onChange, onExpandAll }) {
+// ---- Toolbar: pill buttons that open popovers -----------------------------------------------------------------
+// The row above the sections stays at the top while scrolling. Each control is a rounded pill with an outline icon,
+// a short label and the current value as a hint; clicking it opens a popover with the actual controls, which closes
+// on a click outside or Esc.
+const LINE_ICONS = { // Lucide-style outline icons (24 x 24, stroke only)
+  sort: ['m21 16-4 4-4-4', 'M17 20V4', 'm3 8 4-4 4 4', 'M7 4v16'],
+  group: ['M12 2 2 7l10 5 10-5-10-5Z', 'm2 17 10 5 10-5', 'm2 12 10 5 10-5'],
+  grid: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
+  chevron: ['m6 9 6 6 6-6'],
+};
+function LineIcon({ name, size = 16 }) {
+  return e('svg', {
+    className: 'qc-line-icon', viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',
+    strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+  }, LINE_ICONS[name].map(d => e('path', { key: d, d })));
+}
+
+function Pill({ icon, label, hint, title, children }) {
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    if (!open) return undefined;
+    const onDown = ev => { if (!ref.current.contains(ev.target)) setOpen(false); };
+    const onKey = ev => { if (ev.key === 'Escape') setOpen(false); };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  return e('div', { className: 'qc-pill-wrap', ref },
+    e('button', {
+      type: 'button', className: 'qc-pill', 'aria-expanded': open, 'aria-haspopup': 'dialog', title,
+      onClick: () => setOpen(o => !o),
+    },
+      e(LineIcon, { name: icon }),
+      e('span', { className: 'qc-pill-label' }, hint ? `${label}:` : label),
+      hint && e('span', { className: 'qc-pill-hint' }, hint),
+      e(LineIcon, { name: 'chevron', size: 14 })),
+    open && e('div', { className: 'qc-popover', role: 'dialog', 'aria-label': label }, children));
+}
+
+function Toolbar({ columns, grouping, onChange, onExpandAll }) {
+  const current = React.useSyncExternalStore(subscribe, getSort);
   const select = (value, onSelect, options, label) => e('select', { value, 'aria-label': label, onChange: ev => onSelect(ev.target.value) },
     e('option', { value: '' }, 'none'),
     options.map(c => e('option', { key: c, value: c }, c)));
-  return e('div', { className: 'qc-groupbar' },
-    columns.length > 0 && e(React.Fragment, null,
-      e('span', null, 'Group by'),
-      select(grouping.first, first => onChange({ ...grouping, first, second: first === grouping.second ? '' : grouping.second }),
-        columns, 'Group by'),
-      e('span', { className: 'qc-arrow' }, '→ then by'),
-      e('span', { style: { opacity: grouping.first ? 1 : 0.4 } },
+  const sortMetric = metricOf(current.metric);
+  const groupHint = grouping.first ? `${grouping.first}${grouping.second ? ` → ${grouping.second}` : ''}` : 'none';
+  return e('div', { className: 'qc-groupbar', role: 'toolbar', 'aria-label': 'View' },
+    e(Pill, { icon: 'sort', label: 'Sort', hint: `${sortMetric?.label || current.metric} ${current.dir === 'asc' ? '↑' : '↓'}`, title: 'Sort sections' },
+      e(SortPanel)),
+    columns.length > 0 && e(Pill, { icon: 'group', label: 'Group', hint: groupHint, title: 'Group sections by sample metadata' },
+      e('div', { className: 'qc-popover-body' },
+        e('label', null, 'Group by'),
+        select(grouping.first, first => onChange({ ...grouping, first, second: first === grouping.second ? '' : grouping.second }),
+          columns, 'Group by'),
+        e('label', null, 'then by'),
         grouping.first
           ? select(grouping.second, second => onChange({ ...grouping, second }), columns.filter(c => c !== grouping.first), 'Then by')
-          : e('select', { disabled: true, 'aria-label': 'Then by' }, e('option', null, 'none')))),
-    grouping.first && e('span', { className: 'qc-expand' },
-      e('button', { type: 'button', onClick: () => onExpandAll(true) }, 'Expand all'),
-      e('button', { type: 'button', onClick: () => onExpandAll(false) }, 'Collapse all')),
-    e('label', { className: 'qc-columns' }, 'Sections per row',
-      e('input', { type: 'range', min: MIN_COLUMNS, max: MAX_COLUMNS, step: 1, value: grouping.cols,
-                   onChange: ev => onChange({ ...grouping, cols: Number(ev.target.value) }) }),
-      e('output', null, grouping.cols)));
+          : e('select', { disabled: true, 'aria-label': 'Then by' }, e('option', null, 'none')),
+        grouping.first && e('div', { className: 'qc-popover-row' },
+          e('button', { type: 'button', onClick: () => onExpandAll(true) }, 'Expand all'),
+          e('button', { type: 'button', onClick: () => onExpandAll(false) }, 'Collapse all')))),
+    e(Pill, { icon: 'grid', label: 'Per row', hint: String(grouping.cols), title: 'Sections per row' },
+      e('div', { className: 'qc-popover-body' },
+        e('label', { htmlFor: 'qc-cols' }, 'Sections per row'),
+        e('div', { className: 'qc-popover-row qc-columns' },
+          e('input', { id: 'qc-cols', type: 'range', min: MIN_COLUMNS, max: MAX_COLUMNS, step: 1, value: grouping.cols,
+                       'aria-label': 'Sections per row', onChange: ev => onChange({ ...grouping, cols: Number(ev.target.value) }) }),
+          e('output', null, grouping.cols)))));
 }
 
 function GroupHeader({ column, value, count, open, onToggle }) {
@@ -2206,10 +2268,9 @@ function App({ prepared, datasetRows }) {
   return e(React.Fragment, null,
     e('div', { className: 'qc-page' },
       e('div', { className: 'qc-main' },
-        e(GroupBar, { columns, grouping, onChange: setGrouping, onExpandAll: expandAll }),
+        e(Toolbar, { columns, grouping, onChange: setGrouping, onExpandAll: expandAll }),
         content),
       e('div', { className: 'qc-side' },
-        e(SortPanel),
         sections[0]?.filtering && e(FilterPanel, { groupColumn: grouping.first, groupColumns: columns, rowsBySid, onReveal: revealSection }),
         e(Controller, { base, controller, layers: layers.value, onLayersChange }))),
     e(CustomScorePanel, { rows: [...datasetRows.values()] }));
