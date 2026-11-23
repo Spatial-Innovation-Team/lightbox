@@ -13,35 +13,23 @@
                  color: #ccc; background: #222; border-radius: 4px; font: 13px system-ui, sans-serif; }
   .qc-groupbar select { padding: 3px 4px; color: #eee; background: #333; border: 1px solid #555; border-radius: 3px; font: inherit; }
   .qc-groupbar .qc-arrow { color: #888; }
-  .qc-groupbar .qc-expand { display: flex; gap: 4px; }
+  .qc-locked { position: relative; height: calc(100vh - 70px); overflow: hidden; background: #111; border-radius: 4px; }
+  .qc-locked-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .qc-locked-label { position: absolute; max-width: var(--w); overflow: hidden; color: #eee; font: 12px system-ui, sans-serif;
+                     white-space: nowrap; text-overflow: ellipsis; text-shadow: 0 0 3px #000, 0 0 3px #000;
+                     transform: translateY(-100%); }
+  .qc-locked-label.qc-group-label { color: #9ec5fe; font-weight: 600; font-size: 14px; }
   .qc-groupbar .qc-columns { margin-left: auto; display: flex; gap: 6px; align-items: center; }
   .qc-groupbar .qc-columns input { width: 120px; accent-color: #9ec5fe; }
   .qc-groupbar .qc-columns output { width: 1.2em; text-align: right; font-variant-numeric: tabular-nums; }
   .qc-groupbar button { padding: 3px 8px; color: #ccc; background: #333; border: 1px solid #555; border-radius: 3px;
                         font: inherit; font-size: 12px; cursor: pointer; }
-  .qc-group { margin-bottom: 10px; }
-  .qc-group .qc-group { margin: 0 0 8px 14px; }
-  .qc-group-head { display: flex; gap: 8px; align-items: baseline; width: 100%; margin: 0 0 6px; padding: 5px 8px;
-                   color: #eee; background: #262626; border: 0; border-left: 3px solid #9ec5fe; border-radius: 3px;
-                   font: 600 14px system-ui, sans-serif; text-align: left; cursor: pointer; }
-  .qc-group .qc-group .qc-group-head { background: #1f1f1f; border-left-color: #6b8fb8; font-size: 13px; }
-  .qc-group-head .qc-caret { display: inline-block; width: 1em; color: #aaa; }
-  .qc-group-head .qc-col { color: #999; font-weight: 400; }
-  .qc-group-head .qc-count { margin-left: auto; color: #aaa; font-weight: 400; font-size: 12px; }
-  .qc-grid { min-width: 0; display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
   .qc-side { position: sticky; top: 8px; flex: 0 0 25%; max-width: 420px; display: flex; flex-direction: column; gap: 8px;
              height: calc(100vh - 16px); }
   .qc-side .qc-sort { height: auto; }
   .qc-controller { flex: 1; min-height: 0; overflow: auto; border-radius: 4px; }
-  .qc-cell { min-width: 0; }
   /* LayerSync and CameraReport views have nothing to show; hide their grid items so they don't cover the image. */
   .react-grid-item:has(.qc-hidden-view) { display: none !important; pointer-events: none !important; }
-  .qc-panel { aspect-ratio: 4 / 3; overflow: hidden; background: #111; border-radius: 4px; }
-  .qc-panel-title { padding: 2px 4px 4px; overflow: hidden; color: #eee; font: 13px system-ui, sans-serif;
-                    white-space: nowrap; text-overflow: ellipsis; }
-  .qc-panel-idle { display: flex; height: 100%; padding: 0 10px; box-sizing: border-box; align-items: center;
-                   justify-content: center; text-align: center; color: #666;
-                   font: 12px system-ui, sans-serif; }
   #msg { color: #ddd; font: 14px system-ui, sans-serif; padding: 24px; }
   .qc-sort { box-sizing: border-box; height: 100%; overflow: auto; padding: 10px 12px; color: #ddd;
              background: #222; border-radius: 4px; font: 13px system-ui, sans-serif; }
@@ -162,8 +150,6 @@ function metricsFor(ranking) {
 // The sort choice lives outside Vitessce so it survives the remount on every re-sort.
 // revision changes when custom scores are re-applied, because the metric and direction may then stay the same.
 let sort = { metric: 'qc_score_mean_rank', dir: 'desc', revision: 0 };
-// Browsers keep only ~16 WebGL contexts and every section panel needs one, so only panels on screen are drawn.
-const MAX_LIVE = 14;
 // Sections per row, set with the slider above the sections (per group when grouping is on).
 const MIN_COLUMNS = 1, MAX_COLUMNS = 8, DEFAULT_COLUMNS = 3;
 let builderOpen = false;
@@ -567,11 +553,11 @@ function prepare(config) {
 }
 
 // ---- Live layer settings --------------------------------------------------------------------------------------
-// Vitessce only reads a config when it mounts, so changing a section's config would reload its images. Instead,
-// every section viewer gets small invisible plugin views (LayerSync) that copy the controller's settings into that
+// Vitessce only reads a config when it mounts, so changing the canvas's config would reload its images. Instead,
+// the canvas viewer gets small invisible plugin views (LayerSync) that copy the controller's settings into the
 // viewer's own state, so a change is only redrawn. A plugin view can be linked to one scope per setting, so there is
 // one LayerSync view per scope name (A, B, C, ...). Changes to the structure of the layers, such as an added channel,
-// still remount the viewers.
+// still rebuild the canvas.
 const SYNC_VIEW = 'qcLayerSync';
 const STRUCTURE_TYPES = ['imageLayer', 'imageChannel', 'segmentationLayer', 'segmentationChannel',
                          'metaCoordinationScopes', 'metaCoordinationScopesBy'];
@@ -614,7 +600,7 @@ function LayerSync({ coordinationScopes }) {
 
 // ---- Camera reports -------------------------------------------------------------------------------------------
 // Vitessce doesn't call onConfigChange for pan and zoom, so an invisible plugin view reads the camera with
-// useCoordination and reports it under its reportKey. Panels use it to keep each section's camera while unmounted.
+// useCoordination and reports it under its reportKey. The section labels above the canvas follow it.
 const CAMERA_VIEW = 'qcCameraReport';
 const CAMERA_TYPES = ['spatialTargetX', 'spatialTargetY', 'spatialZoom'];
 const cameraListeners = new Map();
@@ -626,28 +612,7 @@ function CameraReport({ coordinationScopes, reportKey }) {
   return e('span', { className: 'qc-hidden-view' });
 }
 
-// The section's spatial view fills the first grid row. The LayerSync and CameraReport views go in a second row and
-// their grid items are hidden with CSS, so they never cover the image.
-function sectionConfig(base, section, layers, own, revision) {
-  const sync = syncScopes(layers).map((coordinationScopes, i) => ({
-    component: SYNC_VIEW, coordinationScopes, x: i % 12, y: 1, w: 1, h: 1 }));
-  const scopes = section.view.coordinationScopes;
-  const camera = { component: CAMERA_VIEW, x: sync.length % 12, y: 1, w: 1, h: 1, props: { reportKey: section.uid },
-                   coordinationScopes: Object.fromEntries(CAMERA_TYPES.map(type => [type, scopes[type]])) };
-  return { ...base, name: section.uid, uid: `${section.uid}-${revision}`, datasets: [section.dataset],
-           coordinationSpace: { ...layers, ...own }, layout: [section.view, ...sync, camera] };
-}
-
-// The build script fits each section's longer side into 380 px; rescale that to the space the panel really has
-// (Vitessce's header and footer take about 60 px).
-const PANEL_PX = 380;
-function fitCamera(section, width, height) {
-  const scope = section.view.coordinationScopes.spatialZoom;
-  const space = 0.95 * Math.min(width, height - 60);
-  return { ...section.own, spatialZoom: { [scope]: section.buildZoom + Math.log2(space / PANEL_PX) } };
-}
-
-// Unmounting a panel doesn't free its WebGL context until garbage collection, so free it explicitly.
+// Rebuilding the canvas doesn't free the old WebGL context until garbage collection, so free it explicitly.
 // Contexts are recorded when they are created: asking a canvas for one would create a new context.
 const getContext = HTMLCanvasElement.prototype.getContext;
 HTMLCanvasElement.prototype.getContext = function (type, ...args) {
@@ -658,47 +623,6 @@ HTMLCanvasElement.prototype.getContext = function (type, ...args) {
 function loseContext(canvas) {
   if (!canvas.qcGl || canvas.qcGl.isContextLost()) return;
   canvas.qcGl.getExtension('WEBGL_lose_context')?.loseContext();
-}
-
-function SectionPanel({ base, section, title, layers, layerRevision, live, capped, cameras, onVisible, pluginViewTypes, cols }) {
-  const ref = React.useRef(null);
-  const [width, setWidth] = React.useState(0);
-  React.useEffect(() => {
-    const el = ref.current;
-    const io = new IntersectionObserver(([entry]) => onVisible(section.uid, entry.isIntersecting), { rootMargin: '200px' });
-    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    io.observe(el); ro.observe(el);
-    return () => { io.disconnect(); ro.disconnect(); onVisible(section.uid, false); };
-  }, [section.uid, onVisible]);
-  const height = Math.round(width * 0.75);
-  // Rebuilt only when it is (re)mounted or the shared layer settings change; the camera is kept across remounts.
-  const config = React.useMemo(() => live && width > 0
-    ? sectionConfig(base, section, layers, cameras.get(section.uid) || fitCamera(section, width, height), layerRevision) : null,
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  [live, width > 0, layerRevision, cols]);
-  React.useEffect(() => {
-    const el = ref.current;
-    const mo = new MutationObserver(records => records.forEach(r => r.removedNodes.forEach(n => {
-      if (n.nodeType !== 1) return;
-      (n.tagName === 'CANVAS' ? [n] : n.querySelectorAll('canvas')).forEach(loseContext);
-    })));
-    mo.observe(el, { childList: true, subtree: true });
-    return () => { mo.disconnect(); el.querySelectorAll('canvas').forEach(loseContext); };
-  }, []);
-  React.useEffect(() => {
-    const scopes = section.view.coordinationScopes;
-    cameraListeners.set(section.uid, values => cameras.set(section.uid, {
-      ...section.own, ...Object.fromEntries(CAMERA_TYPES.map(type => [type, { [scopes[type]]: values[type] }])) }));
-    return () => cameraListeners.delete(section.uid);
-  }, [section, cameras]);
-  return e('div', { className: 'qc-cell' },
-    e('div', { className: 'qc-panel-title', title }, title),
-    e('div', { className: 'qc-panel', ref },
-      // rowHeight instead of height: the panel shows the first grid row, minus the grid's 10 px margin.
-      config ? e(Vitessce, { config, rowHeight: height - 10, theme: 'dark', pluginViewTypes })
-        : e('div', { className: 'qc-panel-idle' }, capped
-          ? `Not drawn: browsers show at most ${MAX_LIVE} panels at once. Use fewer sections per row.`
-          : 'Scroll here to load')));
 }
 
 function Controller({ base, controller, layers, onLayersChange }) {
@@ -735,8 +659,8 @@ function groupColumns(rows) {
   });
 }
 
-// The grouping and the sections per row are kept in the URL (?group=<column>&then=<column>&cols=<n>), so they survive
-// a reload and can be shared.
+// The grouping and the sections per row are kept in the URL (?group=<column>&then=<column>&cols=<n>), so they survive a
+// reload and can be shared. Links from before the separate panels were removed may still carry lock=1; it is ignored.
 function readGrouping(columns) {
   const params = new URLSearchParams(window.location.search);
   const first = columns.includes(params.get('group')) ? params.get('group') : '';
@@ -748,7 +672,7 @@ function readGrouping(columns) {
 
 function writeGrouping({ first, second, cols }) {
   const url = new URL(window.location.href);
-  ['group', 'then', 'cols'].forEach(key => url.searchParams.delete(key));
+  ['group', 'then', 'cols', 'lock'].forEach(key => url.searchParams.delete(key));
   if (first) url.searchParams.set('group', first);
   if (first && second) url.searchParams.set('then', second);
   if (cols !== DEFAULT_COLUMNS) url.searchParams.set('cols', cols);
@@ -771,7 +695,7 @@ function splitBy(sections, column, rowOf) {
     .map(([key, items]) => ({ key, items }));
 }
 
-function GroupBar({ columns, grouping, onChange, onExpandAll }) {
+function GroupBar({ columns, grouping, onChange }) {
   const select = (value, onSelect, options, label) => e('select', { value, 'aria-label': label, onChange: ev => onSelect(ev.target.value) },
     e('option', { value: '' }, 'none'),
     options.map(c => e('option', { key: c, value: c }, c)));
@@ -785,45 +709,164 @@ function GroupBar({ columns, grouping, onChange, onExpandAll }) {
         grouping.first
           ? select(grouping.second, second => onChange({ ...grouping, second }), columns.filter(c => c !== grouping.first), 'Then by')
           : e('select', { disabled: true, 'aria-label': 'Then by' }, e('option', null, 'none')))),
-    grouping.first && e('span', { className: 'qc-expand' },
-      e('button', { type: 'button', onClick: () => onExpandAll(true) }, 'Expand all'),
-      e('button', { type: 'button', onClick: () => onExpandAll(false) }, 'Collapse all')),
     e('label', { className: 'qc-columns' }, 'Sections per row',
       e('input', { type: 'range', min: MIN_COLUMNS, max: MAX_COLUMNS, step: 1, value: grouping.cols,
                    onChange: ev => onChange({ ...grouping, cols: Number(ev.target.value) }) }),
       e('output', null, grouping.cols)));
 }
 
-function GroupHeader({ column, value, count, open, onToggle }) {
-  return e('button', { type: 'button', className: 'qc-group-head', 'aria-expanded': open, onClick: onToggle },
-    e('span', { className: 'qc-caret' }, open ? '▾' : '▸'),
-    e('span', null, e('span', { className: 'qc-col' }, `${column}: `), value),
-    e('span', { className: 'qc-count' }, `${count} ${count === 1 ? 'section' : 'sections'}`));
+// ---- One canvas: all sections in one view ---------------------------------------------------------------------
+// One Vitessce viewer with one dataset holding every section's files. Each file is moved to its place with an
+// OME-TIFF coordinate transformation, so pan and zoom move all sections together and the page needs one WebGL context.
+// Every section's layers point at the same channel settings, so the layer controller (and LayerSync) work unchanged.
+const LOCK_GAP = 0.08; // space between sections, as a fraction of the widest section
+const LOCK_KEY = '__locked__'; // CameraReport key of the one-canvas view
+
+// A section's extent in µm. The build scripts centre the camera on the section, so the target is half its size.
+function extentOf(section) {
+  const scopes = section.view.coordinationScopes;
+  return { w: 2 * section.own.spatialTargetX[scopes.spatialTargetX], h: 2 * section.own.spatialTargetY[scopes.spatialTargetY] };
+}
+
+// Places blocks of sections (one block per group) in rows of `cols`, each block starting on a new row under its labels.
+function lockLayout(blocks, cols) {
+  const cellW = Math.max(...blocks.flatMap(b => b.items.map(sec => extentOf(sec).w))) * (1 + LOCK_GAP);
+  // Vertical space (µm) for a group label line and for the section titles above each row.
+  const labelLine = cellW * 0.22, titleSpace = cellW * 0.12;
+  const placements = [], labels = [];
+  let y = 0;
+  for (const block of blocks) {
+    for (const label of block.labels) {
+      y += labelLine;
+      labels.push({ ...label, x: 0, y: y - labelLine * 0.25, width: cellW * cols });
+    }
+    for (let i = 0; i < block.items.length; i += cols) {
+      const row = block.items.slice(i, i + cols);
+      const top = y + titleSpace;
+      row.forEach((sec, j) => {
+        const { w, h } = extentOf(sec);
+        placements.push({ section: sec, x: j * cellW + (cellW - w) / 2, y: top, w, h });
+      });
+      y = top + Math.max(...row.map(sec => extentOf(sec).h)) * (1 + LOCK_GAP);
+    }
+  }
+  return { placements, labels, width: cellW * Math.min(cols, Math.max(...blocks.map(b => b.items.length))), height: y };
+}
+
+// Builds the one-canvas config. Each layer scope of the original config becomes one scope per section, linked to that
+// section's file and to the original (shared) settings scopes.
+function lockedConfig(base, layout, layers, revision, camera) {
+  const files = layout.placements.flatMap((p, i) => p.section.dataset.files.map(f => ({
+    ...f,
+    // DimensionOrder XYCZT, as written by tifffile: one translation value per axis, in µm.
+    options: { ...(f.options || {}), coordinateTransformations: [{ type: 'translation', translation: [p.x, p.y, 0, 0, 0] }] },
+    coordinationValues: { ...(f.coordinationValues || {}), fileUid: `${f.coordinationValues.fileUid}-${i}` },
+  })));
+  const [metaName] = Object.keys(layers.metaCoordinationScopes);
+  const meta = layers.metaCoordinationScopes[metaName], by = layers.metaCoordinationScopesBy[metaName];
+  const cs = { ...layers, fileUid: { ...layers.fileUid } };
+  const newMeta = {}, newBy = { ...by };
+  for (const kind of ['imageLayer', 'segmentationLayer'].filter(k => meta[k])) {
+    cs[kind] = {};
+    newMeta[kind] = [];
+    newBy[kind] = Object.fromEntries(Object.keys(by[kind]).map(type => [type, {}]));
+    for (const scope of meta[kind]) {
+      layout.placements.forEach((_, i) => {
+        const name = `${scope}_${i}`, fileScope = `F${kind}_${scope}_${i}`;
+        cs[kind][name] = '__dummy__';
+        newMeta[kind].push(name);
+        cs.fileUid[fileScope] = `${layers.fileUid[by[kind].fileUid[scope]]}-${i}`;
+        for (const type of Object.keys(by[kind])) newBy[kind][type][name] = type === 'fileUid' ? fileScope : by[kind][type][scope];
+      });
+    }
+  }
+  const sync = syncScopes(layers).map((coordinationScopes, i) => ({ component: SYNC_VIEW, coordinationScopes, x: i % 12, y: 1, w: 1, h: 1 }));
+  const cameraView = { component: CAMERA_VIEW, x: sync.length % 12, y: 1, w: 1, h: 1, props: { reportKey: LOCK_KEY },
+                       coordinationScopes: { spatialTargetX: 'LOCK', spatialTargetY: 'LOCK', spatialZoom: 'LOCK' } };
+  return {
+    ...base, name: 'All sections', uid: `locked-${revision}-${layout.key}`,
+    datasets: [{ uid: 'locked', name: 'All sections', files }],
+    coordinationSpace: {
+      ...cs, metaCoordinationScopes: { LOCK: newMeta }, metaCoordinationScopesBy: { LOCK: newBy },
+      dataset: { LOCK: 'locked' }, spatialTargetX: { LOCK: camera.x }, spatialTargetY: { LOCK: camera.y }, spatialZoom: { LOCK: camera.zoom },
+      // Vitessce would list every layer's channels down the side of the view; the labels above the sections replace it.
+      spatialChannelLabelsVisible: { LOCK: false },
+    },
+    layout: [{
+      component: 'spatialBeta', x: 0, y: 0, w: 12, h: 1,
+      coordinationScopes: { dataset: 'LOCK', spatialTargetX: 'LOCK', spatialTargetY: 'LOCK', spatialZoom: 'LOCK', spatialChannelLabelsVisible: 'LOCK',
+                            metaCoordinationScopes: ['LOCK'], metaCoordinationScopesBy: ['LOCK'] },
+    }, ...sync, cameraView],
+  };
+}
+
+function LockedCanvas({ base, layout, layers, layerRevision, pluginViewTypes }) {
+  const ref = React.useRef(null);
+  const [size, setSize] = React.useState({ width: 0, height: 0 });
+  React.useEffect(() => {
+    const ro = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
+    ro.observe(ref.current);
+    return () => ro.disconnect();
+  }, []);
+  // The whole layout fits the view at first; Vitessce's header and footer take about 60 px.
+  const fit = React.useMemo(() => {
+    const space = Math.min(size.width / layout.width, (size.height - 60) / layout.height) * 0.97;
+    return { x: layout.width / 2, y: layout.height / 2, zoom: Math.log2(space) };
+  }, [layout, size.width > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [camera, setCamera] = React.useState(fit);
+  React.useEffect(() => setCamera(fit), [fit]);
+  const config = React.useMemo(() => size.width > 0 ? lockedConfig(base, layout, layers, layerRevision, fit) : null,
+    [layout, layerRevision, size.width > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => {
+    const mo = new MutationObserver(records => records.forEach(r => r.removedNodes.forEach(n => {
+      if (n.nodeType !== 1) return;
+      (n.tagName === 'CANVAS' ? [n] : n.querySelectorAll('canvas')).forEach(loseContext);
+    })));
+    mo.observe(ref.current, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, []);
+  React.useEffect(() => {
+    cameraListeners.set(LOCK_KEY, v => setCamera({ x: v.spatialTargetX, y: v.spatialTargetY, zoom: v.spatialZoom }));
+    return () => cameraListeners.delete(LOCK_KEY);
+  }, []);
+  // Labels follow the camera. The spatial view sits under Vitessce's ~35 px header.
+  const scale = 2 ** camera.zoom, viewTop = 35, viewH = size.height - 10 - viewTop - 25;
+  const toScreen = (x, y) => [(x - camera.x) * scale + size.width / 2, (y - camera.y) * scale + viewTop + viewH / 2];
+  const labels = [
+    ...layout.labels.map(l => ({ ...l, className: 'qc-locked-label qc-group-label' })),
+    ...layout.placements.map(p => ({ text: p.title, x: p.x, y: p.y, width: p.w, className: 'qc-locked-label' })),
+  ].map((l, i) => {
+    const [left, top] = toScreen(l.x, l.y);
+    const width = l.width * scale;
+    if (width < 40 || top < viewTop || top > viewTop + viewH + 20) return null;
+    return e('div', { key: i, className: l.className, style: { left, top, '--w': `${width}px` } }, l.text);
+  });
+  return e('div', { className: 'qc-locked', ref },
+    config && e(Vitessce, { config, rowHeight: size.height - 10, theme: 'dark', pluginViewTypes }),
+    e('div', { className: 'qc-locked-labels' }, labels));
 }
 
 function App({ prepared, datasetRows }) {
   const { sections, controller, base } = prepared;
   const current = React.useSyncExternalStore(subscribe, getSort);
   const m = metricOf(current.metric);
-  const cameras = React.useRef(new Map()).current;
 
   const pluginViewTypes = React.useMemo(
     () => [new PluginViewType(SYNC_VIEW, LayerSync, valueTypes(prepared.layers)),
            new PluginViewType(CAMERA_VIEW, CameraReport, CAMERA_TYPES)], [prepared]);
 
-  // Shared layer settings. Value changes (visibility, colors, contrast, opacity) are copied into the running viewers
-  // by LayerSync; changes to the layer structure remount the panels.
-  // While the layer controller starts up it reports its settings several times with defaults filled in; panels are
-  // drawn only after it has been quiet for SETTLE_MS, so they aren't remounted (and their contexts wasted) at load.
+  // Shared layer settings. Value changes (visibility, colors, contrast, opacity) are copied into the canvas by
+  // LayerSync; changes to the layer structure rebuild it.
+  // While the layer controller starts up it reports its settings several times with defaults filled in; until it has
+  // been quiet for SETTLE_MS those reports only replace the settings, so the canvas isn't rebuilt at load.
   const SETTLE_MS = 1500;
   const [layers, setLayers] = React.useState({ value: prepared.layers, revision: 0 });
-  const [ready, setReady] = React.useState(false);
   const readyRef = React.useRef(false);
   const pending = React.useRef(null);
   const settle = React.useRef(null);
   const markReady = React.useCallback(() => {
     clearTimeout(settle.current);
-    settle.current = setTimeout(() => { readyRef.current = true; setReady(true); }, SETTLE_MS);
+    settle.current = setTimeout(() => { readyRef.current = true; }, SETTLE_MS);
   }, []);
   React.useEffect(() => { markReady(); return () => clearTimeout(settle.current); }, [markReady]);
   const onLayersChange = React.useCallback(next => {
@@ -841,35 +884,14 @@ function App({ prepared, datasetRows }) {
     }), 50);
   }, [markReady]);
 
-  // Which panels are near the viewport; at most MAX_LIVE of them are drawn.
-  const [visible, setVisible] = React.useState(() => new Set());
-  const onVisible = React.useCallback((uid, isVisible) => setVisible(prev => {
-    if (prev.has(uid) === isVisible) return prev;
-    const next = new Set(prev);
-    if (isVisible) next.add(uid); else next.delete(uid);
-    return next;
-  }), []);
-
   const ordered = React.useMemo(() => {
     const metricValue = sec => value(datasetRows.get(sec.uid), current.metric);
     return [...sections].sort((a, b) => compareValues(metricValue(a), metricValue(b), current.dir));
   }, [sections, datasetRows, current]);
-  // Grouping. Collapsed groups don't render their panels, so they don't use WebGL contexts either.
   const rows = React.useMemo(() => [...datasetRows.values()], [datasetRows]);
   const columns = React.useMemo(() => groupColumns(rows), [rows]);
   const [grouping, setGroupingState] = React.useState(() => readGrouping(columns));
-  const setGrouping = next => {
-    // Panels change size with the column count, so each section is fitted again (zoom is reset).
-    if (next.cols !== grouping.cols) cameras.clear();
-    setGroupingState(next);
-    writeGrouping(next);
-  };
-  const [collapsed, setCollapsed] = React.useState(() => new Set());
-  const toggle = key => setCollapsed(prev => {
-    const next = new Set(prev);
-    if (next.has(key)) next.delete(key); else next.add(key);
-    return next;
-  });
+  const setGrouping = next => { setGroupingState(next); writeGrouping(next); };
   const rowOf = sec => datasetRows.get(sec.uid);
   const groups = React.useMemo(() => {
     if (!grouping.first) return null;
@@ -878,35 +900,28 @@ function App({ prepared, datasetRows }) {
     }));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ordered, grouping]);
-  const expandAll = open => setCollapsed(open || !groups ? new Set()
-    : new Set(groups.flatMap(g => [g.key, ...(g.sub || []).map(s => `${g.key}\u0000${s.key}`)])));
-
-  const shown = !groups ? ordered : groups.flatMap(g => collapsed.has(g.key) ? []
-    : g.sub ? g.sub.flatMap(s => collapsed.has(`${g.key}\u0000${s.key}`) ? [] : s.items) : g.items);
-  const live = new Set(ready ? shown.filter(sec => visible.has(sec.uid)).slice(0, MAX_LIVE).map(sec => sec.uid) : []);
   const rank = new Map(ordered.map((sec, i) => [sec.uid, i + 1])); // rank over all sections, also when grouped
 
-  const grid = items => e('div', { className: 'qc-grid', style: { '--cols': grouping.cols } },
-    items.map(sec => {
-      const row = datasetRows.get(sec.uid);
-      return e(SectionPanel, {
-        key: sec.uid, base, section: sec, title: `#${rank.get(sec.uid)} ${row.section} · ${m.label} ${format(row, m)}`,
-        layers: layers.value, layerRevision: layers.revision, live: live.has(sec.uid),
-        capped: ready && visible.has(sec.uid) && !live.has(sec.uid), cameras, onVisible, pluginViewTypes,
-        cols: grouping.cols,
-      });
-    }));
-  const group = (key, column, value, items, body) => e('section', { key, className: 'qc-group' },
-    e(GroupHeader, { column, value, count: items.length, open: !collapsed.has(key), onToggle: () => toggle(key) }),
-    !collapsed.has(key) && body);
-  const content = !groups ? grid(ordered) : groups.map(g => group(g.key, grouping.first, g.key, g.items,
-    g.sub ? g.sub.map(s => group(`${g.key}\u0000${s.key}`, grouping.second, s.key, s.items, grid(s.items))) : grid(g.items)));
+  // The canvas follows the sort order, grouping and sections per row; a change rebuilds it.
+  const titleOf = sec => { const row = datasetRows.get(sec.uid); return `#${rank.get(sec.uid)} ${row.section} · ${m.label} ${format(row, m)}`; };
+  const blocks = !groups ? [{ labels: [], items: ordered }]
+    : groups.flatMap(g => g.sub
+      ? g.sub.map((s, j) => ({ items: s.items, labels: [
+        ...(j === 0 ? [{ text: `${grouping.first}: ${g.key} (${g.items.length})`, level: 1 }] : []),
+        { text: `${grouping.second}: ${s.key} (${s.items.length})`, level: 2 }] }))
+      : [{ items: g.items, labels: [{ text: `${grouping.first}: ${g.key} (${g.items.length})`, level: 1 }] }]);
+  const layoutKey = JSON.stringify([grouping.cols, blocks.map(b => [b.labels.map(l => l.text), b.items.map(s => s.uid)])]);
+  const layout = React.useMemo(() => {
+    const placed = lockLayout(blocks, grouping.cols);
+    placed.placements.forEach(p => { p.title = titleOf(p.section); });
+    return { ...placed, key: String(Math.abs([...layoutKey].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7))) };
+  }, [layoutKey, current.metric]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return e(React.Fragment, null,
     e('div', { className: 'qc-page' },
       e('div', { className: 'qc-main' },
-        e(GroupBar, { columns, grouping, onChange: setGrouping, onExpandAll: expandAll }),
-        content),
+        e(GroupBar, { columns, grouping, onChange: setGrouping }),
+        e(LockedCanvas, { base, layout, layers: layers.value, layerRevision: layers.revision, pluginViewTypes })),
       e('div', { className: 'qc-side' },
         e(SortPanel),
         e(Controller, { base, controller, layers: layers.value, onLayersChange }))),

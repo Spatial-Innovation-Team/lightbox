@@ -1,7 +1,7 @@
 # /// script
 # dependencies = ["playwright"]
 # ///
-"""Render the viewer headless, hover and zoom a panel, re-sort, and print console errors.
+"""Render the viewer headless, zoom the canvas, re-sort, and print console errors.
 
 Usage: uv run scripts/check_render.py NAME [URL=http://localhost:8791/viewer.html]
 Writes NAME_loaded.png, NAME_zoomed.png and NAME_sorted.png.
@@ -12,7 +12,7 @@ from playwright.async_api import async_playwright
 
 name = sys.argv[1]
 url = sys.argv[2] if len(sys.argv) > 2 else "http://localhost:8791/viewer.html"
-LOAD_MS = 40000  # 12 WebGL panels render slowly without a GPU
+LOAD_MS = 40000  # all sections render slowly without a GPU
 
 
 async def main():

@@ -4,22 +4,21 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 
 ![Xenium sections in a scrolling three-column grid, each showing its SpoQC pixel quality map, with the sort panel and layer controller fixed on the right](docs/viewer.png)
 
-*36 Xenium sections sorted worst first, showing the SpoQC pixel quality map. The layer controller switches every panel to the transcript quality map at once.*
+*36 Xenium sections sorted worst first, showing the SpoQC pixel quality map. The layer controller switches every section to the transcript quality map at once. (Screenshot from before the separate panels were replaced by one canvas.)*
 
-- **One panel per section** in a 3-column grid, titled with its rank and metric value
-- **Any number of sections**: the grid scrolls, and only the panels on screen are drawn, so browsers don't run out of WebGL contexts
-- **Controls always in reach**: the sort panel and layer controller stay fixed on the right while you scroll
+- **All sections on one canvas**: every section side by side in one view, panned and zoomed together, with no limit on how many are drawn (the page needs a single WebGL context)
+- **Controls always in reach**: the sort panel and layer controller stay fixed on the right
 - **Sort panel**: choose any QC metric and ascending or descending order, and the sections rearrange
-- **Group by**: group sections by one or two sample metadata columns, such as tissue, then treatment, under collapsible headers
+- **Group by**: group sections by one or two sample metadata columns, such as tissue, then treatment, with group labels on the canvas
+- **Sections per row**: a slider sets how many sections sit side by side
 - **Custom QC score**: combine several metrics with your own weights, preview the ranking, then apply it to the grid
 - **Saved score versions**: name scores, switch between them, and compare two rankings side by side with arrows
-- **One shared layer controller** for channels, contrast and segmentation overlays across all panels
-- **Independent pan and zoom**: only the panel under the pointer moves
-- **Same contrast everywhere**: channel windows are pooled over all sections, so panels are directly comparable
+- **One shared layer controller** for channels, contrast and segmentation overlays across all sections
+- **Same contrast everywhere**: channel windows are pooled over all sections, so sections are directly comparable
 - **Marker gene layer**: one transcript-density channel per gene, with the same controls as the other channels
 - **Cell outlines**: a `Cells` segmentation overlay
 
-Channel, contrast and zoom settings are kept when you re-sort or scroll a panel out of view and back.
+Channel and contrast settings are kept when you re-sort, group or change the sections per row.
 
 It was built for [SegTraQ](https://github.com/LazDaria/SegTraQ) QC of 1 mm centre crops from 12 sections of the 10x Xenium FFPE human breast biomarkers dataset. The viewer itself only needs OME-TIFFs and a table of per-section metrics.
 
@@ -168,17 +167,35 @@ The local and remote port numbers in `-L local:host:remote` can differ, for exam
 
 The bar above the sections has two dropdowns: **Group by** *column* **→ then by** *column*. They list the sample metadata columns of `section_ranking.csv`. These are text columns, plus numeric columns with at most 12 different values that aren't QC metrics, such as a treatment code.
 
-- **none** (the default) shows one flat grid.
-- With a first column, sections appear under a collapsible header for each value, with the number of sections in that group. A second column adds sub-headers inside each group. The second dropdown leaves out the first column, and a second column equal to the first is ignored.
+- **none** (the default) places all sections in one block.
+- With a first column, sections are placed in one block per value, under a label with the value and the number of sections in that group. A second column adds sub-labels inside each group. The second dropdown leaves out the first column, and a second column equal to the first is ignored.
 - Groups are ordered by value, numbers in numeric order. Sections with an empty value go into a `(missing)` group at the end.
 - Inside each group, sections keep the current sort order. The `#` rank in each title is the rank over all sections, so it doesn't change when you group.
-- Click a header to collapse or expand it, or use **Expand all** and **Collapse all**. Collapsed groups don't draw their panels, so they cost no memory or WebGL contexts.
-- **Sections per row** (slider on the right, 1–8, default 3) sets how many sections fit in a row, within each group when grouping is on. Changing it fits every section to its new panel size, so zoom is reset.
-- The grouping and sections per row are stored in the page URL, for example `viewer.html?group=tissue&then=treatment&cols=5`, so they survive a reload and you can send someone a link to the same view. Collapsed groups aren't stored.
+- **Sections per row** (slider on the right, 1–8, default 3) sets how many sections sit side by side, within each group when grouping is on.
+- The grouping and sections per row are stored in the page URL, for example `viewer.html?group=tissue&then=treatment&cols=5`, so they survive a reload and you can send someone a link to the same view. Older links with `lock=1` still work.
 
-Panels, zoom, channels and colors are the same with or without grouping.
+Channels and colors are the same with or without grouping.
 
 To group by your own sample attributes, add them as columns to `section_ranking.csv`, for example `date`, `treatment` or `batch`.
+
+## One canvas
+
+All sections are drawn side by side on a single canvas. Pan and zoom move all sections together. Since the page needs
+only one WebGL context, all sections are visible at once, however many there are. (Browsers allow only about 16 WebGL
+contexts per page; an earlier version drew one panel per section and could show at most 14 at a time. That mode was
+removed to keep one code path; independent cameras per section may come back later.)
+
+On the canvas, sections keep their real size in µm and follow the current sort order, grouping and sections per row.
+Each row's cells are as wide as the widest section, so small sections look small next to large ones; zoom in to look
+closer. Group names and section titles are drawn above the sections and follow the camera; titles are hidden while a
+section is too small on screen to fit one.
+
+Changing the order, grouping or sections per row rebuilds the canvas and reloads its images; the old canvas's WebGL
+context is released at once.
+
+Each OME-TIFF is moved into place with a `translation` coordinate transformation, which Vitessce applies per file. The
+translation has one value per axis of the file's `DimensionOrder`; the viewer assumes `XYCZT`, as written by
+`tifffile` and the export script.
 
 ## Custom QC score
 
@@ -201,7 +218,7 @@ score = sum over selected metrics of (share × scaled)
 
 The score runs from 0 to 1 and **higher is better**, which is the opposite of `qc_score_mean_rank`. A metric with the same value in every section contributes 0. A section missing a selected metric gets `n/a` and is ranked last.
 
-The ranking list updates as you edit, and the grid doesn't change until you press **Apply order to panels**. The score is then available as `Custom QC score` in the metric dropdown until the page is reloaded.
+The ranking list updates as you edit, and the canvas doesn't change until you press **Apply order to panels**. The score is then available as `Custom QC score` in the metric dropdown until the page is reloaded.
 
 Because the scaling is relative to the sections in the table, a score is only comparable within one set of sections.
 
@@ -232,7 +249,7 @@ One row per section. See [`examples/section_ranking.csv`](examples/section_ranki
 
 | Column | Required | Meaning |
 |---|---|---|
-| `section` | yes | Name shown in the panel title |
+| `section` | yes | Name shown in the section's title |
 | `uid` | yes | File prefix of the section's OME-TIFFs |
 | `qc_score_mean_rank` | yes | Composite score, where higher is worse. Sets the initial worst-to-best order |
 | `pct_cells_flagged` | no | Percentage of failing cells, available as a sort metric |
@@ -249,9 +266,7 @@ Values must not contain commas, because the viewer uses a simple CSV parser.
 | SpatialData element names (`he_image`, `morphology_focus`, `cell_labels`, `table`) | `export_vitessce.py` |
 | Marker genes in the file | `MARKER_GENES` in `export_vitessce.py` |
 | Channels shown by default, and their colors | `PRESET_CHANNELS` and `PRESET_MARKERS` in `build_vitessce.py` |
-| Initial framing of each panel | `CAMERA` in `build_vitessce.py` |
-| Panels per row | the slider in the viewer; range and default in `MIN_COLUMNS`, `MAX_COLUMNS`, `DEFAULT_COLUMNS` in `viewer/viewer.html` |
-| Panels drawn at the same time | `MAX_LIVE` in `viewer/viewer.html` |
+| Sections per row | the slider in the viewer; range and default in `MIN_COLUMNS`, `MAX_COLUMNS`, `DEFAULT_COLUMNS` in `viewer/viewer.html` |
 | Metric labels, decimals, default good direction | `KNOWN_METRICS` in `viewer/viewer.html` |
 
 `export_vitessce.py` assumes Xenium data with an H&E image. View units are micrometres because the OME-TIFFs set their physical pixel size, so a target of 500/500 centres a 1 mm crop. If you change the crop size, update `CAMERA` to match.
@@ -262,13 +277,13 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 
 **Shared controller.** One `layerControllerBeta` view and all spatial views are linked with meta coordination. Each dataset's files get `coordinationValues.fileUid` set to `image` or `segmentation`, so one layer definition matches every dataset.
 
-**Independent cameras.** Each panel gets its own coordination scope for `spatialTargetX`, `spatialTargetY` and `spatialZoom`.
+**One canvas.** `viewer.html` turns `config.json` into one Vitessce instance for the canvas and one for the layer controller. The canvas config has one dataset with every section's files; each file gets a `translation` to its place and its own layer scopes, which point at the shared channel settings. Section positions come from each section's size (the build script centres each section's camera on it, so its extent is twice the camera target).
 
-**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and one more for the layer controller. A panel is mounted only while it is near the visible part of the page, with at most 14 at once (`MAX_LIVE`). When it scrolls away it is unmounted, its WebGL context is released straight away (browsers otherwise keep it until garbage collection), and its camera is remembered. Vitessce doesn't report pan and zoom through `onConfigChange`, so another invisible plugin view (`CameraReport`) reads each panel's camera with `useCoordination`. Layer changes in the controller (visibility, colors, contrast, opacity) are copied into the running panels without reloading them: each panel's config has small invisible plugin views (`LayerSync`) that set the same values in that panel's Vitessce state, so the panel only redraws. A plugin view can be linked to one scope per setting, so there is one `LayerSync` view per scope name. Their grid items are hidden with CSS (`:has(.qc-hidden-view)`), so they don't cover the image or catch the mouse. Changes to the layer structure, such as adding a channel, still remount the panels. While it starts up, the controller reports its settings several times, so the panels are drawn only once it has been quiet for 1.5 s.
+**Live layer settings.** Layer changes in the controller (visibility, colors, contrast, opacity) are copied into the canvas without reloading it: the canvas config has small invisible plugin views (`LayerSync`) that set the same values in its Vitessce state, so it only redraws. A plugin view can be linked to one scope per setting, so there is one `LayerSync` view per scope name. Their grid items are hidden with CSS (`:has(.qc-hidden-view)`), so they don't cover the image or catch the mouse. Changes to the layer structure, such as adding a channel, still rebuild the canvas. While it starts up, the controller reports its settings several times; until it has been quiet for 1.5 s those reports don't rebuild the canvas.
 
-**Sort panel.** vitessce.io can't host custom controls, so `viewer.html` embeds the Vitessce React component and adds the sort panel and grid around it. A re-sort only reorders the panels on the page, so nothing reloads.
+**Labels.** Vitessce doesn't report pan and zoom through `onConfigChange`, so another invisible plugin view (`CameraReport`) reads the camera with `useCoordination`, and the HTML labels above the sections follow it.
 
-**Panel framing.** The build scripts set each camera for a panel about 380 px wide (`PANEL_PX` in `viewer.html`). The viewer rescales the zoom to the actual panel width the first time a panel is shown.
+**Sort panel.** vitessce.io can't host custom controls, so `viewer.html` embeds the Vitessce React component and adds the sort panel and controls around it.
 
 **Using the config without the sort panel.** `config.json` is a plain Vitessce config, so it also opens at `https://vitessce.io/?url=http://localhost:8791/config.json`.
 
@@ -276,15 +291,12 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 
 | Symptom | Cause and fix |
 |---|---|
-| Panels go blank on hover or redraw, with "only 6 are allowed" in the console | Viv renders at most 6 channels per image layer. Keep `PRESET_CHANNELS` and `PRESET_MARKERS` at 6 or fewer each |
+| Sections go blank on hover or redraw, with "only 6 are allowed" in the console | Viv renders at most 6 channels per image layer. Keep `PRESET_CHANNELS` and `PRESET_MARKERS` at 6 or fewer each |
 | Old config keeps loading | Browser cache. The server sends `Cache-Control: no-store`, so a hard reload should clear it |
 | `Could not load the viewer: ...` | `config.json` or `section_ranking.csv` is missing from the served folder. Re-run step 2 |
-| Blank panels or network errors for the images | The file server isn't running, or its port differs from `--base-url` |
-| Blank panels on vitessce.io only | The browser is blocking public site → localhost requests. Allow local network access when prompted |
+| Blank sections or network errors for the images | The file server isn't running, or its port differs from `--base-url` |
+| Blank sections on vitessce.io only | The browser is blocking public site → localhost requests. Allow local network access when prompted |
 | "OME-TIFF offsets JSON file is missing" in the console | Harmless; it only slows loading a little |
-| Some panels stay white, with "Too many active WebGL contexts" in the console | More panels are drawn than the browser allows. Lower `MAX_LIVE` in `viewer.html` (default 14) |
-| Panels on screen say "Not drawn: browsers show at most 14 panels at once" | More panels fit on the screen than can be drawn. Use fewer sections per row |
-| Panels show "Scroll here to load" and never load | The panel isn't within 200 px of the visible area, or `MAX_LIVE` panels are already drawn above it. Scroll it into view |
 | Tunnel: `bind: Address already in use` | The local port is taken. Use another local port in `-L` and rebuild with that port in `--base-url` |
 | Tunnel: `channel 2: open failed: connect failed` | Nothing is listening at the remote end. Check that the server job is running, the node name and port match, and that the server on a compute node uses `--host 0.0.0.0` |
 | Viewer page loads but images don't, after moving the data | `config.json` still points at the old `--base-url`. Re-run the build with the URL your browser uses |
@@ -298,7 +310,7 @@ uvx playwright install chromium   # first time only
 uv run scripts/check_render.py my_check
 ```
 
-This loads the served viewer headless, zooms a panel, re-sorts, writes `my_check_loaded.png`, `my_check_zoomed.png` and `my_check_sorted.png`, and prints console errors. Software rendering is slow, so allow a few minutes.
+This loads the served viewer headless, zooms the canvas, re-sorts, writes `my_check_loaded.png`, `my_check_zoomed.png` and `my_check_sorted.png`, and prints console errors. Software rendering is slow, so allow a few minutes.
 
 ## Versions
 
