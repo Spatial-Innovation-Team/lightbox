@@ -230,10 +230,21 @@ Without any link the panel is hidden.
 - **Counts**: `excluded n/N` after each section's title, and **Exclude n/N (x%)** at the bottom of the panel for all
   sections together (hover for the list of rules and their counts). Writing the decision to a file is not part of
   this version yet; the button does nothing.
-- **Cells per section** (small histogram under the Exclude button): how many sections (y) have how many cells (x, log
-  scale, three bins per decade). Grey is every section's full cell count, before any rule; teal is the number of
-  cells each section keeps after the current exclusion, on the same bins, so you see the sections move left as
-  thresholds tighten. It updates while you drag. Hover a bar to list its sections (kept and total cells).
+- **Sections chart** (under the Exclude button): one bubble per section.
+  - x: the cells the section keeps under the current rules (all cells when nothing is excluded), log scale. Bubbles
+    move left while you drag a threshold.
+  - y: the median of a metric over the section's kept cells. By default it is the metric of the histogram used
+    last; the dropdown above the chart picks another one (combined metrics included). The y range is fixed from all
+    cells (1st–99th percentile), so movement stays visible.
+  - The grey ring has the area of the section's original cell count, the coloured bubble inside it the area of the
+    kept cells (same scale), so sections that lose many cells get a thick grey ring.
+  - Colour: the first **Group by** column (study, tissue, …), with a legend.
+  - Hover a bubble for the section, its group values, cells kept n/N (x% excluded), the median and how many cells
+    each active rule removes in that section. Click it to scroll to the section's panel (its group is opened, and the
+    panel loads and flashes).
+  - Bubbles are small and slightly transparent and get smaller with more sections. x and the rings come from the
+    per-section counts and move every frame; the medians are recomputed at most every 150 ms (each section's cells are
+    sorted by the y metric once, then the median is found by walking that order past the excluded cells).
 - By default nobody is excluded.
 
 **How it is fast.** Thresholds are applied to typed arrays in the page, and the histogram and counts update every
