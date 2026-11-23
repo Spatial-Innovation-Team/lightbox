@@ -8,8 +8,8 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 
 - **One panel per section** in a 3-column grid, titled with its rank and metric value
 - **Any number of sections**: the grid scrolls, and only the panels on screen are drawn, so browsers don't run out of WebGL contexts
-- **Controls always in reach**: the sort panel and layer controller stay fixed on the right while you scroll
-- **Sort panel**: choose any QC metric and ascending or descending order, and the sections rearrange
+- **Controls always in reach**: a toolbar of pill buttons (**Sort**, **Group**, **Per row**) stays at the top, and the filter panel and layer controller stay fixed on the right while you scroll
+- **Sort**: choose any QC metric and ascending or descending order, and the sections rearrange
 - **Group by**: group sections by one or two sample metadata columns, such as tissue, then treatment, under collapsible headers
 - **Custom QC score**: combine several metrics with your own weights, preview the ranking, then apply it to the grid
 - **Saved score versions**: name scores, switch between them, and compare two rankings side by side with arrows
@@ -168,14 +168,14 @@ The local and remote port numbers in `-L local:host:remote` can differ, for exam
 
 ## Grouping sections
 
-The bar above the sections has two dropdowns: **Group by** *column* **→ then by** *column*. They list the sample metadata columns of `section_ranking.csv`. These are text columns, plus numeric columns with at most 12 different values that aren't QC metrics, such as a treatment code.
+The toolbar above the sections stays at the top while you scroll. Each control is a pill button showing its current value (for example `Group: study → tissue`); click it to open a small popover with the controls, and click outside or press Esc to close it. **Sort** holds the metric, the order and **Custom score…**; **Group** has two dropdowns, **Group by** *column* **→ then by** *column*, plus **Expand all** / **Collapse all**; **Per row** has the sections-per-row slider. The Group dropdowns list the sample metadata columns of `section_ranking.csv`. These are text columns, plus numeric columns with at most 12 different values that aren't QC metrics, such as a treatment code.
 
 - **none** (the default) shows one flat grid.
 - With a first column, sections appear under a collapsible header for each value, with the number of sections in that group. A second column adds sub-headers inside each group. The second dropdown leaves out the first column, and a second column equal to the first is ignored.
 - Groups are ordered by value, numbers in numeric order. Sections with an empty value go into a `(missing)` group at the end.
 - Inside each group, sections keep the current sort order. The `#` rank in each title is the rank over all sections, so it doesn't change when you group.
 - Click a header to collapse or expand it, or use **Expand all** and **Collapse all**. Collapsed groups don't draw their panels, so they cost no memory or WebGL contexts.
-- **Sections per row** (slider on the right, 1–8, default 3) sets how many sections fit in a row, within each group when grouping is on. Changing it fits every section to its new panel size, so zoom is reset.
+- **Sections per row** (the **Per row** pill, 1–8, default 3) sets how many sections fit in a row, within each group when grouping is on. Changing it fits every section to its new panel size, so zoom is reset.
 - The grouping and sections per row are stored in the page URL, for example `viewer.html?group=tissue&then=treatment&cols=5`, so they survive a reload and you can send someone a link to the same view. Collapsed groups aren't stored.
 
 Panels, zoom, channels and colors are the same with or without grouping.
@@ -265,7 +265,7 @@ Vitessce puts the config into its store in an effect of its grid that runs after
 
 ## Custom QC score
 
-Press **Custom score…** in the sort panel. It starts with one metric:
+Press **Custom score…** in the **Sort** popover. It starts with one metric:
 
 1. Choose the metric from the dropdown.
 2. Enter a weight. Weights can be any numbers of 0 or more. Each metric's share of the total is shown next to its weight, so weights of 1 and 1 give 50% and 50%.
