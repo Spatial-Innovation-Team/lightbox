@@ -19,6 +19,7 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 - **Same contrast everywhere**: channel windows are pooled over all sections, so panels are directly comparable
 - **Marker gene layer**: one transcript-density channel per gene, with the same controls as the other channels
 - **Cell outlines**: a `Cells` segmentation overlay
+- **Filter cells**: per-cell thresholds over all sections at once, read straight from each section's SpatialData table, with the excluded cells highlighted in every image
 
 Channel, contrast and zoom settings are kept when you re-sort or scroll a panel out of view and back.
 
@@ -33,6 +34,7 @@ It was built for [SegTraQ](https://github.com/LazDaria/SegTraQ) QC of 1 mm centr
 │   ├── slurm/export_array.sbatch   runs the export for every section on a SLURM cluster
 │   ├── slurm/serve.sbatch          serves the viewer from a SLURM compute node
 │   ├── build_vitessce.py           OME-TIFFs + ranking CSV → config.json, installs the viewer
+│   ├── link_spatialdata.py         links each SpatialData zarr into the data folder, for Filter cells
 │   ├── serve_cors.py               local file server with CORS and byte ranges
 │   └── check_render.py             optional headless render check
 ├── examples/
@@ -193,6 +195,55 @@ On the canvas, sections keep their real size in µm and follow the current sort 
 The layer controller works the same in both views. Changing the order, grouping or sections per row rebuilds the canvas and reloads its images. Lock mode is kept in the URL (`lock=1`).
 
 Lock mode moves each OME-TIFF into place with a `translation` coordinate transformation, which Vitessce applies per file. The translation has one value per axis of the file's `DimensionOrder`; the viewer assumes `XYCZT`, as written by `tifffile` and the export script.
+
+## Filter cells
+
+The **Filter cells** panel on the right sets per-cell thresholds, like the panel of the same name in the napari viewer
+[spatial_omics_qc_viewer](https://github.com/PMBio/spatial_omics_qc_viewer). **One rule set applies to all sections.**
+
+**Setup.** The panel reads each section's per-cell table straight from its SpatialData zarr (`tables/table/obs`), read
+only, with [zarrita](https://github.com/manzt/zarrita.js) (zarr v2 or v3). Link the zarrs into the served folder once:
+
+```bash
+python scripts/link_spatialdata.py samplesheet.csv data   # data/sdata/<uid> -> <path>, nothing is copied
+```
+
+The samplesheet needs `section` and `path` (the SpatialData zarr). Sections without a link, or whose table has no
+integer cell label column, show `no cell table` and are left out. The label id is the obs column `cell_labels` (or
+`label`, `labels`, `label_id`, or the table's integer instance key); it must match the ids in `<uid>_seg.ome.tif`.
+Without any link the panel is hidden.
+
+**Use.**
+
+- **Histogram**: all cells of all sections together. Click or drag to move the threshold; with the canvas focused,
+  **←/→** move it by one bin (**Shift**: ten bins). Bar heights are on a square-root scale so that small bins stay
+  visible; a long tail is cut at the 99.5th percentile and collected in the last bin (the label shows the true maximum).
+- **exclude below / above / both**: which side is excluded (`value < min`, `value > max`, or either; ties are kept).
+  **both** shows a second line and a **max** field; a click moves the nearer line. Type exact values into **min**
+  / **max** (Enter). Changing the direction resets that metric to exclude nobody. Default direction: above for
+  control/unassigned counts, `elongation`, `eccentricity`, `compactness` and `*_score`; below for everything else.
+- **metric**: any numeric obs column except ids, coordinates, `z_level` and constant columns. **Type to search**;
+  Enter or a click picks a metric. Each metric is shown in one histogram only: picking one that is already shown
+  selects that histogram instead.
+- **Tick boxes** instead of a histogram for bool columns, numeric columns that are only 0 and 1 (flags such as
+  `spoqc_doublet`) and text columns with 2–20 values (e.g. `segmentation_method`). **Ticked = excluded**; cells without
+  a value never are.
+- **+ / −** add a histogram below (with the next metric not shown yet) or remove one (at least one stays).
+  Thresholds are remembered per metric, but **only the metrics shown in a histogram are applied**.
+- **Highlight**: the union of all rules is drawn in magenta, filled, in every section (separate panels and one
+  canvas). It is its own `Cells` layer in the layer controller (the one without a colour square), so its eye and
+  opacity slider hide or fade it.
+- **Counts**: `excluded n/N` after each section's title, and **Exclude n/N (x%)** at the bottom of the panel for all
+  sections together (hover for the list of rules and their counts). Writing the decision to a file is not part of
+  this version yet; the button does nothing.
+- By default nobody is excluded.
+
+**How it is fast.** Thresholds are applied to typed arrays in the page, and the histogram and counts update every
+frame. The excluded cells reach Vitessce as a cell set per section (`additionalObsSets` of an extra segmentation
+channel, set by a hidden plugin view) at most every 150 ms while dragging, or as often as Vitessce keeps up, and at once
+when the drag ends. Vitessce draws cells that belong to no set in grey, so the page patches that one line of the
+bitmask shader when it is compiled: in cell-set mode, cells without a set stay transparent. If a Vitessce update
+changes that shader, the patch is skipped and kept cells show in grey.
 
 ## Custom QC score
 
