@@ -9,10 +9,13 @@
   html, body { margin: 0; background: #1a1a1a; }
   .qc-page { display: flex; align-items: flex-start; gap: 8px; padding: 8px; }
   .qc-main { flex: 1; min-width: 0; }
-  /* Toolbar: sticky row of pill buttons; dark version of the light reference (same shape, thin border, line icons). */
+  /* Toolbar: sticky row of pill buttons; dark version of the light reference (same shape, thin border, line icons).
+     The row itself is invisible (no background, border or shadow) and lets clicks through to the panels underneath;
+     only the pills and their popovers float over the content and take the mouse. */
   .qc-groupbar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-                 margin: -8px -8px 8px; padding: 10px 8px; background: #1a1a1a; font: 13px system-ui, sans-serif; }
-  .qc-pill-wrap { position: relative; }
+                 margin: -8px -8px 8px; padding: 10px 8px; background: none; border: 0; box-shadow: none;
+                 pointer-events: none; font: 13px system-ui, sans-serif; }
+  .qc-pill-wrap { position: relative; pointer-events: auto; }
   .qc-pill { display: inline-flex; gap: 8px; align-items: center; max-width: 360px; padding: 7px 14px 7px 12px; color: #ddd;
              background: #212121; border: 1px solid #4a4a4a; border-radius: 999px; font: inherit; cursor: pointer;
              white-space: nowrap; }
