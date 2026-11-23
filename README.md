@@ -246,6 +246,10 @@ Without any link the panel is hidden.
 - **Counts**: `excluded n/N` after each section's title, and **Exclude n/N (x%)** at the bottom of the panel for all
   sections together (hover for the list of rules and their counts). Writing the decision to a file is not part of
   this version yet; the button does nothing.
+- **Cells per section** (small histogram under the Exclude button): how many sections (y) have how many cells (x, log
+  scale, three bins per decade). Grey is every section's full cell count, before any rule; teal is the number of
+  cells each section keeps after the current exclusion, on the same bins, so you see the sections move left as
+  thresholds tighten. It updates while you drag. Hover a bar to list its sections (kept and total cells).
 - By default nobody is excluded.
 
 **How it is fast.** Thresholds are applied to typed arrays in the page, and the histogram and counts update every

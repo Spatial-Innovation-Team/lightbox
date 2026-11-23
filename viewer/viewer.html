@@ -140,6 +140,15 @@
   .qc-exclude { width: 100%; padding: 5px; color: #111; background: #e7a0e7; border: 0; border-radius: 3px; font: inherit;
                 font-weight: 600; }
   .qc-exclude:disabled { opacity: 1; cursor: help; }
+  .qc-sections-hist { position: relative; margin-top: 6px; }
+  .qc-sections-hist canvas { display: block; width: 100%; }
+  .qc-sections-legend { color: #999; font-size: 11px; }
+  .qc-key { display: inline-block; width: 9px; height: 9px; margin: 0 3px 0 6px; vertical-align: -1px; border-radius: 2px; }
+  .qc-key:first-child { margin-left: 0; }
+  .qc-sections-tip { position: absolute; z-index: 30; bottom: calc(100% + 4px); width: 240px; box-sizing: border-box;
+                     padding: 6px 8px; color: #ddd; background: #2b2b2b; border: 1px solid #555; border-radius: 4px;
+                     box-shadow: 0 4px 12px rgba(0, 0, 0, .5); font-size: 11px; pointer-events: none; }
+  .qc-tip-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -1575,6 +1584,90 @@ function CombinePanel({ onClose }) {
       }, 'Add metric and show its histogram')));
 }
 
+// Under the Exclude button: how many cells the sections have (x, log scale) and how many sections have that many (y).
+// Grey: all cells, before any rule; coloured: the cells each section keeps after the combined exclusion. Both use the
+// same bins (three per decade, from one decade below the smallest section), so the shift to the left shows how much
+// each section loses; the first bin also holds sections with fewer cells, down to 0. Built from the per-section counts
+// only, so it is redrawn with the rest of the panel (at most once per frame) and costs nothing while dragging.
+const BINS_PER_DECADE = 3;
+const TIP_LINES = 8;
+const KEPT_COLOR = '#5fd0c0';
+const shortCount = n => (n >= 1e6 ? `${Number((n / 1e6).toPrecision(3))}M` : n >= 1e3 ? `${Number((n / 1e3).toPrecision(3))}k` : String(n));
+
+function SectionsHistogram({ sections }) {
+  const canvasRef = React.useRef(null);
+  const [width, setWidth] = React.useState(0);
+  const [hover, setHover] = React.useState(null); // { bin, x }
+  React.useEffect(() => {
+    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    ro.observe(canvasRef.current);
+    return () => ro.disconnect();
+  }, []);
+  const height = 64, pad = { left: 18, right: 4, top: 4, bottom: 13 };
+  const maxN = Math.max(10, ...sections.map(s => s.n)), minN = Math.max(1, Math.min(...sections.map(s => s.n)));
+  const low = Math.floor(Math.log10(minN)) - 1, high = Math.ceil(Math.log10(maxN + 1));
+  const bins = (high - low) * BINS_PER_DECADE;
+  const edge = b => 10 ** (low + b / BINS_PER_DECADE);
+  const binOf = n => Math.min(bins - 1, Math.max(0, Math.floor((Math.log10(Math.max(n, 1)) - low) * BINS_PER_DECADE)));
+  const all = Array.from({ length: bins }, () => []), kept = Array.from({ length: bins }, () => []);
+  for (const s of sections) { all[binOf(s.n)].push(s); kept[binOf(s.n - s.nExcluded)].push(s); }
+  const peak = Math.max(1, ...all.map(b => b.length), ...kept.map(b => b.length));
+  const plotW = Math.max(1, width - pad.left - pad.right), plotH = height - pad.top - pad.bottom, binW = plotW / bins;
+  React.useEffect(() => {
+    if (!width) return;
+    const canvas = canvasRef.current, dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const bar = (b, count, color, inset) => {
+      if (!count) return;
+      const h = count / peak * plotH;
+      ctx.fillStyle = color;
+      ctx.fillRect(pad.left + b * binW + inset, pad.top + plotH - h, Math.max(1, binW - 1 - 2 * inset), h);
+    };
+    all.forEach((list, b) => bar(b, list.length, hover?.bin === b ? '#8a8a8a' : '#5a5a5a', 0));
+    ctx.globalAlpha = 0.85;
+    kept.forEach((list, b) => bar(b, list.length, KEPT_COLOR, Math.min(3, binW / 5)));
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#999'; ctx.font = '10px system-ui, sans-serif';
+    ctx.textBaseline = 'top'; ctx.textAlign = 'right'; ctx.fillText(String(peak), pad.left - 3, pad.top - 1);
+    ctx.textBaseline = 'bottom'; ctx.fillText('0', pad.left - 3, pad.top + plotH + 1);
+    ctx.textAlign = 'center';
+    for (let d = low; d <= high; d++) {
+      const x = pad.left + (d - low) * BINS_PER_DECADE * binW;
+      ctx.fillText(d === low ? `≤${shortCount(10 ** d)}` : shortCount(10 ** d), Math.min(Math.max(x, pad.left + 10), width - 14), height);
+    }
+  });
+  const onMove = ev => {
+    const x = ev.clientX - canvasRef.current.getBoundingClientRect().left;
+    const bin = Math.floor((x - pad.left) / binW);
+    setHover(bin >= 0 && bin < bins ? { bin, x } : null);
+  };
+  const tip = hover && (() => {
+    const lo = hover.bin === 0 ? 0 : Math.ceil(edge(hover.bin)), hi = Math.ceil(edge(hover.bin + 1)) - 1;
+    const plural = n => `${n} section${n === 1 ? '' : 's'}`;
+    const list = (items, text, className) => [
+      ...items.slice(0, TIP_LINES).map(s => e('div', { key: s.sid, className }, text(s))),
+      items.length > TIP_LINES && e('div', { key: 'more', className }, `… and ${items.length - TIP_LINES} more`)];
+    return e('div', { className: 'qc-sections-tip', style: { left: Math.max(0, Math.min(hover.x - 110, width - 240)) } },
+      e('b', null, `${count(lo)}–${count(hi)} cells`),
+      e('div', { style: { color: KEPT_COLOR } }, `kept: ${plural(kept[hover.bin].length)}`),
+      list(kept[hover.bin], s => `${s.sid}: ${count(s.n - s.nExcluded)} of ${count(s.n)}`, 'qc-tip-line'),
+      e('div', { className: 'qc-muted' }, `before any rule: ${plural(all[hover.bin].length)}`),
+      list(all[hover.bin], s => `${s.sid}: ${count(s.n)}`, 'qc-tip-line qc-muted'));
+  })();
+  return e('div', { className: 'qc-sections-hist' },
+    e('canvas', {
+      ref: canvasRef, style: { height }, onPointerMove: onMove, onPointerLeave: () => setHover(null),
+      'aria-label': 'Histogram of cells per section: grey before any rule, coloured after the current exclusion',
+    }),
+    e('div', { className: 'qc-sections-legend' },
+      e('span', { className: 'qc-key', style: { background: '#5a5a5a' } }), 'all cells ',
+      e('span', { className: 'qc-key', style: { background: KEPT_COLOR } }), 'kept cells · x: cells per section (log) · y: sections'),
+    tip);
+}
+
 function FilterPanel() {
   React.useSyncExternalStore(subscribeFilter, getFilterVersion);
   const [combining, setCombining] = React.useState(false);
@@ -1602,7 +1695,8 @@ function FilterPanel() {
         type: 'button', className: 'qc-exclude', disabled: true,
         title: [...(rules.length ? rules : ['No threshold applied']), `combined: ${count(excluded)}/${count(total)} cells`,
                 '(writing the decision to a file comes in a later step)'].join('\n'),
-      }, `Exclude ${count(excluded)}/${count(total)} (${pct(excluded, total)}%)`)));
+      }, `Exclude ${count(excluded)}/${count(total)} (${pct(excluded, total)}%)`),
+      ready.length > 0 && e(SectionsHistogram, { sections: ready })));
 }
 
 // " · excluded n/N" after a section's title.
