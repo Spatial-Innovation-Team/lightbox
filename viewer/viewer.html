@@ -146,15 +146,17 @@
   .qc-panel-title { display: flex; }
   .qc-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .qc-panel-title > span:not(.qc-title-text) { flex: none; white-space: pre; }
-  .qc-filter-foot { position: sticky; bottom: -8px; margin: 0 -10px -8px; padding: 6px 10px 8px; background: #222; }
-  .qc-exclude { width: 100%; padding: 5px; color: #111; background: #e7a0e7; border: 0; border-radius: 3px; font: inherit;
-                font-weight: 600; }
-  .qc-exclude:disabled { opacity: 1; cursor: help; }
   .qc-bubbles { position: relative; margin-top: 6px; }
   .qc-bubbles canvas { display: block; width: 100%; }
-  .qc-bubbles-head { display: flex; gap: 6px; align-items: center; margin-bottom: 2px; color: #aaa; font-size: 11px; }
-  .qc-bubbles-head select { flex: 1; min-width: 0; padding: 1px 2px; color: #eee; background: #333; border: 1px solid #555;
-                            border-radius: 3px; font: inherit; }
+  .qc-charts h3 { margin: 10px 0 4px; font-size: 13px; font-weight: 600; }
+  .qc-bubbles { margin-bottom: 10px; padding: 6px; background: #1b1b1b; border-radius: 3px; }
+  .qc-bubbles-head { display: grid; grid-template-columns: 1fr 1fr 1fr auto auto; gap: 4px; align-items: center;
+                     margin-bottom: 2px; color: #aaa; font-size: 11px; }
+  .qc-chart-key { display: flex; gap: 3px; align-items: center; min-width: 0; }
+  .qc-chart-key select { flex: 1; min-width: 0; padding: 1px 2px; color: #eee; background: #333; border: 1px solid #555;
+                         border-radius: 3px; font: inherit; }
+  .qc-bubbles-head .qc-tool { width: 22px; height: 22px; font-size: 14px; }
+  .qc-gradient { display: inline-block; width: 60px; height: 8px; vertical-align: -1px; border-radius: 2px; }
   .qc-cell.qc-flash .qc-panel { animation: qc-flash 1.6s ease-out; }
   @keyframes qc-flash { 0%, 40% { box-shadow: 0 0 0 3px #ff7bff; } 100% { box-shadow: 0 0 0 3px transparent; } }
   .qc-sections-legend { color: #999; font-size: 11px; }
@@ -1423,17 +1425,6 @@ function flushRules() {
   names.forEach(name => applyRule(name));
 }
 
-function rulesSummary() {
-  const lines = [];
-  for (const { metric } of filter.hists) {
-    const m = filter.metrics.get(metric), rule = filter.rules.get(metric);
-    if (ruleExcludesNobody(m, rule)) continue;
-    const n = readySections().reduce((sum, s) => sum + (s.ruleCounts.get(metric) || 0), 0);
-    lines.push(`${ruleText(metric)}: ${count(n)} cells`);
-  }
-  return lines;
-}
-
 function MetricPicker({ value, onPick }) {
   const [text, setText] = React.useState(null); // null = not typing
   const [open, setOpen] = React.useState(false);
@@ -1664,19 +1655,30 @@ function CombinePanel({ onClose }) {
       }, 'Add metric and show its histogram')));
 }
 
-// ---- Filter cells: sections bubble chart ------------------------------------------------------------------------
-// Under the Exclude button, one bubble per section. x: cells the section keeps under the current rules (log scale,
-// fixed from the original counts, so bubbles move left while a threshold is dragged). y: the median of a metric over
-// the kept cells (by default the metric of the histogram used last), on a range fixed from all cells. A grey ring has
-// the area of the original cell count, the coloured bubble inside it the area of the kept cells (same scale), so
-// sections that lose many cells get a thick ring. Colour: the first group-by column.
-// x and the rings come from the per-section counts and are redrawn every frame. The medians need one pass over each
-// section's kept cells, so they are recomputed at most every MEDIAN_MS; each section's cells are sorted by the y metric
-// once (cached), and the median is found by walking that order and skipping excluded cells.
-const MEDIAN_MS = 150;
+// ---- Filter cells: section bubble charts ------------------------------------------------------------------------
+// One bubble per section, in one or more charts (+ / −), each with its own x, y and colour:
+//   kept            cells the section keeps under the current rules (log scale)
+//   pct             % of the section's cells excluded
+//   median:<m>      median of a per-cell metric over the kept cells (mean:<m> for the mean); median:@last follows the
+//                   histogram used last
+//   col:<c>         a per-section value from section_ranking.csv
+//   group:<c>       (colour only) a sample metadata column as categories; group:@current follows Group by
+// Size is always the number of cells: a grey ring with the area of all cells and a coloured bubble with the area of
+// the kept cells (same scale), so a section that loses many cells gets a thick ring. Axis ranges are fixed (from the
+// original counts, 0-100 %, or the 1st-99th percentile of all cells), so bubbles move only because of the rules.
+// Counts change every frame and are cheap. Medians and means need a pass over each section's kept cells, so they are
+// cached per metric and recomputed at most every AGG_MS; each section's cells are sorted by a metric once (cached), and
+// the median is found by walking that order past the excluded cells. Cell tables are never read again.
+const AGG_MS = 150;
 const GROUP_COLORS = ['#5fd0c0', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#7aa6dc'];
 const MAX_LEGEND = 9;
+const VIRIDIS = [[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37]];
 const shortCount = n => (n >= 1e6 ? `${Number((n / 1e6).toPrecision(3))}M` : n >= 1e3 ? `${Number((n / 1e3).toPrecision(3))}k` : String(n));
+const axisLabel = v => (Math.abs(v) >= 1000 ? shortCount(Math.round(v)) : fmt(v));
+const viridis = t => {
+  const x = Math.min(Math.max(t, 0), 1) * (VIRIDIS.length - 1), i = Math.min(Math.floor(x), VIRIDIS.length - 2), f = x - i;
+  return `rgb(${VIRIDIS[i].map((c, k) => Math.round(c + (VIRIDIS[i + 1][k] - c) * f)).join(',')})`;
+};
 
 function ruleText(metric) {
   const m = filter.metrics.get(metric), rule = filter.rules.get(metric);
@@ -1688,10 +1690,16 @@ function ruleText(metric) {
 const activeRules = () => filter.hists.map(h => h.metric)
   .filter(metric => !ruleExcludesNobody(filter.metrics.get(metric), filter.rules.get(metric)));
 
-// Median of a numeric metric over a section's kept cells (all cells with keptOnly = false); null without values.
-function sectionMedian(s, metric, keptOnly) {
+// Median or mean of a numeric metric over a section's kept cells; null without values.
+function sectionAggregate(s, metric, how) {
   const values = s.data.get(metric);
-  if (!values || !(values instanceof Float32Array)) return null;
+  if (!(values instanceof Float32Array)) return null;
+  const ex = s.excluded;
+  if (how === 'mean') {
+    let sum = 0, k = 0;
+    for (let i = 0; i < values.length; i++) if (!ex[i] && !Number.isNaN(values[i])) { sum += values[i]; k++; }
+    return k ? sum / k : null;
+  }
   s.sorted ||= new Map();
   let order = s.sorted.get(metric);
   if (!order || order.values !== values) {
@@ -1701,15 +1709,15 @@ function sectionMedian(s, metric, keptOnly) {
     order = { values, idx: Uint32Array.from(idx) };
     s.sorted.set(metric, order);
   }
-  const { idx } = order, ex = s.excluded;
+  const { idx } = order;
   let k = 0;
-  if (keptOnly) { for (let j = 0; j < idx.length; j++) if (!ex[idx[j]]) k++; } else k = idx.length;
+  for (let j = 0; j < idx.length; j++) if (!ex[idx[j]]) k++;
   if (!k) return null;
   const lo = (k - 1) >> 1, hi = k >> 1;
   let seen = 0, a = null;
   for (let j = 0; j < idx.length; j++) {
     const i = idx[j];
-    if (keptOnly && ex[i]) continue;
+    if (ex[i]) continue;
     if (seen === lo) a = values[i];
     if (seen === hi) return (a + values[i]) / 2;
     seen++;
@@ -1717,80 +1725,130 @@ function sectionMedian(s, metric, keptOnly) {
   return a;
 }
 
-// The y metric: the one picked in the dropdown, or the metric of the histogram used last (if it has numbers).
-function bubbleMetric(picked) {
-  const ok = n => filter.metrics.get(n)?.kind === 'num';
-  if (picked && filter.metrics.has(picked)) return picked;
-  const last = filter.hists.find(h => h.id === filter.focus)?.metric;
-  if (ok(last)) return last;
-  return filter.hists.map(h => h.metric).find(ok) || (ok(DEFAULT_METRIC) ? DEFAULT_METRIC : null);
+// Per-section medians/means, shared by all charts: recomputed when the rules changed, at most every AGG_MS (with a
+// last update once changes stop).
+const aggCache = new Map();
+const aggListeners = new Set();
+let aggVersion = 0, aggTimer = 0;
+const subscribeAgg = fn => { aggListeners.add(fn); return () => aggListeners.delete(fn); };
+const getAggVersion = () => aggVersion;
+function aggregate(metric, how) {
+  if (filter.metrics.get(metric)?.kind !== 'num') { ensureMetric(metric); return null; }
+  const key = `${how}|${metric}`, now = performance.now();
+  let c = aggCache.get(key);
+  if (c?.version === filter.version) return c.values;
+  if (!c || now - c.at >= AGG_MS) {
+    c = { version: filter.version, at: now, values: new Map(readySections().map(s => [s.sid, sectionAggregate(s, metric, how)])) };
+    aggCache.set(key, c);
+  } else if (!aggTimer) {
+    aggTimer = setTimeout(() => { aggTimer = 0; aggVersion++; aggListeners.forEach(fn => fn()); }, AGG_MS - (now - c.at));
+  }
+  return c.values;
 }
 
-function SectionsBubbles({ sections, groupColumn, groupColumns, rowsBySid, onReveal }) {
+const lastUsedMetric = () => {
+  const ok = n => filter.metrics.get(n)?.kind === 'num';
+  const last = filter.hists.find(h => h.id === filter.focus)?.metric;
+  if (ok(last)) return last;
+  return filter.hists.map(h => h.metric).find(ok) || (filter.metrics.has(DEFAULT_METRIC) ? DEFAULT_METRIC : null);
+};
+// Replaces the "follow" keys with what they follow now.
+function resolveKey(key, groupColumn) {
+  if (key === 'median:@last') { const m = lastUsedMetric(); return m ? `median:${m}` : ''; }
+  if (key === 'group:@current') return groupColumn ? `group:${groupColumn}` : '';
+  return key;
+}
+function keyLabel(key) {
+  if (key === 'kept') return 'cells kept';
+  if (key === 'pct') return '% excluded';
+  const [kind, name] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+  if (kind === 'median' || kind === 'mean') return `${kind} ${name}`;
+  if (kind === 'col') return metricOf(name)?.label || name;
+  return name;
+}
+
+// A value per section and a scale for one key. Numeric: { values, lo, hi, log }; groups: { groups, categories }.
+function keyData(key, sections, rowsBySid) {
+  if (!key) return null;
+  if (key === 'kept' || key === 'pct') {
+    const values = new Map(sections.map(s => [s.sid, key === 'kept' ? s.n - s.nExcluded : 100 * s.nExcluded / (s.n || 1)]));
+    if (key === 'pct') return { values, lo: 0, hi: 100 };
+    const maxN = Math.max(10, ...sections.map(s => s.n)), minN = Math.max(1, Math.min(...sections.map(s => s.n)));
+    return { values, lo: 10 ** (Math.floor(Math.log10(minN)) - 1), hi: 10 ** Math.ceil(Math.log10(maxN + 1)), log: true };
+  }
+  const kind = key.slice(0, key.indexOf(':')), name = key.slice(key.indexOf(':') + 1);
+  if (kind === 'group') {
+    const groupOf = s => rowsBySid.get(s.sid)?.[name] || MISSING;
+    const categories = [...new Set(sections.map(groupOf))].sort((a, b) => (a === MISSING) - (b === MISSING) || naturalCompare(a, b));
+    return { groups: new Map(sections.map(s => [s.sid, groupOf(s)])), categories };
+  }
+  if (kind === 'col') {
+    const values = new Map(sections.map(s => [s.sid, value(rowsBySid.get(s.sid) || {}, name)]));
+    const finite = [...values.values()].filter(Number.isFinite);
+    let lo = Math.min(...finite), hi = Math.max(...finite);
+    if (!(hi > lo)) { lo = (lo || 0) - 1; hi = (hi || 0) + 1; }
+    return { values: new Map([...values].map(([k, v]) => [k, Number.isFinite(v) ? v : null])), lo, hi };
+  }
+  const m = filter.metrics.get(name);
+  const values = aggregate(name, kind);
+  if (!values) return { values: new Map(), lo: 0, hi: 1, loading: true };
+  // 1st-99th percentile of all cells, from the metric's histogram
+  const total = m.counts.reduce((a, b) => a + b, 0), binW = (m.hi - m.lo) / m.counts.length;
+  let acc = 0, lo = null, hi = null;
+  m.counts.forEach((c, b) => { acc += c; if (lo === null && acc >= 0.01 * total) lo = m.lo + b * binW; if (hi === null && acc >= 0.99 * total) hi = m.lo + (b + 1) * binW; });
+  if (!(hi > lo)) { lo = m.min; hi = m.max; }
+  return { values, lo, hi };
+}
+
+function KeySelect({ value, onChange, label, colour }) {
+  const metrics = filter.order.filter(n => { const k = filter.metrics.get(n); return k.kind === 'num' || (k.numeric && k.kind !== 'skip' && k.kind !== 'cat'); });
+  const opt = (v, text) => e('option', { key: v, value: v }, text);
+  const sectionCols = METRICS.filter(m => m.key !== CUSTOM_METRIC.key);
+  return e('label', { className: 'qc-chart-key' }, label,
+    e('select', { value, 'aria-label': label, onChange: ev => onChange(ev.target.value) },
+      colour && opt('', 'none'),
+      colour && e('optgroup', { label: 'Groups' }, opt('group:@current', 'current Group by'), groupColumnsList.map(c => opt(`group:${c}`, c))),
+      e('optgroup', { label: 'Cells' }, opt('kept', 'cells kept'), opt('pct', '% excluded')),
+      e('optgroup', { label: 'Median over kept cells' }, opt('median:@last', `metric used last (${lastUsedMetric() || '–'})`),
+        metrics.map(n => opt(`median:${n}`, n))),
+      e('optgroup', { label: 'Mean over kept cells' }, metrics.map(n => opt(`mean:${n}`, n))),
+      sectionCols.length > 0 && e('optgroup', { label: 'Section values' }, sectionCols.map(m => opt(`col:${m.key}`, m.label)))));
+}
+let groupColumnsList = []; // set by FilterPanel: the sample metadata columns that can be used as groups
+
+function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onChange, onAdd, onRemove, canRemove }) {
+  React.useSyncExternalStore(subscribeAgg, getAggVersion);
   const canvasRef = React.useRef(null);
   const [width, setWidth] = React.useState(0);
-  const [picked, setPicked] = React.useState('');
-  const [hover, setHover] = React.useState(null); // { sid, x, y }
+  const [hover, setHover] = React.useState(null); // { sid, x }
   React.useEffect(() => {
     const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     ro.observe(canvasRef.current);
     return () => ro.disconnect();
   }, []);
-  const metric = bubbleMetric(picked);
-  const m = metric && filter.metrics.get(metric);
-  React.useEffect(() => { if (picked) ensureMetric(picked); }, [picked]);
+  const xKey = resolveKey(chart.x, groupColumn), yKey = resolveKey(chart.y, groupColumn), cKey = resolveKey(chart.color, groupColumn);
+  const X = keyData(xKey, sections, rowsBySid), Y = keyData(yKey, sections, rowsBySid), C = keyData(cKey, sections, rowsBySid);
 
-  // Medians, at most every MEDIAN_MS (with a last update when changes stop).
-  const medians = React.useRef({ key: null, at: 0, values: new Map(), all: new Map() });
-  const [, redraw] = React.useState(0);
-  const timer = React.useRef(0);
-  const version = filter.version;
-  const stale = medians.current.key !== `${metric}|${version}`;
-  const computeMedians = () => {
-    const values = new Map(), all = medians.current.metric === metric ? medians.current.all : new Map();
-    for (const s of sections) {
-      values.set(s.sid, sectionMedian(s, metric, true));
-      if (!all.has(s.sid)) all.set(s.sid, sectionMedian(s, metric, false));
-    }
-    medians.current = { key: `${metric}|${filter.version}`, at: performance.now(), values, all, metric };
-  };
-  if (m?.kind === 'num' && stale) {
-    if (medians.current.metric !== metric || performance.now() - medians.current.at >= MEDIAN_MS) computeMedians();
-    else if (!timer.current) {
-      timer.current = setTimeout(() => { timer.current = 0; computeMedians(); redraw(x => x + 1); },
-        MEDIAN_MS - (performance.now() - medians.current.at));
-    }
-  }
-  React.useEffect(() => () => clearTimeout(timer.current), []);
-
-  // Scales, fixed from the original counts and from all cells, so bubbles only move because of the rules.
-  const height = 170, pad = { left: 40, right: 8, top: 8, bottom: 16 };
+  const height = 160, pad = { left: 40, right: 8, top: 8, bottom: 16 };
   const plotW = Math.max(1, width - pad.left - pad.right), plotH = height - pad.top - pad.bottom;
-  const maxN = Math.max(10, ...sections.map(s => s.n)), minN = Math.max(1, Math.min(...sections.map(s => s.n)));
-  const low = Math.floor(Math.log10(minN)) - 1, high = Math.ceil(Math.log10(maxN + 1));
-  const xOf = n => pad.left + (Math.log10(Math.max(n, 10 ** low)) - low) / (high - low) * plotW;
-  let yLo = m?.lo ?? 0, yHi = m?.hi ?? 1;
-  if (m?.kind === 'num') {
-    // 1st-99th percentile of all cells, from the metric's histogram
-    const total = m.counts.reduce((a, b) => a + b, 0), binW = (m.hi - m.lo) / m.counts.length;
-    let acc = 0, p1 = null, p99 = null;
-    m.counts.forEach((c, b) => { acc += c; if (p1 === null && acc >= 0.01 * total) p1 = m.lo + b * binW; if (p99 === null && acc >= 0.99 * total) p99 = m.lo + (b + 1) * binW; });
-    yLo = p1 ?? m.lo; yHi = p99 ?? m.hi;
-    if (yHi <= yLo) { yLo = m.min; yHi = m.max; }
-  }
-  const yOf = v => pad.top + plotH - (Math.min(Math.max(v, yLo), yHi) - yLo) / (yHi - yLo || 1) * plotH;
-  // Bubble area proportional to cells; the biggest section gets rMax, smaller for many sections.
+  const unit = (d, v) => (d.log ? (Math.log10(Math.max(v, d.lo)) - Math.log10(d.lo)) / (Math.log10(d.hi) - Math.log10(d.lo))
+    : (v - d.lo) / (d.hi - d.lo || 1));
+  const clamp01 = t => Math.min(Math.max(t, 0), 1);
+  const maxN = Math.max(1, ...sections.map(s => s.n));
   const rMax = Math.max(5, Math.min(16, 90 / Math.sqrt(sections.length)));
   const rOf = n => Math.sqrt(n / maxN) * rMax;
-
-  const groupOf = s => (groupColumn ? (rowsBySid.get(s.sid)?.[groupColumn] || MISSING) : '');
-  const groupValues = groupColumn ? [...new Set(sections.map(groupOf))].sort((a, b) => (a === MISSING) - (b === MISSING) || naturalCompare(a, b)) : [];
-  const colorOf = g => (!groupColumn ? GROUP_COLORS[0] : GROUP_COLORS[Math.min(groupValues.indexOf(g), MAX_LEGEND) % GROUP_COLORS.length]);
-
+  const colourOf = s => {
+    if (!C) return GROUP_COLORS[0];
+    if (C.groups) return GROUP_COLORS[Math.min(C.categories.indexOf(C.groups.get(s.sid)), MAX_LEGEND) % GROUP_COLORS.length];
+    const v = C.values.get(s.sid);
+    return v == null ? '#888' : viridis(unit(C, v));
+  };
   const bubbles = sections.map(s => {
-    const kept = s.n - s.nExcluded;
-    const yv = medians.current.values.get(s.sid) ?? medians.current.all.get(s.sid);
-    return { s, kept, yv, x: xOf(kept), y: yv == null ? pad.top + plotH : yOf(yv), rAll: rOf(s.n), rKept: rOf(kept), color: colorOf(groupOf(s)) };
+    const xv = X?.values.get(s.sid) ?? null, yv = Y?.values.get(s.sid) ?? null;
+    return { s, kept: s.n - s.nExcluded, xv, yv,
+             x: pad.left + clamp01(xv == null ? 0 : unit(X, xv)) * plotW,
+             y: pad.top + plotH - clamp01(yv == null ? 0 : unit(Y, yv)) * plotH,
+             rAll: rOf(s.n), rKept: rOf(s.n - s.nExcluded), color: colourOf(s) };
   });
 
   React.useEffect(() => {
@@ -1800,20 +1858,23 @@ function SectionsBubbles({ sections, groupColumn, groupColumns, rowsBySid, onRev
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    ctx.strokeStyle = '#333'; ctx.lineWidth = 1;
-    ctx.fillStyle = '#999'; ctx.font = '10px system-ui, sans-serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-    for (let d = low; d <= high; d++) {
-      const x = xOf(10 ** d);
-      ctx.beginPath(); ctx.moveTo(x + 0.5, pad.top); ctx.lineTo(x + 0.5, pad.top + plotH); ctx.stroke();
-      ctx.fillText(d === low ? `≤${shortCount(10 ** d)}` : shortCount(10 ** d), Math.min(Math.max(x, pad.left + 10), width - 12), height);
+    ctx.strokeStyle = '#333'; ctx.lineWidth = 1; ctx.fillStyle = '#999'; ctx.font = '10px system-ui, sans-serif';
+    if (X && !X.groups) {
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      const ticks = X.log ? Array.from({ length: Math.round(Math.log10(X.hi / X.lo)) + 1 }, (_, i) => X.lo * 10 ** i) : [X.lo, (X.lo + X.hi) / 2, X.hi];
+      ticks.forEach((t, i) => {
+        const x = pad.left + unit(X, t) * plotW;
+        ctx.beginPath(); ctx.moveTo(x + 0.5, pad.top); ctx.lineTo(x + 0.5, pad.top + plotH); ctx.stroke();
+        ctx.fillText(X.log && i === 0 ? `≤${shortCount(t)}` : X.log ? shortCount(t) : axisLabel(t), Math.min(Math.max(x, pad.left + 10), width - 14), height);
+      });
     }
-    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    const axisLabel = v => (Math.abs(v) >= 1000 ? shortCount(Math.round(v)) : fmt(v));
-    if (m?.kind === 'num') { ctx.fillText(axisLabel(yHi), pad.left - 3, pad.top + 4); ctx.fillText(axisLabel(yLo), pad.left - 3, pad.top + plotH - 2); }
+    if (Y && !Y.groups) {
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText(Y.log ? shortCount(Y.hi) : axisLabel(Y.hi), pad.left - 3, pad.top + 4);
+      ctx.fillText(Y.log ? `≤${shortCount(Y.lo)}` : axisLabel(Y.lo), pad.left - 3, pad.top + plotH - 2);
+    }
     // Big sections first, so small ones stay on top and can be hovered.
-    const order = [...bubbles].sort((a, b) => b.rAll - a.rAll);
-    for (const b of order) {
+    for (const b of [...bubbles].sort((a, c) => c.rAll - a.rAll)) {
       ctx.globalAlpha = 0.45; ctx.fillStyle = '#777';
       ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(1.5, b.rAll), 0, 2 * Math.PI); ctx.fill();
       if (b.kept > 0) {
@@ -1835,47 +1896,70 @@ function SectionsBubbles({ sections, groupColumn, groupColumns, rowsBySid, onRev
       const d = Math.hypot(b.x - x, b.y - y) - Math.max(4, b.rAll);
       if (d < bestD) { bestD = d; best = b; }
     }
-    return bestD <= 2 ? { b: best, x, y } : null;
+    return bestD <= 2 ? { b: best, x } : null;
   };
+  const show = (key, v) => (v == null ? 'no value' : key === 'kept' ? count(v) : key === 'pct' ? `${v.toFixed(1)}%` : fmt(v));
   const tip = hover && (() => {
     const b = bubbles.find(x => x.s.sid === hover.sid);
     if (!b) return null;
     const row = rowsBySid.get(b.s.sid) || {};
     const rules = activeRules().filter(metricName => b.s.ruleCounts.get(metricName));
+    const colourLine = C && (C.groups ? `${keyLabel(cKey)}: ${C.groups.get(b.s.sid)}` : `${keyLabel(cKey)}: ${show(cKey, C.values.get(b.s.sid))}`);
     return e('div', { className: 'qc-sections-tip', style: { left: Math.max(0, Math.min(hover.x - 120, width - 250)) } },
       e('b', null, row.section || b.s.sid),
-      groupColumns.filter(c => row[c] !== undefined && row[c] !== '').map(c => e('div', { key: c, className: 'qc-muted' }, `${c}: ${row[c]}`)),
+      groupColumnsList.filter(c => row[c] !== undefined && row[c] !== '').map(c => e('div', { key: c, className: 'qc-muted' }, `${c}: ${row[c]}`)),
       e('div', null, `cells kept ${count(b.kept)}/${count(b.s.n)} (${pct(b.s.nExcluded, b.s.n)}% excluded)`),
-      m?.kind === 'num' && e('div', null, `median ${metric}: ${b.yv == null ? 'no value' : fmt(b.yv)}${medians.current.values.get(b.s.sid) == null && b.yv != null ? ' (all cells)' : ''}`),
+      xKey !== 'kept' && e('div', null, `x · ${keyLabel(xKey)}: ${show(xKey, b.xv)}`),
+      e('div', null, `y · ${keyLabel(yKey)}: ${show(yKey, b.yv)}`),
+      colourLine && e('div', null, `colour · ${colourLine}`),
       rules.map(metricName => e('div', { key: metricName, className: 'qc-tip-line', style: { color: '#ff7bff' } },
         `${ruleText(metricName)}: −${count(b.s.ruleCounts.get(metricName))}`)),
       e('div', { className: 'qc-muted' }, 'click: show this section'));
   })();
-  const numeric = filter.order.filter(n => { const k = filter.metrics.get(n); return k.kind === 'num' || (k.numeric && k.kind !== 'skip' && k.kind !== 'cat'); });
-  const lastUsed = bubbleMetric('');
+  const legend = !C ? null : C.groups
+    ? [`colour: ${keyLabel(cKey)} `, ...C.categories.slice(0, MAX_LEGEND).map((g, i) => e('span', { key: g, className: 'qc-legend-item' },
+        e('span', { className: 'qc-key', style: { background: GROUP_COLORS[i % GROUP_COLORS.length] } }), g)),
+      C.categories.length > MAX_LEGEND && e('span', { key: '__other', className: 'qc-legend-item' },
+        e('span', { className: 'qc-key', style: { background: GROUP_COLORS[MAX_LEGEND % GROUP_COLORS.length] } }), 'other')]
+    : [`colour: ${keyLabel(cKey)} `, e('span', { key: 'lo' }, C.log ? `≤${shortCount(C.lo)} ` : `${axisLabel(C.lo)} `),
+      e('span', { key: 'bar', className: 'qc-gradient', style: { background: `linear-gradient(to right, ${[0, 0.25, 0.5, 0.75, 1].map(viridis).join(',')})` } }),
+      e('span', { key: 'hi' }, ` ${C.log ? shortCount(C.hi) : axisLabel(C.hi)}`)];
   return e('div', { className: 'qc-bubbles' },
     e('div', { className: 'qc-bubbles-head' },
-      e('span', null, 'Sections · y: median of'),
-      e('select', { value: picked, 'aria-label': 'y axis metric', onChange: ev => setPicked(ev.target.value) },
-        e('option', { value: '' }, `last used (${lastUsed || '–'})`),
-        numeric.map(n => e('option', { key: n, value: n }, n)))),
+      e(KeySelect, { label: 'x', value: chart.x, onChange: x => onChange({ x }) }),
+      e(KeySelect, { label: 'y', value: chart.y, onChange: y => onChange({ y }) }),
+      e(KeySelect, { label: 'colour', value: chart.color, colour: true, onChange: color => onChange({ color }) }),
+      e('button', { type: 'button', className: 'qc-tool', title: 'Add a chart below', 'aria-label': 'Add chart', onClick: onAdd }, '+'),
+      e('button', { type: 'button', className: 'qc-tool', title: 'Remove this chart', 'aria-label': 'Remove chart', disabled: !canRemove, onClick: onRemove }, '−')),
     e('canvas', {
       ref: canvasRef, style: { height, cursor: hover ? 'pointer' : 'default' },
-      'aria-label': 'One bubble per section: x = kept cells, y = median of the chosen metric over the kept cells',
-      onPointerMove: ev => { const h = hit(ev); setHover(h ? { sid: h.b.s.sid, x: h.x, y: h.y } : null); },
+      'aria-label': `One bubble per section: x = ${keyLabel(xKey)}, y = ${keyLabel(yKey)}, size = cells (grey: all, coloured: kept)`,
+      onPointerMove: ev => { const h = hit(ev); setHover(h ? { sid: h.b.s.sid, x: h.x } : null); },
       onPointerLeave: () => setHover(null),
       // The click opens the bubble that is highlighted (the one the tooltip shows): at the edge of a bubble the move
       // and click events can fall on different sides of the hit tolerance.
       onClick: ev => { const sid = hover?.sid ?? hit(ev)?.b.s.sid; if (sid) onReveal?.(sid); },
     }),
     e('div', { className: 'qc-sections-legend' },
-      'x: kept cells (log) · grey ring: all cells · ',
-      !groupColumn ? 'colour: choose Group by to colour by study, tissue, …'
-        : [`colour: ${groupColumn} `, ...groupValues.slice(0, MAX_LEGEND).map(g => e('span', { key: g, className: 'qc-legend-item' },
-          e('span', { className: 'qc-key', style: { background: colorOf(g) } }), g)),
-          groupValues.length > MAX_LEGEND && e('span', { key: '__other', className: 'qc-legend-item' },
-            e('span', { className: 'qc-key', style: { background: colorOf(groupValues[MAX_LEGEND]) } }), 'other')]),
+      `x: ${keyLabel(xKey) || '–'}${X?.log ? ' (log)' : ''} · y: ${keyLabel(yKey) || '–'}${Y?.loading || X?.loading ? ' (loading…)' : ''} · size: cells (grey ring: all) · `,
+      legend || 'colour: none'),
     tip);
+}
+
+let nextChartId = 1;
+const DEFAULT_CHART = { x: 'kept', y: 'median:@last', color: 'group:@current' };
+
+function SectionsCharts({ sections, groupColumn, groupColumns, rowsBySid, onReveal }) {
+  groupColumnsList = groupColumns;
+  const [charts, setCharts] = React.useState(() => [{ id: 0, ...DEFAULT_CHART }]);
+  return e('div', { className: 'qc-charts' },
+    e('h3', null, 'Sections'),
+    charts.map(chart => e(SectionsChart, {
+      key: chart.id, chart, sections, groupColumn, rowsBySid, onReveal, canRemove: charts.length > 1,
+      onChange: patch => setCharts(cs => cs.map(c => (c.id === chart.id ? { ...c, ...patch } : c))),
+      onAdd: () => setCharts(cs => { const i = cs.findIndex(c => c.id === chart.id); return [...cs.slice(0, i + 1), { id: nextChartId++, ...DEFAULT_CHART }, ...cs.slice(i + 1)]; }),
+      onRemove: () => setCharts(cs => cs.filter(c => c.id !== chart.id)),
+    })));
 }
 
 function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal }) {
@@ -1885,9 +1969,6 @@ function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal }) {
   const loading = sections.filter(s => s.status === 'loading').length;
   const missing = sections.filter(s => s.status === 'none');
   const ready = readySections();
-  const total = ready.reduce((sum, s) => sum + s.n, 0);
-  const excluded = ready.reduce((sum, s) => sum + s.nExcluded, 0);
-  const rules = rulesSummary();
   return e('section', { className: 'qc-filter', 'aria-label': 'Filter cells' },
     e('div', { className: 'qc-filter-head' },
       e('h2', null, 'Filter cells'),
@@ -1900,13 +1981,7 @@ function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal }) {
     missing.length > 0 && e('p', { className: 'qc-hint', title: missing.map(s => `${s.sid}: ${s.reason}`).join('\n') },
       `${missing.length} section${missing.length === 1 ? '' : 's'} without a cell table (hover for details)`),
     filter.hists.map((h, i) => e(HistBox, { key: h.id, hist: h, index: i, canRemove: filter.hists.length > 1 })),
-    e('div', { className: 'qc-filter-foot' },
-      e('button', {
-        type: 'button', className: 'qc-exclude', disabled: true,
-        title: [...(rules.length ? rules : ['No threshold applied']), `combined: ${count(excluded)}/${count(total)} cells`,
-                '(writing the decision to a file comes in a later step)'].join('\n'),
-      }, `Exclude ${count(excluded)}/${count(total)} (${pct(excluded, total)}%)`),
-      ready.length > 0 && e(SectionsBubbles, { sections: ready, groupColumn, groupColumns, rowsBySid, onReveal })));
+    ready.length > 0 && e(SectionsCharts, { sections: ready, groupColumn, groupColumns, rowsBySid, onReveal }));
 }
 
 // " · excluded n/N" after a section's title.
