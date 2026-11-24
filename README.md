@@ -187,8 +187,15 @@ The page shows only what is needed; details are one click away (progressive disc
   220 and 640 px. Open/closed state and widths are remembered per set of sections in this browser (local storage).
   The section panels stay loaded: they are only re-laid out to their new size (panels pushed out of view are
   unloaded as usual, at most 14 are drawn).
-- **Right sidebar headings:** **Filter cells** above the histograms and **Control biological signal** above the
-  section charts. Every graph's height can be changed with the small handle at its bottom edge (or focus it and use
+- **Scrolling follows the mouse.** Each area scrolls on its own, and reaching its end doesn't scroll anything else
+  (`overscroll-behavior: contain`):
+  - over the **section grid**, the wheel or a two-finger trackpad scroll moves through the sections. It no longer
+    zooms the image under the mouse: zoom a section with **Ctrl/Cmd + wheel** or a **trackpad pinch**. Dragging still
+    pans;
+  - over the **left sidebar**, the layer controller scrolls;
+  - over **Filter cells**, the histograms scroll; over **Control biological signal**, the bubble charts scroll.
+- **Right sidebar: two areas**, **Filter cells** (top) and **Control biological signal** (bottom), with a divider
+  between them: drag it (or focus it and use ↑/↓) to share the height. The share is remembered in this browser. Every graph's height can be changed with the small handle at its bottom edge (or focus it and use
   ↑/↓); heights are remembered per histogram metric and per chart.
 - **Graphs show only the graph** with axis labels. Hover a graph (or focus it with Tab) to show a small gear in its
   top-right corner; it opens the graph's settings: the metric, exclude below/above/both, min/max, **+ / −** to add or
@@ -277,6 +284,20 @@ Without any link the panel is hidden.
   - Hover a bubble for the section, its group values, cells kept n/N (x% excluded), its x, y and colour values, the
     section score with R and Q, and how many cells each active rule removes in that section. Click it to scroll to the section's panel (its group is
     opened, and the panel loads and flashes).
+  - **Thresholds.** Each chart can have an **x** and a **y threshold**: press on the x axis (below the plot) or the
+    y axis (left of it) to place one, drag the dashed line to move it, or switch it on and type the value in the
+    chart's settings (**threshold**, then the value). Switching it off keeps the value for next time; changing the
+    axis removes it. The value is shown on the line and the bad side is lightly shaded red. Which side is bad:
+    - cells, cells kept, % kept, section score: below the line; % excluded: above;
+    - `section_ranking.csv` columns with a known direction: the bad end of that metric;
+    - per-cell metrics aggregated per section: that metric's histogram (exclude below → below is bad, exclude above
+      → above is bad). Without a one-directional histogram, below is bad by default, and a **bad: below ⇅** toggle
+      in the settings flips it.
+    Sections on the bad side of **any** threshold of any chart get a **red frame** in the grid and a red ring in the
+    charts; hovering the section (or its bubble) names the threshold(s) it fails, e.g. `fails chart 1: cells kept <
+    20,000`. Frames follow the thresholds and histogram rules live. Sections without a value never fail. Thresholds
+    use the per-section values only, so they cost nothing per cell. Dragging a threshold on an axis that follows the
+    last histogram fixes that axis to the metric it shows. Thresholds are not saved yet.
   - Bubbles are small and slightly transparent and get smaller with more sections. Counts are redrawn every frame;
     medians and means are shared by all charts and recomputed at most every 150 ms (each section's cells are sorted
     by a metric once, then the median is found by walking that order past the excluded cells).

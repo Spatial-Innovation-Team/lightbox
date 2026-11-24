@@ -6,15 +6,28 @@
 <title>QC Grid Viewer</title>
 <!-- Serve next to config.json and section_ranking.csv; scripts/build_vitessce.py installs it there. -->
 <style>
-  html, body { margin: 0; background: #1a1a1a; }
-  .qc-page { display: flex; align-items: flex-start; gap: 8px; padding: 8px; }
-  .qc-main { flex: 1; min-width: 0; }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #1a1a1a; }
+  /* The page itself doesn't scroll: the section grid, the left sidebar and the two areas of the right sidebar each
+     scroll on their own (the one under the mouse), without handing the scroll on to the page. */
+  .qc-page { display: flex; align-items: stretch; gap: 8px; box-sizing: border-box; height: 100vh; padding: 8px; }
+  .qc-main { flex: 1; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
   /* Sidebars: left = layer controller, right = Filter cells. Collapsible (hidden stays mounted) and resizable. */
-  .qc-sidebar { position: sticky; top: 8px; z-index: 55; flex: none; box-sizing: border-box; height: calc(100vh - 16px);
-                display: flex; flex-direction: column; gap: 8px; overflow: auto; }
+  .qc-sidebar { position: relative; z-index: 55; flex: none; box-sizing: border-box; height: 100%;
+                display: flex; flex-direction: column; gap: 8px; overflow: auto; overscroll-behavior: contain; }
+  .qc-sidebar.qc-right { gap: 0; overflow: hidden; }
+  .qc-right-area { box-sizing: border-box; min-height: 48px; overflow: auto; overscroll-behavior: contain; }
+  .qc-right-top { flex: 0 0 auto; }
+  .qc-right-bottom { flex: 1 1 0; }
+  .qc-split { position: relative; flex: none; height: 9px; cursor: row-resize; touch-action: none; }
+  .qc-split::after { content: ''; position: absolute; left: 0; right: 0; top: 4px; height: 1px; background: #2c2c2c; }
+  .qc-split::before { content: ''; position: absolute; left: calc(50% - 14px); top: 3px; width: 28px; height: 3px; border-radius: 2px;
+                      background: #4a4a4a; z-index: 1; }
+  .qc-split:hover::after, .qc-split:focus-visible::after, .qc-split.qc-dragging::after { background: #6a8fb8; }
+  .qc-split:hover::before, .qc-split.qc-dragging::before { background: #6a8fb8; }
+  .qc-split:focus-visible { outline: none; }
   .qc-sidebar[hidden] { display: none; }
   .qc-left .qc-controller { flex: 1; }
-  .qc-resize { position: sticky; top: 8px; z-index: 56; flex: none; width: 8px; height: calc(100vh - 16px); margin: 0 -6px;
+  .qc-resize { position: relative; z-index: 56; flex: none; width: 8px; height: 100%; margin: 0 -6px;
                cursor: col-resize; touch-action: none; }
   .qc-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; border-radius: 1px; background: #2c2c2c; }
   .qc-resize::before { content: ''; position: absolute; top: calc(50% - 14px); left: 2px; width: 4px; height: 28px; border-radius: 2px;
@@ -49,7 +62,17 @@
   .qc-card-popover .qc-popover-body > * { min-width: 0; }
   .qc-axis-label { margin-top: 2px; color: #bbb; font-size: 11px; text-align: center; }
   .qc-side-heading { margin: 4px 0 6px; color: #ddd; font: 600 13px system-ui, sans-serif; }
-  .qc-charts .qc-side-heading { margin-top: 14px; }
+  .qc-card-popover { overscroll-behavior: contain; }
+  /* Chart thresholds: a red frame around sections on the bad side of any of them. */
+  .qc-fail-frame { position: absolute; z-index: 4; inset: 0; border: 2px solid #e5484d; border-radius: 4px; pointer-events: none; }
+  .qc-fail-text { display: flex; flex-direction: column; color: #ff9b9e; }
+  .qc-panel-hover > .qc-fail-text { overflow: visible; white-space: normal; }
+  .qc-fail-text > span { white-space: normal; overflow-wrap: anywhere; }
+  .qc-fail-tip { color: #ff9b9e; }
+  .qc-thr-row { display: flex; gap: 6px; align-items: center; margin: -1px 0 4px 3.9em; min-width: 0; color: #bbb; font-size: 12px; }
+  .qc-thr-row .qc-num input { width: 5.5em; }
+  .qc-check { display: inline-flex; gap: 4px; align-items: center; }
+  .qc-flip { padding: 1px 7px; color: #ccc; background: #333; border: 1px solid #555; border-radius: 999px; font: inherit; cursor: pointer; }
   .qc-height-handle { height: 7px; margin: 0 -6px; cursor: ns-resize; touch-action: none; position: relative; }
   .qc-height-handle::after { content: ''; position: absolute; left: calc(50% - 14px); top: 2px; width: 28px; height: 3px;
                              border-radius: 2px; background: #3a3a3a; }
@@ -63,7 +86,7 @@
      The row itself is invisible (no background, border or shadow) and lets clicks through to the panels underneath;
      only the pills and their popovers float over the content and take the mouse. */
   .qc-groupbar { position: sticky; top: 0; z-index: 50; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px;
-                 align-items: center; margin: -8px -8px 8px; padding: 10px 8px; background: none; border: 0; box-shadow: none;
+                 align-items: center; margin: 0 0 8px; padding: 2px 0; background: none; border: 0; box-shadow: none;
                  pointer-events: none; font: 13px system-ui, sans-serif; }
   .qc-toolbar-start { display: flex; justify-content: flex-start; }
   .qc-toolbar-center { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
@@ -510,7 +533,9 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, cappe
   // No header: the grid shows just the images. The section's name and "excluded n/N" appear on hover.
   return e('div', { className: 'qc-cell', id: `qc-section-${section.sid}`, 'aria-label': title },
     e('div', { className: 'qc-panel', ref },
-      e('div', { className: 'qc-panel-hover', 'aria-hidden': true }, e('span', { className: 'qc-title-text' }, title), e(SectionCount, { sid: section.sid, bare: true })),
+      e('div', { className: 'qc-panel-hover', 'aria-hidden': true }, e('span', { className: 'qc-title-text' }, title), e(SectionCount, { sid: section.sid, bare: true }),
+        e(FailText, { sid: section.sid })),
+      e(FailFrame, { sid: section.sid }),
       // The panel stays mounted when its size changes (sidebar shown/hidden or resized, window): Vitessce copies a
       // rowHeight prop into its state only once, but recomputes the row height whenever the height prop changes, so
       // the height is given that yields a first-row height of the panel minus the grid margin.
@@ -1664,7 +1689,7 @@ function resolveKey(key, groupColumn) {
   if (key === 'group:@current') return groupColumn ? `group:${groupColumn}` : '';
   return key;
 }
-const SECTION_KEYS = { score: 'section score', n: 'cells', kept: 'cells kept', pct: '% excluded' };
+const SECTION_KEYS = { score: 'section score', n: 'cells', kept: 'cells kept', keptPct: '% kept', pct: '% excluded' };
 function keyLabel(key) {
   if (!key) return '';
   if (SECTION_KEYS[key]) return SECTION_KEYS[key];
@@ -1686,6 +1711,7 @@ function keyData(key, sections, rowsBySid) {
     return { values, lo: 10 ** (Math.floor(Math.log10(minN)) - 1), hi: 10 ** Math.ceil(Math.log10(maxN + 1)), log: true };
   }
   if (key === 'pct') return { values: new Map(sections.map(s => [s.sid, 100 * s.nExcluded / (s.n || 1)])), lo: 0, hi: 100 };
+  if (key === 'keptPct') return { values: new Map(sections.map(s => [s.sid, 100 * (s.n - s.nExcluded) / (s.n || 1)])), lo: 0, hi: 100 };
   if (key === 'score') {
     // The scale spans the scores that occur (rounded out to 0.05), so differences stay visible in colour.
     const values = new Map(sections.map(s => [s.sid, sectionScore(s).score]));
@@ -1718,7 +1744,7 @@ function keyData(key, sections, rowsBySid) {
   return { values, lo, hi };
 }
 const showValue = (key, v) => (v == null || Number.isNaN(v) ? 'no value' : key === 'n' || key === 'kept' ? count(v)
-  : key === 'pct' ? `${v.toFixed(1)}%` : key === 'score' ? v.toFixed(3) : fmt(v));
+  : key === 'pct' || key === 'keptPct' ? `${v.toFixed(1)}%` : key === 'score' ? v.toFixed(3) : fmt(v));
 
 // The metric picker used by the sort and the charts, grouped in two levels:
 //   Per section — values that exist once per section and are used as they are;
@@ -1737,7 +1763,7 @@ function KeyPicker({ value: key, onChange, label, colour }) {
       colour && opt('', 'none'),
       colour && e('optgroup', { label: 'Groups' }, opt('group:@current', 'current Group by'), groupColumnsList.map(c => opt(`group:${c}`, c))),
       e('optgroup', { label: 'Per section' },
-        filtering && [opt('score', 'section score'), opt('n', 'cells'), opt('kept', 'cells kept'), opt('pct', '% excluded')],
+        filtering && [opt('score', 'section score'), opt('n', 'cells'), opt('kept', 'cells kept'), opt('keptPct', '% kept'), opt('pct', '% excluded')],
         METRICS.map(m => opt(`col:${m.key}`, m.label))),
       cellMetrics.length > 0 && e('optgroup', { label: 'Per cell (aggregate)' },
         opt('cell:@last', `metric used last (${lastUsedMetric() || '–'})`), cellMetrics.map(n => opt(`cell:${n}`, n)))),
@@ -1748,7 +1774,53 @@ function KeyPicker({ value: key, onChange, label, colour }) {
 }
 let groupColumnsList = []; // set by FilterPanel: the sample metadata columns that can be used as groups
 
-function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onChange, onAdd, onRemove, canRemove }) {
+// ---- Thresholds on the section charts ------------------------------------------------------------------------
+// Each chart can have an x and a y threshold. Which side is bad follows from the key:
+//   cells, cells kept, % kept, section score: below is bad;  % excluded: above is bad;
+//   section_ranking.csv columns: from the known metric's direction;
+//   per-cell aggregations: from that metric's histogram (exclude below → below is bad; exclude above → above is bad).
+// Otherwise (null) below is bad unless the threshold is flipped in the chart's settings.
+function autoBad(key) {
+  if (key === 'n' || key === 'kept' || key === 'keptPct' || key === 'score') return 'low';
+  if (key === 'pct') return 'high';
+  const cell = key.match(PER_CELL);
+  if (cell) {
+    const dir = filter.hists.some(h => h.metric === cell[2]) ? filter.rules.get(cell[2])?.dir : null;
+    return dir === 'below' ? 'low' : dir === 'above' ? 'high' : null;
+  }
+  if (key.startsWith('col:')) { const better = metricOf(key.slice(4))?.better; return better === 'high' ? 'low' : better === 'low' ? 'high' : null; }
+  return null;
+}
+const badSideOf = (key, t) => autoBad(key) || (t?.flip ? 'high' : 'low');
+const fromUnit = (d, t) => (d.log ? 10 ** (Math.log10(d.lo) + t * (Math.log10(d.hi) - Math.log10(d.lo))) : d.lo + t * (d.hi - d.lo));
+const roundThr = (key, v) => (key === 'n' || key === 'kept' ? Math.round(v) : Number(v.toPrecision(3)));
+const thrText = L => `${keyLabel(L.key)} ${L.bad === 'low' ? '<' : '>'} ${showValue(L.key, L.value)}`;
+
+// Sections on the bad side of any active chart threshold, per chart: sid -> ["chart 1: cells kept < 10,000", ...].
+// The grid subscribes per section (a red frame and the reason on hover), so only sections whose state changed redraw.
+const failStore = { byChart: new Map(), bySid: new Map() };
+const failListeners = new Set();
+const subscribeFails = fn => { failListeners.add(fn); return () => failListeners.delete(fn); };
+function setChartFails(id, fails) {
+  const sig = fails && fails.size ? JSON.stringify([...fails]) : '';
+  if ((failStore.byChart.get(id)?.sig || '') === sig) return;
+  if (sig) failStore.byChart.set(id, { sig, fails }); else failStore.byChart.delete(id);
+  const bySid = new Map();
+  [...failStore.byChart.entries()].sort((a, b) => a[0] - b[0])
+    .forEach(([, c]) => c.fails.forEach((texts, sid) => bySid.set(sid, [...(bySid.get(sid) || []), ...texts])));
+  failStore.bySid = bySid;
+  failListeners.forEach(fn => fn());
+}
+const useFails = sid => React.useSyncExternalStore(subscribeFails, () => (failStore.bySid.get(sid) || []).join('\n'));
+function FailFrame({ sid }) {
+  return useFails(sid) ? e('div', { className: 'qc-fail-frame', 'aria-hidden': true }) : null;
+}
+function FailText({ sid }) {
+  const text = useFails(sid);
+  return text ? e('span', { className: 'qc-fail-text' }, text.split('\n').map(t => e('span', { key: t }, `fails ${t}`))) : null;
+}
+
+function SectionsChart({ chart, index, sections, groupColumn, rowsBySid, onReveal, onChange, onAdd, onRemove, canRemove }) {
   React.useSyncExternalStore(subscribeAgg, getAggVersion);
   const canvasRef = React.useRef(null);
   const [width, setWidth] = React.useState(0);
@@ -1762,7 +1834,7 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
   const X = keyData(xKey, sections, rowsBySid), Y = keyData(yKey, sections, rowsBySid), C = keyData(cKey, sections, rowsBySid);
 
   const [height, setHeight] = useGraphHeight(`chart:${chart.id}`, 172);
-  const pad = { left: 50, right: 8, top: 8, bottom: 28 };
+  const pad = { left: 50, right: 8, top: 14, bottom: 28 };
   const plotW = Math.max(1, width - pad.left - pad.right), plotH = height - pad.top - pad.bottom;
   const unit = (d, v) => (d.log ? (Math.log10(Math.max(v, d.lo)) - Math.log10(d.lo)) / (Math.log10(d.hi) - Math.log10(d.lo))
     : (v - d.lo) / (d.hi - d.lo || 1));
@@ -1776,6 +1848,44 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
     const v = C.values.get(s.sid);
     return v == null ? '#888' : viridis(unit(C, v));
   };
+  // Thresholds that are on, and the sections they fail (published for the grid's red frames).
+  const thr = chart.thr || {};
+  const keyOf = axis => (axis === 'x' ? xKey : yKey), dataOf = axis => (axis === 'x' ? X : Y);
+  const lines = ['x', 'y'].flatMap(axis => {
+    const t = thr[axis], key = keyOf(axis), d = dataOf(axis);
+    if (!t?.on || !key || !d || d.groups || d.loading || !Number.isFinite(t.value)) return [];
+    return [{ axis, key, d, value: t.value, bad: badSideOf(key, t) }];
+  });
+  const fails = new Map();
+  for (const s of sections) {
+    for (const L of lines) {
+      const v = L.d.values.get(s.sid);
+      if (v == null || !Number.isFinite(v) || (L.bad === 'low' ? v >= L.value : v <= L.value)) continue;
+      if (!fails.has(s.sid)) fails.set(s.sid, []);
+      fails.get(s.sid).push(`chart ${index + 1}: ${thrText(L)}`);
+    }
+  }
+  React.useEffect(() => setChartFails(chart.id, fails));
+  React.useEffect(() => () => setChartFails(chart.id, null), [chart.id]);
+  // Dragging a threshold pins a "follows the last histogram" axis to the metric it shows now.
+  const setThr = (axis, patch) => onChange({ [axis]: keyOf(axis) || chart[axis], thr: { ...thr, [axis]: { ...(thr[axis] || {}), ...patch } } });
+  const linePos = L => (L.axis === 'x' ? pad.left + clamp01(unit(L.d, L.value)) * plotW : pad.top + plotH - clamp01(unit(L.d, L.value)) * plotH);
+  const canThr = axis => { const d = dataOf(axis); return Boolean(keyOf(axis) && d && !d.groups && !d.loading); };
+  // What a press at (x, y) would drag: an existing line, or a new one when pressed on the x axis (below the plot) or
+  // the y axis (left of the plot).
+  const grab = (x, y) => {
+    for (const L of lines) {
+      const p = linePos(L);
+      if (L.axis === 'x' && Math.abs(x - p) <= 5 && y >= pad.top - 12) return 'x';
+      if (L.axis === 'y' && Math.abs(y - p) <= 5 && x >= pad.left - 6) return 'y';
+    }
+    if (canThr('x') && y > pad.top + plotH + 2 && x >= pad.left && x <= pad.left + plotW) return 'x';
+    if (canThr('y') && x < pad.left - 2 && y >= pad.top && y <= pad.top + plotH) return 'y';
+    return null;
+  };
+  const valueAt = (axis, x, y) => roundThr(keyOf(axis), fromUnit(dataOf(axis), clamp01(axis === 'x' ? (x - pad.left) / plotW : (pad.top + plotH - y) / plotH)));
+  const drag = React.useRef(null);
+  const [grabbable, setGrabbable] = React.useState(null);
   const bubbles = sections.map(s => {
     const xv = X?.values.get(s.sid) ?? null, yv = Y?.values.get(s.sid) ?? null;
     return { s, kept: s.n - s.nExcluded, xv, yv,
@@ -1812,6 +1922,24 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
     ctx.save(); ctx.translate(9, pad.top + plotH / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = 'middle';
     ctx.fillText(`${keyLabel(yKey) || '–'}${Y?.log ? ' (log)' : ''}${Y?.loading ? ' (loading…)' : ''}`, 0, 0);
     ctx.restore(); ctx.font = '10px system-ui, sans-serif';
+    // Thresholds: the bad side lightly shaded, a dashed line, and the value on the line (as in the histograms).
+    for (const L of lines) {
+      const p = linePos(L), right = pad.left + plotW, bottom = pad.top + plotH;
+      ctx.fillStyle = 'rgba(229, 72, 77, 0.10)';
+      if (L.axis === 'x') ctx.fillRect(L.bad === 'low' ? pad.left : p, pad.top, L.bad === 'low' ? p - pad.left : right - p, plotH);
+      else ctx.fillRect(pad.left, L.bad === 'low' ? p : pad.top, plotW, L.bad === 'low' ? bottom - p : p - pad.top);
+    }
+    ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.strokeStyle = '#e6e6e6'; ctx.fillStyle = '#e6e6e6';
+    ctx.textBaseline = 'bottom';
+    for (const L of lines) {
+      const p = Math.round(linePos(L)) + 0.5, text = showValue(L.key, L.value), w = ctx.measureText(text).width;
+      ctx.beginPath();
+      if (L.axis === 'x') { ctx.moveTo(p, pad.top); ctx.lineTo(p, pad.top + plotH); } else { ctx.moveTo(pad.left, p); ctx.lineTo(pad.left + plotW, p); }
+      ctx.stroke();
+      if (L.axis === 'x') { ctx.textAlign = 'center'; ctx.fillText(text, Math.min(Math.max(p, pad.left + w / 2), width - 28 - w / 2), pad.top - 2); }
+      else { ctx.textAlign = 'left'; ctx.fillText(text, pad.left + 3, p - 2); }
+    }
+    ctx.setLineDash([]);
     // Big sections first, so small ones stay on top and can be hovered.
     for (const b of [...bubbles].sort((a, c) => c.rAll - a.rAll)) {
       ctx.globalAlpha = 0.45; ctx.fillStyle = '#777';
@@ -1819,6 +1947,10 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
       if (b.kept > 0) {
         ctx.globalAlpha = 0.8; ctx.fillStyle = b.color;
         ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(1.5, b.rKept), 0, 2 * Math.PI); ctx.fill();
+      }
+      if (fails.has(b.s.sid)) {
+        ctx.globalAlpha = 0.9; ctx.strokeStyle = '#e5484d'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(2.5, b.rAll) + 0.5, 0, 2 * Math.PI); ctx.stroke();
       }
       if (hover?.sid === b.s.sid) {
         ctx.globalAlpha = 1; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
@@ -1852,10 +1984,31 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
       colourLine && e('div', null, `colour · ${colourLine}`),
       // The section score and its parts, always (also when it is not on an axis).
       e('div', { className: 'qc-tip-score' }, scoreText(b.s).map(t => e('div', { key: t }, t))),
+      (fails.get(b.s.sid) || []).map(t => e('div', { key: t, className: 'qc-fail-tip' }, `fails ${t}`)),
       rules.map(metricName => e('div', { key: metricName, className: 'qc-tip-line', style: { color: filter.hists.find(h => h.metric === metricName)?.color || '#ff7bff' } },
         `${ruleText(metricName)}: −${count(b.s.ruleCounts.get(metricName))}`)),
       e('div', { className: 'qc-muted' }, 'click: show this section'));
   })();
+  // Settings row of one axis threshold: on/off, value, and which side is bad (a toggle only where it can't be derived).
+  const thrRow = axis => {
+    if (!canThr(axis)) return null;
+    const key = keyOf(axis), d = dataOf(axis), t = thr[axis] || {}, bad = badSideOf(key, t);
+    const start = () => {
+      const vals = [...d.values.values()].filter(Number.isFinite).sort((a, b) => a - b);
+      return roundThr(key, vals.length ? vals[vals.length >> 1] : fromUnit(d, 0.5));
+    };
+    return e('div', { key: `t${axis}`, className: 'qc-thr-row' },
+      e('label', { className: 'qc-check' },
+        e('input', { type: 'checkbox', checked: Boolean(t.on), 'aria-label': `${axis} threshold`,
+                     onChange: ev => setThr(axis, ev.target.checked ? { on: true, value: Number.isFinite(t.value) ? t.value : start() } : { on: false }) }),
+        'threshold'),
+      t.on && e(NumberInput, { label: `${axis} =`, value: t.value, onCommit: v => setThr(axis, { value: v }) }),
+      t.on && (autoBad(key)
+        ? e('span', { className: 'qc-muted', title: 'Follows from the metric' }, `bad: ${bad === 'low' ? 'below' : 'above'}`)
+        : e('button', { type: 'button', className: 'qc-flip', 'aria-label': `${axis} threshold: bad side`,
+                        title: 'Which side is bad (this metric has no exclude-below/above histogram). Click to flip.',
+                        onClick: () => setThr(axis, { flip: !t.flip }) }, `bad: ${bad === 'low' ? 'below' : 'above'} ⇅`)));
+  };
   const legend = !C ? null : C.groups
     ? [...C.categories.slice(0, MAX_LEGEND).map((g, i) => e('span', { key: g, className: 'qc-legend-item' },
         e('span', { className: 'qc-key', style: { background: GROUP_COLORS[i % GROUP_COLORS.length] } }), g)),
@@ -1866,9 +2019,12 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
       e('span', { key: 'hi' }, ` ${C.log ? shortCount(C.hi) : axisLabel(C.hi)}`)];
   return e('div', { className: 'qc-bubbles qc-card' },
     e(CardSettings, { label: 'Chart settings' }, close => [
-      e(KeyPicker, { key: 'x', label: 'x', value: chart.x, onChange: x => onChange({ x }) }),
-      e(KeyPicker, { key: 'y', label: 'y', value: chart.y, onChange: y => onChange({ y }) }),
+      e(KeyPicker, { key: 'x', label: 'x', value: chart.x, onChange: x => onChange({ x, thr: { ...thr, x: null } }) }),
+      thrRow('x'),
+      e(KeyPicker, { key: 'y', label: 'y', value: chart.y, onChange: y => onChange({ y, thr: { ...thr, y: null } }) }),
+      thrRow('y'),
       e(KeyPicker, { key: 'c', label: 'colour', value: chart.color, colour: true, onChange: color => onChange({ color }) }),
+      e('p', { key: 'd', className: 'qc-hint' }, 'Thresholds: drag a dashed line, or press on the x axis or y axis to place one. Sections on the bad side get a red frame in the grid.'),
       e('p', { key: 's', className: 'qc-hint' }, 'One bubble per section. Size: cells (grey ring: all cells, coloured: kept cells). Click a bubble to show its section.'),
       e('p', { key: 'q', className: 'qc-hint' }, 'Section score = ½·R + ½·Q. R: share of cells kept. Q: mean over the exclude-below/above histograms of the section\'s mean value over all its cells, scaled over all cells of all sections (best = 1, worst = 0). Without such a histogram, score = R.'),
       e('div', { key: 'b', className: 'qc-popover-row' },
@@ -1876,13 +2032,34 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
         e('button', { type: 'button', disabled: !canRemove, onClick: () => { onRemove(); close(); } }, '− Remove')),
     ]),
     e('canvas', {
-      ref: canvasRef, style: { height, cursor: hover ? 'pointer' : 'default' },
+      ref: canvasRef, style: { height, cursor: drag.current || grabbable ? ((drag.current?.axis || grabbable) === 'x' ? 'ew-resize' : 'ns-resize') : hover ? 'pointer' : 'default' },
       'aria-label': `One bubble per section: x = ${keyLabel(xKey)}, y = ${keyLabel(yKey)}, size = cells (grey: all, coloured: kept)`,
-      onPointerMove: ev => { const h = hit(ev); setHover(h ? { sid: h.b.s.sid, x: h.x } : null); },
-      onPointerLeave: () => setHover(null),
+      onPointerDown: ev => {
+        const r = ev.currentTarget.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, axis = grab(x, y);
+        if (!axis) return;
+        ev.currentTarget.setPointerCapture(ev.pointerId);
+        const onLine = lines.some(L => L.axis === axis && Math.abs((axis === 'x' ? x : y) - linePos(L)) <= 5);
+        drag.current = { axis, moved: false };
+        if (!onLine) setThr(axis, { on: true, value: valueAt(axis, x, y) });
+        setHover(null);
+      },
+      onPointerMove: ev => {
+        const r = ev.currentTarget.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+        if (drag.current) { drag.current.moved = true; setThr(drag.current.axis, { on: true, value: valueAt(drag.current.axis, x, y) }); return; }
+        const g = grab(x, y);
+        setGrabbable(g);
+        const h = g ? null : hit(ev);
+        setHover(h ? { sid: h.b.s.sid, x: h.x } : null);
+      },
+      onPointerUp: () => { if (drag.current) { drag.current = null; drag.ended = true; } },
+      onPointerCancel: () => { drag.current = null; },
+      onPointerLeave: () => { setHover(null); setGrabbable(null); },
       // The click opens the bubble that is highlighted (the one the tooltip shows): at the edge of a bubble the move
-      // and click events can fall on different sides of the hit tolerance.
-      onClick: ev => { const sid = hover?.sid ?? hit(ev)?.b.s.sid; if (sid) onReveal?.(sid); },
+      // and click events can fall on different sides of the hit tolerance. A click that ends a threshold drag doesn't.
+      onClick: ev => {
+        if (drag.ended) { drag.ended = false; return; }
+        const sid = hover?.sid ?? hit(ev)?.b.s.sid; if (sid) onReveal?.(sid);
+      },
     }),
     e(HeightHandle, { height, onHeight: setHeight, label: 'Height of the chart' }),
     // Colour key only (axes are labelled in the chart; size is explained in the settings and the tooltip).
@@ -1898,8 +2075,8 @@ function SectionsCharts({ sections, groupColumn, groupColumns, rowsBySid, onReve
   const [charts, setCharts] = React.useState(() => [{ id: 0, ...DEFAULT_CHART }]);
   return e('div', { className: 'qc-charts' },
     e('h2', { className: 'qc-side-heading' }, 'Control biological signal'),
-    charts.map(chart => e(SectionsChart, {
-      key: chart.id, chart, sections, groupColumn, rowsBySid, onReveal, canRemove: charts.length > 1,
+    charts.map((chart, index) => e(SectionsChart, {
+      key: chart.id, chart, index, sections, groupColumn, rowsBySid, onReveal, canRemove: charts.length > 1,
       onChange: patch => setCharts(cs => cs.map(c => (c.id === chart.id ? { ...c, ...patch } : c))),
       onAdd: () => setCharts(cs => { const i = cs.findIndex(c => c.id === chart.id); return [...cs.slice(0, i + 1), { id: nextChartId++, ...DEFAULT_CHART }, ...cs.slice(i + 1)]; }),
       onRemove: () => setCharts(cs => cs.filter(c => c.id !== chart.id)),
@@ -1913,7 +2090,10 @@ function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal }) {
   const loading = sections.filter(s => s.status === 'loading').length;
   const missing = sections.filter(s => s.status === 'none');
   const ready = readySections();
-  return e('section', { className: 'qc-filter', 'aria-label': 'Filter cells' },
+  const [split, setSplit] = React.useState(loadSplit);
+  React.useEffect(() => { try { localStorage.setItem(SPLIT_KEY, String(split)); } catch { /* kept until reload */ } }, [split]);
+  // Two areas, each scrolling on its own, with a draggable divider: Filter cells (top) and Control biological signal.
+  return e(React.Fragment, null, e('section', { className: 'qc-filter qc-right-area qc-right-top', style: { flexBasis: `${(split * 100).toFixed(1)}%` }, 'aria-label': 'Filter cells' },
     combining && e(CombinePanel, { onClose: () => setCombining(false) }),
     // Only while the tables are being opened.
     e('h2', { className: 'qc-side-heading' }, 'Filter cells'),
@@ -1921,8 +2101,34 @@ function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal }) {
     filter.hists.map((h, i) => e(HistBox, {
       key: h.id, hist: h, index: i, canRemove: filter.hists.length > 1, missing,
       onCombine: ready.length && !loading ? () => setCombining(true) : null,
-    })),
-    ready.length > 0 && e(SectionsCharts, { sections: ready, groupColumn, groupColumns, rowsBySid, onReveal }));
+    }))),
+    e(SplitHandle, { split, onSplit: setSplit }),
+    e('section', { className: 'qc-filter qc-right-area qc-right-bottom', 'aria-label': 'Control biological signal' },
+      ready.length > 0 ? e(SectionsCharts, { sections: ready, groupColumn, groupColumns, rowsBySid, onReveal })
+        : e('h2', { className: 'qc-side-heading' }, 'Control biological signal')));
+}
+
+// Share of the right sidebar's height for Filter cells (the rest is Control biological signal), remembered.
+const SPLIT_KEY = 'qc-viewer-right-split', SPLIT_MIN = 0.12, SPLIT_MAX = 0.88;
+const clampSplit = f => Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, f));
+function loadSplit() {
+  try { const v = Number(localStorage.getItem(SPLIT_KEY)); return v > 0 ? clampSplit(v) : 0.5; } catch { return 0.5; }
+}
+function SplitHandle({ split, onSplit }) {
+  const [dragging, setDragging] = React.useState(false);
+  const at = ev => { const r = ev.currentTarget.parentElement.getBoundingClientRect(); return clampSplit((ev.clientY - r.top) / r.height); };
+  return e('div', {
+    className: `qc-split${dragging ? ' qc-dragging' : ''}`, role: 'separator', tabIndex: 0, 'aria-orientation': 'horizontal',
+    'aria-label': 'Height of Filter cells versus Control biological signal', 'aria-valuenow': Math.round(split * 100),
+    'aria-valuemin': SPLIT_MIN * 100, 'aria-valuemax': SPLIT_MAX * 100, title: 'Drag to share the height',
+    onPointerDown: ev => { ev.currentTarget.setPointerCapture(ev.pointerId); setDragging(true); },
+    onPointerMove: ev => { if (dragging) onSplit(at(ev)); },
+    onPointerUp: () => setDragging(false), onPointerCancel: () => setDragging(false),
+    onKeyDown: ev => {
+      if (ev.key === 'ArrowUp') onSplit(clampSplit(split - 0.05));
+      if (ev.key === 'ArrowDown') onSplit(clampSplit(split + 0.05));
+    },
+  });
 }
 
 // " · excluded n/N" after a section's title.
@@ -2055,12 +2261,27 @@ function IconPill({ icon, label, pressed, onClick }) {
 // that opens a popover with the card's controls (progressive disclosure: the card itself shows only the graph).
 function CardSettings({ label, children }) {
   const [open, setOpen, ref] = usePopover();
+  // Fixed to the window next to the gear, so the sidebar's scroll areas don't cut it off; follows the gear on scroll.
+  const [pos, setPos] = React.useState(null);
+  React.useLayoutEffect(() => {
+    if (!open) { setPos(null); return undefined; }
+    const place = () => {
+      const r = ref.current.getBoundingClientRect(), below = window.innerHeight - r.bottom - 12, above = r.top - 12;
+      const right = window.innerWidth - r.right;
+      setPos(below >= 280 || below >= above ? { top: r.bottom + 4, right, maxHeight: below } : { bottom: window.innerHeight - r.top + 4, right, maxHeight: above });
+    };
+    place();
+    window.addEventListener('scroll', place, true); window.addEventListener('resize', place);
+    return () => { window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const style = pos ? { position: 'fixed', left: 'auto', right: pos.right, top: pos.top ?? 'auto', bottom: pos.bottom ?? 'auto', maxHeight: pos.maxHeight, overflowY: 'auto' }
+    : { visibility: 'hidden' };
   return e('div', { className: 'qc-card-settings', ref },
     e('button', {
       type: 'button', className: 'qc-gear', 'aria-label': label, title: label, 'aria-expanded': open, 'aria-haspopup': 'dialog',
       onClick: () => setOpen(o => !o),
     }, e(LineIcon, { name: 'settings', size: 14 })),
-    open && e('div', { className: 'qc-popover qc-card-popover', role: 'dialog', 'aria-label': label },
+    open && e('div', { className: 'qc-popover qc-card-popover', role: 'dialog', 'aria-label': label, style },
       e('div', { className: 'qc-popover-body' }, typeof children === 'function' ? children(() => setOpen(false)) : children)));
 }
 
@@ -2210,6 +2431,13 @@ function useSettledFilter(active) {
   }, [active]);
   return tick;
 }
+
+// Over a section, the wheel (or a two-finger trackpad scroll) scrolls the grid instead of zooming the image: the event
+// is stopped before it reaches the viewer, and the browser then scrolls the grid as usual. With Ctrl or Cmd held it
+// goes through and zooms; a trackpad pinch arrives as a wheel event with ctrlKey set. Dragging still pans.
+window.addEventListener('wheel', ev => {
+  if (!ev.ctrlKey && !ev.metaKey && ev.target instanceof Element && ev.target.closest('.qc-panel')) ev.stopPropagation();
+}, { capture: true, passive: true });
 
 function App({ prepared, datasetRows }) {
   const { sections, controller, base } = prepared;
