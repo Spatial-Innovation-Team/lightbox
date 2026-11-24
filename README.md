@@ -8,7 +8,7 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 
 - **One panel per section** in a 3-column grid, titled with its rank and metric value
 - **Any number of sections**: the grid scrolls, and only the panels on screen are drawn, so browsers don't run out of WebGL contexts
-- **Controls always in reach**: a toolbar of pill buttons (**Sort**, **Group**, **Per row**) stays at the top, and the filter panel and layer controller stay fixed on the right while you scroll
+- **Controls always in reach**: a transparent toolbar of pill buttons (**Sort**, **Group**, **Per row**) stays at the top; the layer controller sits in a left sidebar and Filter cells in a right sidebar, both collapsible and resizable
 - **Sort**: choose any QC metric and ascending or descending order, and the sections rearrange
 - **Group by**: group sections by one or two sample metadata columns, such as tissue, then treatment, under collapsible headers
 - **Custom QC score**: combine several metrics with your own weights, preview the ranking, then apply it to the grid
@@ -166,6 +166,25 @@ The local and remote port numbers in `-L local:host:remote` can differ, for exam
 
 **Sharing with others.** Each person runs their own tunnel to the same server and opens the same URL. Everyone must use the local port in `--base-url`, or you build one copy of the config per port.
 
+## Layout
+
+The page shows only what is needed; details are one click away (progressive disclosure).
+
+- **Toolbar** (top, transparent, stays in place while scrolling): pill buttons for **Sort**, **Group** and **Per row**
+  that open small popovers, plus two icon pills at the ends that hide or show the sidebars.
+- **Left sidebar: layers.** Vitessce's layer controller (channels, contrast, colours, segmentation outlines and the
+  filter highlight).
+- **Right sidebar: Filter cells** (when SpatialData is linked): the histograms and the section charts.
+- **Hide / show** a sidebar with the panel icon at the left or right end of the toolbar; the sections then use the
+  freed width. **Resize** a sidebar by dragging the thin handle on its inner edge (or focus it and use ←/→), between
+  220 and 640 px. Open/closed state and widths are remembered per set of sections in this browser (local storage).
+  Panels re-lay out once the new size has settled; their zoom is kept.
+- **Graphs show only the graph** with axis labels. Hover a graph (or focus it with Tab) to show a small gear in its
+  top-right corner; it opens the graph's settings: the metric, exclude below/above/both, min/max, **+ / −** to add or
+  remove a graph, **Combine metrics…**, and for section charts x, y and colour. Thresholds can still be set directly
+  by clicking or dragging in a histogram. Counts such as "excluded by this metric" are in the settings and the
+  graph's tooltip.
+
 ## Grouping sections
 
 The toolbar above the sections stays at the top while you scroll. It has no bar of its own: only the pill buttons float over the sections, and clicks between them reach the panels underneath. Each control is a pill button showing its current value (for example `Group: study → tissue`); click it to open a small popover with the controls, and click outside or press Esc to close it. **Sort** holds the metric, the order and **Custom score…**; **Group** has two dropdowns, **Group by** *column* **→ then by** *column*, plus **Expand all** / **Collapse all**; **Per row** has the sections-per-row slider. The Group dropdowns list the sample metadata columns of `section_ranking.csv`. These are text columns, plus numeric columns with at most 12 different values that aren't QC metrics, such as a treatment code.
@@ -216,7 +235,7 @@ Without any link the panel is hidden.
   a value never are.
 - **+ / −** add a histogram below (with the next metric not shown yet) or remove one (at least one stays).
   Thresholds are remembered per metric, but **only the metrics shown in a histogram are applied**.
-- **Combine metrics…** (button at the top of the panel) makes a new per-cell metric from several numeric metrics:
+- **Combine metrics…** (in any histogram's settings, behind the gear) makes a new per-cell metric from several numeric metrics:
   choose the metrics (**+** adds one, the bin removes one, at least two), how to combine them (**mean**, **median**,
   **sum**, **min**, **max**) and a name, or keep the automatic one, such as `mean(hqcr, hqtr, hqpr)` for the three
   `spoqc_*_mean` scores. **Add metric** opens its histogram; afterwards it is in the metric box like any other metric
