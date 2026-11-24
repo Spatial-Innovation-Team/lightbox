@@ -4,7 +4,7 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 
 ![Xenium sections in a scrolling three-column grid, each showing its SpoQC pixel quality map, with the sort panel and layer controller fixed on the right](docs/viewer.png)
 
-*36 Xenium sections sorted worst first, showing the SpoQC pixel quality map. One switch in the layer panel changes every panel to the transcript quality map at once.*
+*36 Xenium sections sorted worst first, showing the SpoQC pixel quality map. One switch in the layer controller changes every panel to the transcript quality map at once.*
 
 - **One panel per section** in a 3-column grid; hover a section for its rank and sort value
 - **Any number of sections**: the grid scrolls, and only the panels on screen are drawn, so browsers don't run out of WebGL contexts
@@ -12,9 +12,10 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 - **Sort**: by one metric, either a per-section value (e.g. the section score, cells kept, a `section_ranking.csv` column) or a per-cell metric aggregated per section (median, mean, min or max), ascending or descending
 - **Section score**: an automatic per-section score from the share of cells kept and the per-cell metrics being filtered, updated live with the thresholds
 - **Group by**: group sections by one or two sample metadata columns, such as tissue, then treatment, under collapsible headers
-- **One shared layer panel** for all panels, with two cards: **Cells** (outlines, the filter highlight, and cells coloured by any per-cell metric) and **Images** (morphology and the SpoQC quality maps as channels of one card)
-- **Cells coloured by a metric**: any per-cell obs metric, combined metrics included, with a colour map, a range and a legend, the same scale in every section
-- **Section info**: with **(i)** on, click a section to see its SpatialData object (images, labels, points, shapes, tables, coordinate systems)
+- **Layers straight from the SpatialData**: Vitessce's own layer controller, shared by all panels, with one card per image and per label element of the sections' SpatialData (read read-only with Vitessce's SpatialData loaders)
+- **Cells coloured by a metric**: in the **Cells** card, any per-cell obs metric, combined metrics included, with a colour map, a range and a legend, the same scale in every section
+- **Selection**: click a section or its bubble in a chart; it stays outlined in the grid and ringed in every chart
+- **Section info (i)**: the selected section's SpatialData path and `print(sdata)`, in a resizable pane
 - **Independent pan and zoom**: only the panel under the pointer moves
 - **Same contrast everywhere**: channel windows are pooled over all sections, so panels are directly comparable
 - **Marker gene layer**: one transcript-density channel per gene, with the same controls as the other channels
@@ -177,16 +178,19 @@ The page shows only what is needed; details are one click away (progressive disc
   row. The panel icons at the left and right edges hide or show the sidebars.
 - **Sections are just the images.** No title line and no Vitessce title bar or footer. Hover a section to see its
   name, rank and sort value, `excluded n/N` and any failed chart thresholds, together with Vitessce's pan / lasso /
-  recenter tools and the channel legend. **Click** a section (without dragging) and its bubble pulses for 1.5 s in
-  every bubble chart, the reverse of clicking a bubble to show its section.
+  recenter tools and the channel legend.
+- **Selection.** **Click** a section (without dragging) or its bubble in a bubble chart to select it: the section gets
+  a magenta frame and its bubble a magenta ring in every chart, and both stay until you click anything that is neither
+  a section nor a bubble (empty chart space, a heading, the toolbar, …). Clicking a bubble also brings its section into
+  view. Panning (dragging) a section doesn't change the selection. Clicks inside the Section info pane keep it.
 - **Tooltips** (sections, histogram bins, bubbles) are drawn on top of the whole page, so no pane or panel border
   cuts them off, and they flip to the other side near a window edge.
 - **Group** popover: one dropdown per level, numbered 1., 2., 3., … to show the hierarchy; **+** adds a level and
   **×** removes one. Group headers in the grid are just a chevron and text (`› study: Zenodo 17622242   12 sections`),
   nested levels indented. The URL keeps the levels (`?group=study&then=tissue,treatment`).
-- **Left sidebar: layers**, two cards: **Cells** and **Images** (see [Layers](#layers)).
-- **Right sidebar: Filter cells** (when SpatialData is linked): the histograms, the section charts and, with **(i)**
-  on, **Section info** (see [Section info](#section-info)).
+- **Left sidebar: layers**, Vitessce's layer controller (see [Layers](#layers)).
+- **Right sidebar: Filter cells** (when SpatialData is linked): the histograms, the section charts and, while **(i)**
+  is on, **Section info** (see [Section info](#section-info)). Drag the dividers between them to share the height.
 - **Hide / show** a sidebar with the panel icon at the left or right end of the toolbar; the sections then use the
   freed width. **Resize** a sidebar by dragging the thin handle on its inner edge (or focus it and use ←/→), between
   220 and 640 px. Open/closed state and widths are remembered per set of sections in this browser (local storage).
@@ -197,7 +201,7 @@ The page shows only what is needed; details are one click away (progressive disc
   - over the **section grid**, the wheel or a two-finger trackpad scroll moves through the sections. It no longer
     zooms the image under the mouse: zoom a section with **Ctrl/Cmd + wheel** or a **trackpad pinch**. Dragging still
     pans;
-  - over the **left sidebar**, the layer cards scroll;
+  - over the **left sidebar**, the layer controller's cards scroll;
   - over **Filter cells**, the histograms scroll; over **Control biological signal**, the bubble charts scroll.
 - **Right sidebar: two areas**, **Filter cells** (top) and **Control biological signal** (bottom), with a divider
   between them: drag it (or focus it and use ↑/↓) to share the height. The share is remembered in this browser. Every graph's height can be changed with the small handle at its bottom edge (or focus it and use
@@ -270,8 +274,8 @@ Without any link the panel is hidden.
   histogram's settings with the swatches or the colour picker). Its excluded bars are filled with that colour, and
   the cells it excludes are drawn in the same colour in every section. A cell excluded by several histograms takes the
   colour of the active histogram (the one adjusted or clicked last), otherwise of the first one in the list that
-  excludes it. The highlight is the **Filter highlight** row of the **Cells** layer card, where its tick box and
-  opacity slider hide or fade it.
+  excludes it. The highlight is the **Excluded cells** card in the layer controller, where its eye and opacity
+  slider hide or fade it.
 - **Counts**: `excluded n/N` when hovering a section, and in the bubble tooltips. Writing the decision to a file
   is not part of this version yet.
 - **Sections charts** (under the histograms): bubble charts with one bubble per section. **+ / −** add or remove
@@ -326,42 +330,56 @@ Vitessce puts the config into its store in an effect of its grid that runs after
 
 ## Layers
 
-The left sidebar replaces Vitessce's layer controller, which showed one card per file (so the morphology image and
-the SpoQC quality maps were two image cards) and the filter highlight as a second, unnamed `Cells` card. There are now
-two cards. They change the same shared layer settings as before, and every section only redraws.
+The left sidebar is Vitessce's own layer controller (`layerControllerBeta`). Its settings are shared by all sections,
+and changing them only redraws the sections (nothing reloads).
 
-- **Cells**
-  - **Outlines**: the segmentation outlines (tick box, colour, opacity, filled or outline).
-  - **Filter highlight**: the cells excluded by the histograms, in each histogram's colour (tick box, opacity).
-  - **Colour by metric**: colours every cell by one per-cell metric, like plotting the metric in space. Pick the
-    metric (any numeric obs column, combined metrics included), the colour map (viridis, plasma, jet, greys) and the
-    range (**from** / **to**, **full** = the metric's range over all cells). Cells outside the range take the end
-    colours; cells without a value are not drawn. A legend sits in the card and at the bottom left of the grid. The
-    scale is the same in every section, so colours can be compared between sections.
-- **Images**: every channel of every image file in one card, grouped by file (**Morphology**, **SpoQC quality
-  maps**). Per file: tick box and opacity. Per channel: tick box, colour, contrast (low/high sliders) and, if the file
-  has several channels, a dropdown to show another channel in that slot. Channel names come from the OME-XML of each
-  file (read with a few small range requests).
+**Read from the SpatialData.** Every **image** and every **label** element of the sections' SpatialData objects gets
+a card, read straight from `data/sdata/<uid>` (the link made by `scripts/link_spatialdata.py`) with Vitessce's
+SpatialData loaders (`image.spatialdata.zarr`, `labels.spatialdata.zarr`), read-only. Which elements a section has
+comes from its description, `data/sdata/<uid>.repr.json` (written by the same script, see
+[Section info](#section-info)); the cards are the union over all sections, and a section without an element just
+doesn't draw it. Image cards are titled by the element name (`morphology_focus`, `morphology_mip`, `he_image`,
+`spoqc_maps`, …); label cards by obs type (`Cells` for `cell_labels`, otherwise the element name). Visible at start:
+`morphology_focus` (channel 0, contrast pooled over all sections by the build), the SpoQC quality maps and the excluded
+cells; the other cards start hidden.
 
-How the metric colouring works: a third segmentation layer on the same label image uses Vitessce's own colour map
-mode. Its values come from an in-page loader that reads them from the obs columns the filter already loaded, so
-nothing extra is downloaded, and only while the layer is on. Vitessce scales each section's values to that section's
-own min–max with 8 bits; the loader therefore stores codes on one scale for all sections (the metric's range over all
-cells), so the colour range only changes shader settings and needs no reload.
+- **Cells** (`cell_labels`): the outlines. Its colour encoding (Vitessce's channel menu, or the **Colour by** control
+  at the end of the card) switches between a static colour and **colouring every cell by a per-cell metric**, like
+  plotting the metric in space. Pick the metric (any numeric obs column, combined metrics included), the colour map
+  (viridis, plasma, jet, greys) and the range (**from** / **to**, **full** = the metric's range over all cells). Cells
+  outside the range take the end colours; cells without a value are not drawn. A legend sits in the card and at the
+  bottom left of the grid. The scale is the same in every section, so colours can be compared between sections.
+- **Excluded cells**: the cells the Filter cells histograms exclude, in each histogram's colour, on the same label
+  image. Hide it to see the metric colours unmixed.
+- **SpoQC quality maps**: the SpatialData image `spoqc_maps` (channels `hqpr_<staining>`, `hqtr`, `hqcr`; uint8,
+  0–254 = probability 0–1, 255 = no data) and the masks `spoqc_mask_*` as label cards, once the SpoQC pipeline writes
+  them into the SpatialData. Until a section has `spoqc_maps`, the build's export `<uid>_qc.ome.tif` is shown instead,
+  as the card **SpoQC quality maps (export)**. Likewise `<uid>_img.ome.tif` and `<uid>_seg.ome.tif` stand in for
+  `morphology_focus` and `cell_labels` only where the SpatialData lacks them or has no description. The exports keep
+  every 4th pixel at 0.85 µm; they are scaled by 4/0.85 onto the SpatialData's pixel grid.
+
+Coordinates are SpatialData pixels (the `global` coordinate system). Vitessce's scale bar assumes 1 unit = 1 µm, so
+with Xenium's 0.2125 µm pixels it reads about 4.7× too long.
+
+How the metric colouring works: the Cells channel uses Vitessce's own colour map mode. Its values come from an in-page
+loader that reads them from the obs columns the filter already loaded, so nothing extra is downloaded, and only while
+colouring by a metric. Vitessce scales each section's values to that section's own min–max with 8 bits; the loader
+therefore stores codes on one scale for all sections (the metric's range over all cells), so the colour range only
+changes shader settings and needs no reload. The **Colour by** control is a hidden plugin view of the controller that
+draws into the Cells card, so it changes the controller's own state like its other controls.
 
 ## Section info
 
-Turn on **(i)** in the toolbar, then click a section: the **Section info** pane below Control biological signal
-shows that section's SpatialData object, as `print(sdata)` does: images and labels (dims, shape, dtype, scales),
-points (count and columns), shapes (count, geometry, columns), tables (obs × vars, obs columns, obsm, layers, uns, the
-annotated region) and the coordinate systems with their elements; the raw `print(sdata)` text is under a fold. The pane
-is collapsible and scrolls on its own.
+The **(i)** button in the toolbar shows and hides the **Section info** pane below Control biological signal. It shows
+the selected section's SpatialData path and its `print(sdata)`. Select a section by clicking it or its bubble; the
+pane only closes with **(i)**. Drag the divider above it to change its height; it scrolls on its own.
 
 The description is made once, read-only, when the SpatialData is linked: `scripts/link_spatialdata.py` opens each
 SpatialData with `spatialdata.read_zarr` (lazily: no image, label or point data is read; point counts come from the
-parquet metadata) and writes `data/sdata/<uid>.repr.json` next to the link, never into the SpatialData. It needs the
-`spatialdata` package (in the SpoQC container); without it only the links are made (`--no-describe` skips it). In a
-container with numba, set a writable `NUMBA_CACHE_DIR` (e.g. `/tmp/numba`).
+parquet metadata) and writes `data/sdata/<uid>.repr.json` next to the link, never into the SpatialData. The viewer
+also uses it to know each section's images and labels (see [Layers](#layers)). It needs the `spatialdata` package (in
+the SpoQC container); without it only the links are made (`--no-describe` skips it). In a container with numba, set a
+writable `NUMBA_CACHE_DIR` (e.g. `/tmp/numba`).
 
 ## Sorting and the section score
 
@@ -406,13 +424,13 @@ normalised value (over all cells of all sections):
 
 ## Marker gene layer
 
-The export bins each gene's transcripts (quality value of at least 20) onto the image grid and smooths them slightly, one channel per gene, in `<uid>_genes.ome.tif`. They appear as a **Marker genes** group in the **Images** layer card.
+The export bins each gene's transcripts (quality value of at least 20) onto the image grid and smooths them slightly, one channel per gene, in `<uid>_genes.ome.tif`. They appear as a **Marker genes** card in the layer controller (scaled onto the SpatialData's pixel grid like the other exports).
 
 | Preset channels | Other channels in the file |
 |---|---|
 | EPCAM (epithelial), KRT5 (basal), CD3E (T cells), CD68 (macrophages), ACTA2 (smooth muscle), PECAM1 (endothelial) | MS4A1 (B cells), ESR1, PGR, ERBB2, MKI67, GATA3 |
 
-Viv draws at most 6 channels per image layer. To see a gene that isn't preset, choose it from a channel's name dropdown in the **Marker genes** group, then adjust that channel's contrast sliders. To see the markers clearly in the overview, untick **Outlines** in the Cells card and the **Morphology** group in the Images card. Channel intensities show relative transcript density, and each gene's contrast is shared across sections.
+Viv draws at most 6 channels per image layer. To see a gene that isn't preset, choose it from a channel's dropdown in the **Marker genes** card (or **ADD CHANNEL**), then adjust that channel's contrast slider. To see the markers clearly in the overview, hide the **Cells** and **morphology_focus** cards. Channel intensities show relative transcript density, and each gene's contrast is shared across sections.
 
 ## Input files
 
@@ -450,11 +468,11 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 
 ## How it works
 
-**Shared controller.** One `layerControllerBeta` view and all spatial views are linked with meta coordination. Each dataset's files get `coordinationValues.fileUid` set to `image` or `segmentation`, so one layer definition matches every dataset.
+**Shared controller.** One `layerControllerBeta` view and all spatial views are linked with meta coordination. `viewer.html` rebuilds the datasets and layers from the SpatialData descriptions when it loads: every file gets `coordinationValues.fileUid` set to its element name (`morphology_focus`, `labels/cell_labels`, …), so one layer definition matches every dataset.
 
 **Independent cameras.** Each panel gets its own coordination scope for `spatialTargetX`, `spatialTargetY` and `spatialZoom`.
 
-**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and the layer panel edits the shared layer settings. A panel is mounted only while it is near the visible part of the page, with at most 14 at once (`MAX_LIVE`). When it scrolls away it is unmounted, its WebGL context is released straight away (browsers otherwise keep it until garbage collection), and its camera is remembered. Vitessce doesn't report pan and zoom through `onConfigChange`, so another invisible plugin view (`CameraReport`) reads each panel's camera with `useCoordination`. Layer changes in the layer panel (visibility, colors, contrast, opacity, the metric colouring) are copied into the running panels without reloading them: each panel's config has small invisible plugin views (`LayerSync`) that set the same values in that panel's Vitessce state, so the panel only redraws. A plugin view can be linked to one scope per setting, so there is one `LayerSync` view per scope name. Their grid items are hidden with CSS (`:has(.qc-hidden-view)`), so they don't cover the image or catch the mouse. Changes to the layer structure, such as adding a channel, would remount the panels; the layer panel doesn't make any.
+**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and the layer controller edits the shared layer settings. A panel is mounted only while it is near the visible part of the page, with at most 14 at once (`MAX_LIVE`). When it scrolls away it is unmounted, its WebGL context is released straight away (browsers otherwise keep it until garbage collection), and its camera is remembered. Vitessce doesn't report pan and zoom through `onConfigChange`, so another invisible plugin view (`CameraReport`) reads each panel's camera with `useCoordination`. Layer changes in the layer controller (visibility, colors, contrast, opacity, the metric colouring) are copied into the running panels without reloading them: each panel's config has small invisible plugin views (`LayerSync`) that set the same values in that panel's Vitessce state, so the panel only redraws. A plugin view can be linked to one scope per setting, so there is one `LayerSync` view per scope name. Their grid items are hidden with CSS (`:has(.qc-hidden-view)`), so they don't cover the image or catch the mouse. Changes to the layer structure, such as adding a channel with **ADD CHANNEL**, remount the panels.
 
 **Sort panel.** vitessce.io can't host custom controls, so `viewer.html` embeds the Vitessce React component and adds the sort panel and grid around it. A re-sort only reorders the panels on the page, so nothing reloads.
 
