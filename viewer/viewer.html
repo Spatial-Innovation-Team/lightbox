@@ -16,10 +16,20 @@
   .qc-left .qc-controller { flex: 1; }
   .qc-resize { position: sticky; top: 8px; z-index: 56; flex: none; width: 8px; height: calc(100vh - 16px); margin: 0 -6px;
                cursor: col-resize; touch-action: none; }
-  .qc-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; border-radius: 1px; }
+  .qc-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; border-radius: 1px; background: #2c2c2c; }
+  .qc-resize::before { content: ''; position: absolute; top: calc(50% - 14px); left: 2px; width: 4px; height: 28px; border-radius: 2px;
+                       background: #4a4a4a; }
   .qc-resize:hover::after, .qc-resize:focus-visible::after, .qc-resize.qc-dragging::after { background: #6a8fb8; }
+  .qc-resize:hover::before, .qc-resize.qc-dragging::before { background: #6a8fb8; }
   .qc-resize:focus-visible { outline: none; }
   .qc-toolbar-end { margin-left: auto; display: flex; }
+  .qc-pill-pair { display: flex; gap: 4px; pointer-events: auto; }
+  .qc-pill:disabled { opacity: .4; cursor: default; }
+  .qc-level { display: grid; grid-template-columns: 1.6em 1fr 24px; gap: 4px; align-items: center; }
+  .qc-level-n { color: #999; font-variant-numeric: tabular-nums; }
+  .qc-level-remove, .qc-level-add { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 3px;
+                                     color: #ccc; background: none; border: 1px solid #4a4a4a; border-radius: 999px; cursor: pointer; font: inherit; }
+  .qc-level-add { align-self: flex-start; padding: 3px 8px; margin-top: 2px; }
   .qc-icon-pill { padding: 7px 9px; }
   .qc-icon-pill[aria-pressed="false"] .qc-line-icon { color: #8a8a8a; }
   /* Graph cards: only the graph; the settings sit behind a gear that shows on hover or keyboard focus. */
@@ -33,6 +43,17 @@
   .qc-popover.qc-card-popover { left: auto; right: 0; top: calc(100% + 4px); width: min(300px, calc(var(--qc-right-w, 380px) - 32px)); min-width: 220px; }
   .qc-card-popover .qc-popover-body > * { min-width: 0; }
   .qc-axis-label { margin-top: 2px; color: #bbb; font-size: 11px; text-align: center; }
+  .qc-side-heading { margin: 4px 0 6px; color: #ddd; font: 600 13px system-ui, sans-serif; }
+  .qc-charts .qc-side-heading { margin-top: 14px; }
+  .qc-height-handle { height: 7px; margin: 0 -6px; cursor: ns-resize; touch-action: none; position: relative; }
+  .qc-height-handle::after { content: ''; position: absolute; left: calc(50% - 14px); top: 2px; width: 28px; height: 3px;
+                             border-radius: 2px; background: #3a3a3a; }
+  .qc-height-handle:hover::after, .qc-height-handle:focus-visible::after { background: #6a8fb8; }
+  .qc-height-handle:focus-visible { outline: none; }
+  .qc-swatches { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .qc-swatch-button { width: 18px; height: 18px; padding: 0; border: 1px solid #555; border-radius: 999px; cursor: pointer; }
+  .qc-swatch-button[aria-checked="true"] { outline: 2px solid #eee; outline-offset: 1px; }
+  .qc-swatches input[type="color"] { width: 26px; height: 20px; padding: 0; background: none; border: 1px solid #555; border-radius: 4px; }
   /* Toolbar: sticky row of pill buttons; dark version of the light reference (same shape, thin border, line icons).
      The row itself is invisible (no background, border or shadow) and lets clicks through to the panels underneath;
      only the pills and their popovers float over the content and take the mouse. */
@@ -46,9 +67,6 @@
   .qc-pill:hover, .qc-pill[aria-expanded="true"] { background: #2a2a2a; border-color: #6a6a6a; }
   .qc-pill:focus-visible { outline: 2px solid #9ec5fe; outline-offset: 2px; }
   .qc-pill .qc-line-icon { flex: none; color: #cfcfcf; }
-  .qc-pill .qc-line-icon:last-child { color: #888; margin-left: -2px; }
-  .qc-pill-label { color: #e6e6e6; }
-  .qc-pill-hint { overflow: hidden; margin-left: -4px; color: #9a9a9a; text-overflow: ellipsis; }
   .qc-popover { position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; min-width: 260px; padding: 4px;
                 background: #262626; border: 1px solid #4a4a4a; border-radius: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
   .qc-popover .qc-sort { background: none; }
@@ -60,15 +78,16 @@
                            font: inherit; font-size: 12px; cursor: pointer; }
   .qc-columns input { flex: 1; accent-color: #9ec5fe; }
   .qc-columns output { width: 1.2em; text-align: right; font-variant-numeric: tabular-nums; }
-  .qc-group { margin-bottom: 10px; }
-  .qc-group .qc-group { margin: 0 0 8px 14px; }
-  .qc-group-head { display: flex; gap: 8px; align-items: baseline; width: 100%; margin: 0 0 6px; padding: 5px 8px;
-                   color: #eee; background: #262626; border: 0; border-left: 3px solid #9ec5fe; border-radius: 3px;
-                   font: 600 14px system-ui, sans-serif; text-align: left; cursor: pointer; }
-  .qc-group .qc-group .qc-group-head { background: #1f1f1f; border-left-color: #6b8fb8; font-size: 13px; }
-  .qc-group-head .qc-caret { display: inline-block; width: 1em; color: #aaa; }
+  .qc-group { margin-bottom: 6px; }
+  .qc-group .qc-group { margin: 0 0 4px 16px; }
+  .qc-group-head { display: flex; gap: 6px; align-items: center; width: 100%; margin: 0 0 4px; padding: 3px 2px; color: #ddd;
+                   background: none; border: 0; font: 600 13px system-ui, sans-serif; text-align: left; cursor: pointer; }
+  .qc-group .qc-group .qc-group-head { font-weight: 500; color: #ccc; }
+  .qc-group-head:focus-visible { outline: 1px dotted #888; }
+  .qc-group-head .qc-caret { display: flex; color: #999; transition: transform .12s; }
+  .qc-group-head[aria-expanded="true"] .qc-caret { transform: rotate(90deg); }
   .qc-group-head .qc-col { color: #999; font-weight: 400; }
-  .qc-group-head .qc-count { margin-left: auto; color: #aaa; font-weight: 400; font-size: 12px; }
+  .qc-group-head .qc-count { margin-left: 18px; color: #888; font-weight: 400; font-size: 12px; }
   .qc-grid { min-width: 0; display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
   .qc-controller { flex: 1; min-height: 0; overflow: auto; border-radius: 4px; }
   .qc-cell { min-width: 0; }
@@ -152,8 +171,7 @@
                          border: 1px solid #555; border-radius: 3px; font: inherit; }
   .qc-picker-list li.qc-combined { color: #f4b183; }
   .qc-filter .qc-hint { margin: 3px 0; }
-  .qc-histbox { margin-bottom: 8px; padding: 6px; background: #1b1b1b; border-left: 3px solid var(--c);
-                border-radius: 3px; outline: 1px solid transparent; }
+  .qc-histbox { margin-bottom: 8px; padding: 6px 6px 0; background: #1b1b1b; border-radius: 3px; }
   .qc-swatch { flex: 0 0 10px; height: 10px; background: var(--c); border-radius: 2px; }
   .qc-picker { position: relative; flex: 1; min-width: 0; }
   .qc-picker input { box-sizing: border-box; width: 100%; padding: 2px 5px; color: #eee; background: #333;
@@ -165,7 +183,8 @@
   .qc-picker-list li:hover, .qc-picker-list li[aria-selected="true"] { background: #3d4a5c; }
   .qc-picker-list li.qc-shown, .qc-picker-list li.qc-none { color: #999; }
   .qc-hist { display: block; width: 100%; cursor: ew-resize; touch-action: none; }
-  .qc-hist:focus { outline: 1px dotted #888; }
+  .qc-hist:focus { outline: none; }
+  .qc-hist:focus-visible { outline: 1px dotted #888; }
   .qc-rule { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 3px; color: #aaa; font-size: 12px; }
   .qc-rule select { padding: 1px 2px; color: #eee; background: #333; border: 1px solid #555; border-radius: 3px; font: inherit; }
   .qc-num input { width: 70px; margin-left: 3px; padding: 1px 4px; color: #eee; background: #333; border: 1px solid #555;
@@ -179,7 +198,7 @@
   .qc-panel-title > span:not(.qc-title-text) { flex: none; white-space: pre; }
   .qc-bubbles { position: relative; margin-top: 6px; }
   .qc-bubbles canvas { display: block; width: 100%; }
-  .qc-bubbles { margin-bottom: 8px; padding: 6px; background: #1b1b1b; border-radius: 3px; }
+  .qc-bubbles { margin-bottom: 8px; padding: 6px 6px 0; background: #1b1b1b; border-radius: 3px; }
   .qc-chart-key { display: flex; gap: 3px; align-items: center; min-width: 0; }
   .qc-chart-key select { flex: 1; min-width: 0; padding: 1px 2px; color: #eee; background: #333; border: 1px solid #555;
                          border-radius: 3px; font: inherit; }
@@ -767,7 +786,12 @@ function loseContext(canvas) {
 
 // Vitessce measures its grids only on window resize. When panels or sidebars change size without one (sidebar
 // resized or hidden), a single resize event per frame lets every Vitessce instance pick up its new width and height.
-const SETTLE_SIZE_MS = 250;
+// Vitessce's grid: rowHeight = (height - 2 * padding - (rows - 1) * margin) / rows, with padding 10 and margin 5. The
+// panels' hidden helper views add a second row, so this is the height that gives the first row `rowHeight`.
+function gridHeight(config, rowHeight) {
+  const rows = Math.max(1, ...config.layout.map(v => v.y + v.h));
+  return rows * rowHeight + 2 * 10 + (rows - 1) * 5;
+}
 let resizeFrame = 0;
 function requestVitessceResize() {
   if (resizeFrame) return;
@@ -779,15 +803,7 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, cappe
   const [width, setWidth] = React.useState(0);
   // After the new size is rendered, let Vitessce re-measure its width.
   React.useEffect(() => { if (width) requestVitessceResize(); }, [width]);
-  // Vitessce keeps the rowHeight it mounted with, so a drawn panel is remounted once its size has settled (SETTLE_SIZE_MS
-  // after the last change: a sidebar resized or shown/hidden, sections per row, the window), and only if it changed.
-  const [settled, setSettled] = React.useState(0);
-  React.useEffect(() => {
-    if (!width) return undefined;
-    const timer = setTimeout(() => setSettled(width), SETTLE_SIZE_MS);
-    return () => clearTimeout(timer);
-  }, [width]);
-  const sizeKey = Math.round(settled || width);
+
   React.useEffect(() => {
     const el = ref.current;
     const io = new IntersectionObserver(([entry]) => onVisible(section.uid, entry.isIntersecting), { rootMargin: '200px' });
@@ -800,7 +816,7 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, cappe
   const config = React.useMemo(() => live && width > 0
     ? sectionConfig(base, section, layers, cameras.get(section.uid) || fitCamera(section, width, height), layerRevision) : null,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [live, width > 0, layerRevision, sizeKey]);
+  [live, width > 0, layerRevision, cols]);
   React.useEffect(() => {
     const el = ref.current;
     const mo = new MutationObserver(records => records.forEach(r => r.removedNodes.forEach(n => {
@@ -820,8 +836,10 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, cappe
     e('div', { className: 'qc-panel-title', title }, e('span', { className: 'qc-title-text' }, title), e(SectionCount, { sid: section.sid })),
     e('div', { className: 'qc-panel', ref },
       // rowHeight instead of height: the panel shows the first grid row, minus the grid's 10 px margin.
-      // key: Vitessce copies rowHeight into its own state once, so a new settled size needs a new instance.
-      config ? e(Vitessce, { key: sizeKey, config, rowHeight: height - 10, theme: 'dark', pluginViewTypes, pluginFileTypes: filterFileTypes })
+      // The panel stays mounted when its size changes (sidebar shown/hidden or resized, window): Vitessce copies a
+      // rowHeight prop into its state only once, but recomputes the row height whenever the height prop changes, so
+      // the height is given that yields a first-row height of the panel minus the grid margin.
+      config ? e(Vitessce, { config, height: gridHeight(config, height - 10), theme: 'dark', pluginViewTypes, pluginFileTypes: filterFileTypes })
         : e('div', { className: 'qc-panel-idle' }, capped
           ? `Not drawn: browsers show at most ${MAX_LIVE} panels at once. Use fewer sections per row.`
           : 'Scroll here to load')));
@@ -859,7 +877,10 @@ const EXCLUDED_PATH = ['QC filter', 'excluded'];
 const EXCLUDED_COLOR = [255, 0, 255];
 const MAX_CATEGORIES = 20;
 const HIST_BINS = 100;
-const HIST_COLORS = ['#ff9f1c', '#2ec4f0', '#5fd068', '#ffd23f', '#c77dff', '#ff6b6b'];
+// Each histogram has its own colour (Okabe-Ito, colour-blind friendly); the excluded cells in the sections are drawn in
+// the colour of the histogram that excludes them.
+const HIST_COLORS = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#CC79A7', '#D55E00', '#0072B2'];
+const hexToRgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 // The cell label id: the first of these that is an integer column, else the table's instance key if it is one.
 const ID_COLUMN_NAMES = ['cell_labels', 'label', 'labels', 'label_id'];
 // Never offered as metrics (besides the id, instance key and region key columns).
@@ -1230,6 +1251,7 @@ function applyRule(name) {
       if (!mask) { mask = new Uint8Array(s.n); s.masks.set(name, mask); }
       s.ruleCounts.set(name, fillMask(mask, values, m, rule));
     }
+    if (values) dirtySections.add(s.sid); // colours can change even if the union of all rules does not
     combine(s);
   }
   schedulePush();
@@ -1301,18 +1323,28 @@ function pushSlice() {
 // The cell set values for a section's current excluded cells, built once per pushVersion and shared by every
 // viewer that shows the section (new objects per version, because Vitessce only redraws on new references).
 // null while nothing was ever excluded: the config's empty set is then already right.
+// One cell set per histogram, in that histogram's colour. Every excluded cell is in exactly one set: the active
+// histogram's if it excludes the cell, otherwise the first histogram in the list that does.
 function excludedSets(sid) {
   const s = filter.sections.get(sid);
   if (!s || s.status !== 'ready' || !s.pushVersion) return null;
   if (s.sets?.version === s.pushVersion) return s.sets;
   if (!s.idStrings) s.idStrings = Array.from(s.ids, String);
-  const set = [];
-  for (let i = 0; i < s.excluded.length; i++) if (s.excluded[i]) set.push([s.idStrings[i], null]);
+  const order = [...filter.hists].sort((a, b) => (b.id === filter.focus) - (a.id === filter.focus))
+    .filter(h => s.masks.has(h.metric));
+  const masks = order.map(h => s.masks.get(h.metric));
+  const sets = order.map(() => []);
+  const ex = s.excluded;
+  for (let i = 0; i < ex.length; i++) {
+    if (!ex[i]) continue;
+    for (let j = 0; j < masks.length; j++) if (masks[j][i]) { sets[j].push([s.idStrings[i], null]); break; }
+  }
+  const paths = order.map(h => [EXCLUDED_PATH[0], `histogram ${h.id}`]);
   s.sets = {
     version: s.pushVersion,
-    tree: { version: '0.1.3', datatype: 'obs', tree: [{ name: EXCLUDED_PATH[0], children: [{ name: EXCLUDED_PATH[1], set }] }] },
-    selection: set.length ? [EXCLUDED_PATH] : [],
-    color: [{ path: EXCLUDED_PATH, color: EXCLUDED_COLOR }],
+    tree: { version: '0.1.3', datatype: 'obs', tree: [{ name: EXCLUDED_PATH[0], children: order.map((h, j) => ({ name: paths[j][1], set: sets[j] })) }] },
+    selection: paths.filter((_, j) => sets[j].length),
+    color: order.map((h, j) => ({ path: paths[j], color: hexToRgb(h.color) })),
   };
   return s.sets;
 }
@@ -1420,13 +1452,31 @@ function addHist(afterId, metric) {
   const shown = shownMetrics();
   const name = metric || filter.order.find(n => !shown.has(n) && filter.metrics.get(n).kind !== 'skip' && !filter.metrics.get(n).combined);
   if (!name) return;
-  const hist = { id: nextHistId++, metric: name };
+  const used = new Set(filter.hists.map(h => h.color));
+  const hist = { id: nextHistId++, metric: name, color: HIST_COLORS.find(c => !used.has(c)) || HIST_COLORS[nextHistId % HIST_COLORS.length] };
   const at = afterId === null ? filter.hists.length : filter.hists.findIndex(h => h.id === afterId) + 1;
   filter.hists.splice(at, 0, hist);
   filter.focus = hist.id;
   ensureMetric(name);
   if (filter.metrics.get(name).kind !== 'loading' && filter.metrics.get(name).kind !== 'pending') applyRule(name);
   bumpUi();
+}
+
+// The active histogram (adjusted or clicked last). A cell excluded by several histograms takes the colour of the active
+// one, so changing it recolours every section that has such cells.
+function markAllDirty() { readySections().forEach(s => dirtySections.add(s.sid)); schedulePush(); }
+function setActiveHist(id) {
+  if (filter.focus === id) return;
+  filter.focus = id;
+  if (activeRules().length > 1) markAllDirty();
+  bumpUi();
+}
+function setHistColor(id, color) {
+  const hist = filter.hists.find(h => h.id === id);
+  if (!hist || hist.color === color) return;
+  hist.color = color;
+  markAllDirty();
+  bumpUiNow();
 }
 
 // Rules are remembered per metric, but only the metrics shown in a histogram are applied.
@@ -1440,7 +1490,7 @@ function removeHist(id) {
 
 function setHistMetric(id, name) {
   const other = filter.hists.find(h => h.metric === name);
-  if (other) { filter.focus = other.id; bumpUi(); return other.id; } // each metric is shown in one histogram only
+  if (other) { setActiveHist(other.id); return other.id; } // each metric is shown in one histogram only
   const hist = filter.hists.find(h => h.id === id);
   const old = hist.metric;
   hist.metric = name;
@@ -1471,6 +1521,40 @@ function flushRules() {
   const names = [...pendingRules];
   pendingRules.clear();
   names.forEach(name => applyRule(name));
+}
+
+// Graph heights, adjustable with a handle at a graph's bottom edge and remembered per graph (histograms per metric,
+// charts per position) in this browser.
+const GRAPH_HEIGHTS_KEY = 'qc-viewer-graph-heights';
+const GRAPH_MIN = 70, GRAPH_MAX = 420;
+let graphHeights = null;
+function useGraphHeight(key, fallback) {
+  if (!graphHeights) {
+    try { graphHeights = JSON.parse(localStorage.getItem(GRAPH_HEIGHTS_KEY) || '{}'); } catch { graphHeights = {}; }
+  }
+  const [height, setHeight] = React.useState(() => graphHeights[key] || fallback);
+  React.useEffect(() => setHeight(graphHeights[key] || fallback), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const update = h => {
+    const v = Math.round(Math.min(GRAPH_MAX, Math.max(GRAPH_MIN, h)));
+    graphHeights[key] = v;
+    setHeight(v);
+    try { localStorage.setItem(GRAPH_HEIGHTS_KEY, JSON.stringify(graphHeights)); } catch { /* kept for this page */ }
+  };
+  return [height, update];
+}
+function HeightHandle({ height, onHeight, label }) {
+  const drag = React.useRef(null);
+  return e('div', {
+    className: 'qc-height-handle', role: 'separator', tabIndex: 0, 'aria-orientation': 'horizontal', 'aria-label': label,
+    title: 'Drag to change the height', 'aria-valuenow': height,
+    onPointerDown: ev => { ev.stopPropagation(); ev.currentTarget.setPointerCapture(ev.pointerId); drag.current = { y: ev.clientY, h: height }; },
+    onPointerMove: ev => { if (drag.current) onHeight(drag.current.h + ev.clientY - drag.current.y); },
+    onPointerUp: () => { drag.current = null; },
+    onKeyDown: ev => {
+      if (ev.key === 'ArrowUp') onHeight(height - (ev.shiftKey ? 40 : 10));
+      if (ev.key === 'ArrowDown') onHeight(height + (ev.shiftKey ? 40 : 10));
+    },
+  });
 }
 
 function MetricPicker({ value, onPick }) {
@@ -1512,8 +1596,8 @@ function NumberInput({ value, onCommit, label }) {
     }));
 }
 
-const HIST_PAD = { left: 16, right: 4, top: 4, bottom: 27 };
-function Histogram({ m, rule, color, onRule, onFocus }) {
+const HIST_PAD = { left: 16, right: 4, top: 15, bottom: 27 };
+function Histogram({ m, rule, color, height, onRule, onFocus }) {
   const canvasRef = React.useRef(null);
   const [width, setWidth] = React.useState(0);
   const lastLine = React.useRef(rule.dir === 'above' ? 'max' : 'min');
@@ -1522,7 +1606,6 @@ function Histogram({ m, rule, color, onRule, onFocus }) {
     ro.observe(canvasRef.current);
     return () => ro.disconnect();
   }, []);
-  const height = 104;
   const plotW = Math.max(1, width - HIST_PAD.left - HIST_PAD.right);
   const toX = v => HIST_PAD.left + (Math.min(Math.max(v, m.lo), m.hi) - m.lo) / (m.hi - m.lo) * plotW;
   const toValue = x => {
@@ -1548,14 +1631,22 @@ function Histogram({ m, rule, color, onRule, onFocus }) {
       const lo = m.lo + b * (m.hi - m.lo) / HIST_BINS, hi = m.lo + (b + 1) * (m.hi - m.lo) / HIST_BINS;
       const out = (rule.dir !== 'above' && hi <= rule.min) || (rule.dir !== 'below' && lo >= rule.max && rule.max < m.max);
       const h = Math.max(1, Math.sqrt(c / peak) * plotH);
-      ctx.fillStyle = out ? '#ff00ff' : '#9aa4b1';
+      ctx.fillStyle = out ? color : '#9aa4b1';
       ctx.fillRect(HIST_PAD.left + b * binW, HIST_PAD.top + plotH - h, Math.max(1, binW - 0.5), h);
     }
-    ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.strokeStyle = color;
+    ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.strokeStyle = '#e6e6e6';
     const lines = rule.dir === 'both' ? ['min', 'max'] : [rule.dir === 'below' ? 'min' : 'max'];
+    ctx.font = '10px system-ui, sans-serif'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#e6e6e6';
     for (const line of lines) {
       const x = Math.round(toX(rule[line])) + 0.5;
       ctx.beginPath(); ctx.moveTo(x, HIST_PAD.top); ctx.lineTo(x, HIST_PAD.top + plotH); ctx.stroke();
+      // The threshold value on top of its line; with two lines, min to the left of its line and max to the right.
+      const text = fmt(rule[line]), w = ctx.measureText(text).width;
+      const align = rule.dir === 'both' ? (line === 'min' ? 'right' : 'left') : 'center';
+      let tx = align === 'right' ? x + 3 : align === 'left' ? x - 3 : x;
+      const left = align === 'right' ? tx - w : align === 'left' ? tx : tx - w / 2;
+      tx += Math.max(0, HIST_PAD.left - left) - Math.max(0, left + w - (width - 24)); // keep clear of the edges and the gear
+      ctx.textAlign = align; ctx.fillText(text, tx, HIST_PAD.top - 2);
     }
     ctx.setLineDash([]);
     ctx.fillStyle = '#999'; ctx.font = '10px system-ui, sans-serif'; ctx.textBaseline = 'bottom';
@@ -1600,12 +1691,13 @@ function Histogram({ m, rule, color, onRule, onFocus }) {
 function HistBox({ hist, index, canRemove, missing, onCombine }) {
   const m = filter.metrics.get(hist.metric);
   const rule = filter.rules.get(hist.metric);
-  const color = HIST_COLORS[index % HIST_COLORS.length];
+  const color = hist.color;
   const ref = React.useRef(null);
   const focused = filter.focus === hist.id;
   React.useEffect(() => { if (focused) ref.current.scrollIntoView({ block: 'nearest' }); }, [focused]);
   const nMetric = readySections().reduce((sum, s) => sum + (s.ruleCounts.get(hist.metric) || 0), 0);
-  const focus = () => { if (filter.focus !== hist.id) { filter.focus = hist.id; bumpUi(); } };
+  const focus = () => setActiveHist(hist.id);
+  const [height, setHeight] = useGraphHeight(`hist:${hist.metric}`, 110);
   const onRule = (patch, final) => setRule(hist.metric, patch, final);
   const ready = m && (m.kind === 'num' || m.kind === 'cat');
   const excludedText = ready ? `${hist.metric}: ${count(nMetric)} cells excluded` : hist.metric;
@@ -1625,10 +1717,12 @@ function HistBox({ hist, index, canRemove, missing, onCombine }) {
         }), ` ${c} `, e('span', { className: 'qc-muted' }, count(m.catCounts[i]))))),
       e('div', { className: 'qc-axis-label' }, hist.metric));
   } else {
-    body = e(Histogram, { m, rule, color, onRule, onFocus: focus });
+    body = e(React.Fragment, null,
+      e(Histogram, { m, rule, color, height, onRule, onFocus: focus }),
+      e(HeightHandle, { height, onHeight: setHeight, label: `Height of the ${hist.metric} histogram` }));
   }
   return e('div', {
-    ref, className: 'qc-histbox qc-card', style: { '--c': color, outlineColor: focused ? color : 'transparent' },
+    ref, className: `qc-histbox qc-card${focused ? ' qc-active' : ''}`, style: { '--c': color },
     onPointerDown: focus, title: excludedText,
   },
     e(CardSettings, { label: `Settings: ${hist.metric}` }, close => [
@@ -1644,6 +1738,14 @@ function HistBox({ hist, index, canRemove, missing, onCombine }) {
         rule.dir !== 'below' && e(NumberInput, { label: 'max', value: rule.max, onCommit: v => onRule({ max: v }, true) })),
       m?.kind === 'cat' && e('p', { key: 't', className: 'qc-hint' }, 'Ticked = excluded. Cells without a value are never excluded.'),
       ready && e('p', { key: 'n', className: 'qc-hint' }, `excluded by ${hist.metric}: ${count(nMetric)} cells`),
+      e('label', { key: 'cl' }, 'Colour'),
+      e('div', { key: 'co', className: 'qc-swatches', role: 'radiogroup', 'aria-label': 'Colour' },
+        HIST_COLORS.map(c => e('button', {
+          key: c, type: 'button', role: 'radio', 'aria-checked': c === color, 'aria-label': c, title: c,
+          className: 'qc-swatch-button', style: { background: c }, onClick: () => setHistColor(hist.id, c),
+        })),
+        e('input', { type: 'color', value: color, 'aria-label': 'Other colour', title: 'Other colour',
+                     onChange: ev => setHistColor(hist.id, ev.target.value.toUpperCase()) })),
       e('div', { key: 'b', className: 'qc-popover-row' },
         e('button', { type: 'button', onClick: () => { addHist(hist.id); close(); } }, '+ Add histogram'),
         e('button', { type: 'button', disabled: !canRemove, onClick: () => { removeHist(hist.id); close(); } }, '− Remove')),
@@ -1892,7 +1994,8 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
   const xKey = resolveKey(chart.x, groupColumn), yKey = resolveKey(chart.y, groupColumn), cKey = resolveKey(chart.color, groupColumn);
   const X = keyData(xKey, sections, rowsBySid), Y = keyData(yKey, sections, rowsBySid), C = keyData(cKey, sections, rowsBySid);
 
-  const height = 172, pad = { left: 50, right: 8, top: 8, bottom: 28 };
+  const [height, setHeight] = useGraphHeight(`chart:${chart.id}`, 172);
+  const pad = { left: 50, right: 8, top: 8, bottom: 28 };
   const plotW = Math.max(1, width - pad.left - pad.right), plotH = height - pad.top - pad.bottom;
   const unit = (d, v) => (d.log ? (Math.log10(Math.max(v, d.lo)) - Math.log10(d.lo)) / (Math.log10(d.hi) - Math.log10(d.lo))
     : (v - d.lo) / (d.hi - d.lo || 1));
@@ -1981,7 +2084,7 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
       xKey !== 'kept' && e('div', null, `x · ${keyLabel(xKey)}: ${show(xKey, b.xv)}`),
       e('div', null, `y · ${keyLabel(yKey)}: ${show(yKey, b.yv)}`),
       colourLine && e('div', null, `colour · ${colourLine}`),
-      rules.map(metricName => e('div', { key: metricName, className: 'qc-tip-line', style: { color: '#ff7bff' } },
+      rules.map(metricName => e('div', { key: metricName, className: 'qc-tip-line', style: { color: filter.hists.find(h => h.metric === metricName)?.color || '#ff7bff' } },
         `${ruleText(metricName)}: −${count(b.s.ruleCounts.get(metricName))}`)),
       e('div', { className: 'qc-muted' }, 'click: show this section'));
   })();
@@ -2012,6 +2115,7 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
       // and click events can fall on different sides of the hit tolerance.
       onClick: ev => { const sid = hover?.sid ?? hit(ev)?.b.s.sid; if (sid) onReveal?.(sid); },
     }),
+    e(HeightHandle, { height, onHeight: setHeight, label: 'Height of the chart' }),
     // Colour key only (axes are labelled in the chart; size is explained in the settings and the tooltip).
     legend && e('div', { className: 'qc-sections-legend' }, legend),
     tip);
@@ -2024,6 +2128,7 @@ function SectionsCharts({ sections, groupColumn, groupColumns, rowsBySid, onReve
   groupColumnsList = groupColumns;
   const [charts, setCharts] = React.useState(() => [{ id: 0, ...DEFAULT_CHART }]);
   return e('div', { className: 'qc-charts' },
+    e('h2', { className: 'qc-side-heading' }, 'Control biological signal'),
     charts.map(chart => e(SectionsChart, {
       key: chart.id, chart, sections, groupColumn, rowsBySid, onReveal, canRemove: charts.length > 1,
       onChange: patch => setCharts(cs => cs.map(c => (c.id === chart.id ? { ...c, ...patch } : c))),
@@ -2042,6 +2147,7 @@ function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal }) {
   return e('section', { className: 'qc-filter', 'aria-label': 'Filter cells' },
     combining && e(CombinePanel, { onClose: () => setCombining(false) }),
     // Only while the tables are being opened.
+    e('h2', { className: 'qc-side-heading' }, 'Filter cells'),
     loading > 0 && e('p', { className: 'qc-hint' }, `Opening cell tables ${sections.length - loading}/${sections.length}…`),
     filter.hists.map((h, i) => e(HistBox, {
       key: h.id, hist: h, index: i, canRemove: filter.hists.length > 1, missing,
@@ -2076,25 +2182,40 @@ function groupColumns(rows) {
   });
 }
 
-// The grouping and the sections per row are kept in the URL (?group=<column>&then=<column>&cols=<n>), so they survive
-// a reload and can be shared.
+// The grouping levels and the sections per row are kept in the URL (?group=<level 1>&then=<level 2>,<level 3>&cols=<n>),
+// so they survive a reload and can be shared; links with one `then` column work as before.
 function readGrouping(columns) {
   const params = new URLSearchParams(window.location.search);
-  const first = columns.includes(params.get('group')) ? params.get('group') : '';
-  const second = first && columns.includes(params.get('then')) && params.get('then') !== first ? params.get('then') : '';
+  const wanted = [params.get('group'), ...params.getAll('then').flatMap(t => t.split(','))];
+  const levels = [];
+  for (const c of wanted) {
+    if (!c || !columns.includes(c) || levels.includes(c)) break;
+    levels.push(c);
+  }
   const n = Number.parseInt(params.get('cols'), 10);
   const cols = n >= MIN_COLUMNS && n <= MAX_COLUMNS ? n : DEFAULT_COLUMNS;
-  return { first, second, cols };
+  return { levels, cols };
 }
 
-function writeGrouping({ first, second, cols }) {
+function writeGrouping({ levels, cols }) {
   const url = new URL(window.location.href);
   ['group', 'then', 'cols'].forEach(key => url.searchParams.delete(key));
-  if (first) url.searchParams.set('group', first);
-  if (first && second) url.searchParams.set('then', second);
+  if (levels[0]) url.searchParams.set('group', levels[0]);
+  if (levels.length > 1) url.searchParams.set('then', levels.slice(1).join(','));
   if (cols !== DEFAULT_COLUMNS) url.searchParams.set('cols', cols);
   window.history.replaceState(null, '', url);
 }
+
+// Nested groups, one level per grouping column. A group's key is the path of values (joined with \u0000), so the
+// collapsed state of a group doesn't depend on the other groups.
+function groupTree(items, levels, rowOf, prefix = '') {
+  const [column, ...rest] = levels;
+  return splitBy(items, column, rowOf).map(g => {
+    const key = prefix ? `${prefix}\u0000${g.key}` : g.key;
+    return { key, value: g.key, column, items: g.items, sub: rest.length ? groupTree(g.items, rest, rowOf, key) : null };
+  });
+}
+const allGroupKeys = groups => groups.flatMap(g => [g.key, ...(g.sub ? allGroupKeys(g.sub) : [])]);
 
 const naturalCompare = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
 
@@ -2121,6 +2242,10 @@ const LINE_ICONS = { // Lucide-style outline icons (24 x 24, stroke only)
   group: ['M12 2 2 7l10 5 10-5-10-5Z', 'm2 17 10 5 10-5', 'm2 12 10 5 10-5'],
   grid: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M14 14h7v7h-7z', 'M3 14h7v7H3z'],
   chevron: ['m6 9 6 6 6-6'],
+  chevronRight: ['m9 18 6-6-6-6'],
+  plus: ['M5 12h14', 'M12 5v14'],
+  minus: ['M5 12h14'],
+  close: ['M18 6 6 18', 'm6 6 12 12'],
   panelLeft: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M9 3v18'],
   panelRight: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M15 3v18'],
   settings: ['M20 7h-9', 'M14 17H5', 'M14 7a3 3 0 1 0 -6 0a3 3 0 1 0 6 0', 'M20 17a3 3 0 1 0 -6 0a3 3 0 1 0 6 0'],
@@ -2170,48 +2295,52 @@ function CardSettings({ label, children }) {
 function Pill({ icon, label, hint, title, children }) {
   const [open, setOpen, ref] = usePopover();
   return e('div', { className: 'qc-pill-wrap', ref },
+    // Only the icon is shown; the name and the current value are in the tooltip.
     e('button', {
-      type: 'button', className: 'qc-pill', 'aria-expanded': open, 'aria-haspopup': 'dialog', title,
+      type: 'button', className: 'qc-pill qc-icon-pill', 'aria-expanded': open, 'aria-haspopup': 'dialog',
+      'aria-label': hint ? `${label}: ${hint}` : label, title: hint ? `${title || label}: ${hint}` : (title || label),
       onClick: () => setOpen(o => !o),
-    },
-      e(LineIcon, { name: icon }),
-      e('span', { className: 'qc-pill-label' }, hint ? `${label}:` : label),
-      hint && e('span', { className: 'qc-pill-hint' }, hint),
-      e(LineIcon, { name: 'chevron', size: 14 })),
+    }, e(LineIcon, { name: icon })),
     open && e('div', { className: 'qc-popover', role: 'dialog', 'aria-label': label }, children));
 }
 
 function Toolbar({ columns, grouping, onChange, onExpandAll, sidebars, onToggleSidebar }) {
   const current = React.useSyncExternalStore(subscribe, getSort);
-  const select = (value, onSelect, options, label) => e('select', { value, 'aria-label': label, onChange: ev => onSelect(ev.target.value) },
-    e('option', { value: '' }, 'none'),
-    options.map(c => e('option', { key: c, value: c }, c)));
   const sortMetric = metricOf(current.metric);
-  const groupHint = grouping.first ? `${grouping.first}${grouping.second ? ` → ${grouping.second}` : ''}` : 'none';
+  const { levels, cols } = grouping;
+  const setLevels = next => onChange({ ...grouping, levels: next });
+  const unused = columns.filter(c => !levels.includes(c));
   return e('div', { className: 'qc-groupbar', role: 'toolbar', 'aria-label': 'View' },
     e(IconPill, { icon: 'panelLeft', label: sidebars.left.open ? 'Hide layers' : 'Show layers', pressed: sidebars.left.open,
                   onClick: () => onToggleSidebar('left') }),
-    e(Pill, { icon: 'sort', label: 'Sort', hint: `${sortMetric?.label || current.metric} ${current.dir === 'asc' ? '↑' : '↓'}`, title: 'Sort sections' },
+    e(Pill, { icon: 'sort', label: 'Sort', title: 'Sort', hint: `${sortMetric?.label || current.metric} ${current.dir === 'asc' ? '↑' : '↓'}` },
       e(SortPanel)),
-    columns.length > 0 && e(Pill, { icon: 'group', label: 'Group', hint: groupHint, title: 'Group sections by sample metadata' },
+    columns.length > 0 && e(Pill, { icon: 'group', label: 'Group', title: 'Group by', hint: levels.length ? levels.join(' → ') : 'none' },
+      // One dropdown per level, numbered to show the hierarchy; + adds a level, × removes one.
       e('div', { className: 'qc-popover-body' },
-        e('label', null, 'Group by'),
-        select(grouping.first, first => onChange({ ...grouping, first, second: first === grouping.second ? '' : grouping.second }),
-          columns, 'Group by'),
-        e('label', null, 'then by'),
-        grouping.first
-          ? select(grouping.second, second => onChange({ ...grouping, second }), columns.filter(c => c !== grouping.first), 'Then by')
-          : e('select', { disabled: true, 'aria-label': 'Then by' }, e('option', null, 'none')),
-        grouping.first && e('div', { className: 'qc-popover-row' },
+        levels.map((col, i) => e('div', { key: i, className: 'qc-level' },
+          e('span', { className: 'qc-level-n' }, `${i + 1}.`),
+          e('select', {
+            value: col, 'aria-label': `Group level ${i + 1}`,
+            onChange: ev => setLevels(levels.map((c, k) => (k === i ? ev.target.value : c))),
+          }, [col, ...unused].map(c => e('option', { key: c, value: c }, c))),
+          e('button', { type: 'button', className: 'qc-level-remove', 'aria-label': `Remove level ${i + 1}`, title: 'Remove this level',
+                        onClick: () => setLevels(levels.filter((_, k) => k !== i)) }, e(LineIcon, { name: 'close', size: 14 })))),
+        unused.length > 0 && e('button', {
+          type: 'button', className: 'qc-level-add', 'aria-label': levels.length ? 'Add a level' : 'Group by a column', title: levels.length ? 'Add a level' : 'Group by a column',
+          onClick: () => setLevels([...levels, unused[0]]),
+        }, e(LineIcon, { name: 'plus', size: 14 }), levels.length ? '' : ' Group by'),
+        levels.length > 0 && e('div', { className: 'qc-popover-row' },
           e('button', { type: 'button', onClick: () => onExpandAll(true) }, 'Expand all'),
           e('button', { type: 'button', onClick: () => onExpandAll(false) }, 'Collapse all')))),
-    e(Pill, { icon: 'grid', label: 'Per row', hint: String(grouping.cols), title: 'Sections per row' },
-      e('div', { className: 'qc-popover-body' },
-        e('label', { htmlFor: 'qc-cols' }, 'Sections per row'),
-        e('div', { className: 'qc-popover-row qc-columns' },
-          e('input', { id: 'qc-cols', type: 'range', min: MIN_COLUMNS, max: MAX_COLUMNS, step: 1, value: grouping.cols,
-                       'aria-label': 'Sections per row', onChange: ev => onChange({ ...grouping, cols: Number(ev.target.value) }) }),
-          e('output', null, grouping.cols)))),
+    // Sections per row: two buttons, no popover.
+    e('div', { className: 'qc-pill-pair', role: 'group', 'aria-label': `Sections per row: ${cols}` },
+      e('button', { type: 'button', className: 'qc-pill qc-icon-pill', disabled: cols <= MIN_COLUMNS,
+                    title: `Sections per row: ${cols} – one fewer`, 'aria-label': `One fewer section per row (now ${cols})`,
+                    onClick: () => onChange({ ...grouping, cols: cols - 1 }) }, e(LineIcon, { name: 'minus' })),
+      e('button', { type: 'button', className: 'qc-pill qc-icon-pill', disabled: cols >= MAX_COLUMNS,
+                    title: `Sections per row: ${cols} – one more`, 'aria-label': `One more section per row (now ${cols})`,
+                    onClick: () => onChange({ ...grouping, cols: cols + 1 }) }, e(LineIcon, { name: 'plus' }))),
     sidebars.right.available && e('span', { className: 'qc-toolbar-end' },
       e(IconPill, { icon: 'panelRight', label: sidebars.right.open ? 'Hide filter cells' : 'Show filter cells',
                     pressed: sidebars.right.open, onClick: () => onToggleSidebar('right') })));
@@ -2270,9 +2399,10 @@ function ResizeHandle({ side, width, onWidth }) {
   });
 }
 
+// Minimal header: a chevron (turned down when open) and text, no box.
 function GroupHeader({ column, value, count, open, onToggle }) {
   return e('button', { type: 'button', className: 'qc-group-head', 'aria-expanded': open, onClick: onToggle },
-    e('span', { className: 'qc-caret' }, open ? '▾' : '▸'),
+    e('span', { className: 'qc-caret' }, e(LineIcon, { name: 'chevronRight', size: 14 })),
     e('span', null, e('span', { className: 'qc-col' }, `${column}: `), value),
     e('span', { className: 'qc-count' }, `${count} ${count === 1 ? 'section' : 'sections'}`));
 }
@@ -2348,25 +2478,20 @@ function App({ prepared, datasetRows }) {
     return next;
   });
   const rowOf = sec => datasetRows.get(sec.uid);
-  const groups = React.useMemo(() => {
-    if (!grouping.first) return null;
-    return splitBy(ordered, grouping.first, rowOf).map(g => ({
-      ...g, sub: grouping.second ? splitBy(g.items, grouping.second, rowOf) : null,
-    }));
+  const groups = React.useMemo(() => (grouping.levels.length ? groupTree(ordered, grouping.levels, rowOf) : null),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ordered, grouping]);
+    [ordered, grouping]);
   // Bubble chart click: open the section's group(s), then scroll its panel into view (which loads it) and flash it.
   const [reveal, setReveal] = React.useState(null);
   const rowsBySid = React.useMemo(() => new Map(rows.map(r => [r.uid, r])), [rows]);
   const revealSection = React.useCallback(sid => {
     const sec = sections.find(x => x.sid === sid);
-    if (sec && grouping.first) {
+    if (sec && grouping.levels.length) {
       const key = v => (v === undefined || v === '' ? MISSING : v);
-      const first = key(rowOf(sec)[grouping.first]);
+      const path = grouping.levels.map(c => key(rowOf(sec)[c]));
       setCollapsed(prev => {
         const next = new Set(prev);
-        next.delete(first);
-        if (grouping.second) next.delete(`${first}\u0000${key(rowOf(sec)[grouping.second])}`);
+        path.forEach((_, i) => next.delete(path.slice(0, i + 1).join('\u0000')));
         return next.size === prev.size ? prev : next;
       });
     }
@@ -2380,11 +2505,10 @@ function App({ prepared, datasetRows }) {
     void el.offsetWidth; // restart the animation
     el.classList.add('qc-flash');
   }, [reveal]);
-  const expandAll = open => setCollapsed(open || !groups ? new Set()
-    : new Set(groups.flatMap(g => [g.key, ...(g.sub || []).map(s => `${g.key}\u0000${s.key}`)])));
+  const expandAll = open => setCollapsed(open || !groups ? new Set() : new Set(allGroupKeys(groups)));
 
-  const shown = !groups ? ordered : groups.flatMap(g => collapsed.has(g.key) ? []
-    : g.sub ? g.sub.flatMap(s => collapsed.has(`${g.key}\u0000${s.key}`) ? [] : s.items) : g.items);
+  const visibleItems = gs => gs.flatMap(g => (collapsed.has(g.key) ? [] : g.sub ? visibleItems(g.sub) : g.items));
+  const shown = !groups ? ordered : visibleItems(groups);
   const live = new Set(ready ? shown.filter(sec => visible.has(sec.uid)).slice(0, MAX_LIVE).map(sec => sec.uid) : []);
   const rank = new Map(ordered.map((sec, i) => [sec.uid, i + 1])); // rank over all sections, also when grouped
 
@@ -2411,11 +2535,10 @@ function App({ prepared, datasetRows }) {
         cols: grouping.cols,
       });
     }));
-  const group = (key, column, value, items, body) => e('section', { key, className: 'qc-group' },
-    e(GroupHeader, { column, value, count: items.length, open: !collapsed.has(key), onToggle: () => toggle(key) }),
-    !collapsed.has(key) && body);
-  const content = !groups ? grid(ordered) : groups.map(g => group(g.key, grouping.first, g.key, g.items,
-    g.sub ? g.sub.map(s => group(`${g.key}\u0000${s.key}`, grouping.second, s.key, s.items, grid(s.items))) : grid(g.items)));
+  const renderGroups = gs => gs.map(g => e('section', { key: g.key, className: 'qc-group' },
+    e(GroupHeader, { column: g.column, value: g.value, count: g.items.length, open: !collapsed.has(g.key), onToggle: () => toggle(g.key) }),
+    !collapsed.has(g.key) && (g.sub ? renderGroups(g.sub) : grid(g.items))));
+  const content = !groups ? grid(ordered) : renderGroups(groups);
 
   return e(React.Fragment, null,
     e('div', { className: 'qc-page' },
@@ -2431,7 +2554,7 @@ function App({ prepared, datasetRows }) {
         content),
       filtering && sidebars.right.open && e(ResizeHandle, { side: 'right', width: sidebars.right.width, onWidth: width => setSide('right', { width }) }),
       filtering && e('aside', { className: 'qc-sidebar qc-right', 'aria-label': 'Filter cells', hidden: !sidebars.right.open, style: { width: sidebars.right.width } },
-        e(FilterPanel, { groupColumn: grouping.first, groupColumns: columns, rowsBySid, onReveal: revealSection }))),
+        e(FilterPanel, { groupColumn: grouping.levels[0] || '', groupColumns: columns, rowsBySid, onReveal: revealSection }))),
     e(CustomScorePanel, { rows: [...datasetRows.values()] }));
 }
 

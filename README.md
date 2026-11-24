@@ -170,15 +170,23 @@ The local and remote port numbers in `-L local:host:remote` can differ, for exam
 
 The page shows only what is needed; details are one click away (progressive disclosure).
 
-- **Toolbar** (top, transparent, stays in place while scrolling): pill buttons for **Sort**, **Group** and **Per row**
-  that open small popovers, plus two icon pills at the ends that hide or show the sidebars.
+- **Toolbar** (top, transparent, stays in place while scrolling): icon-only buttons; hover one for its name and
+  current value. **Sort** and **Group** open small popovers; **− / +** set the sections per row (1–8); the panel
+  icons at the two ends hide or show the sidebars.
+- **Group** popover: one dropdown per level, numbered 1., 2., 3., … to show the hierarchy; **+** adds a level and
+  **×** removes one. Group headers in the grid are just a chevron and text (`› study: Zenodo 17622242   12 sections`),
+  nested levels indented. The URL keeps the levels (`?group=study&then=tissue,treatment`).
 - **Left sidebar: layers.** Vitessce's layer controller (channels, contrast, colours, segmentation outlines and the
   filter highlight).
 - **Right sidebar: Filter cells** (when SpatialData is linked): the histograms and the section charts.
 - **Hide / show** a sidebar with the panel icon at the left or right end of the toolbar; the sections then use the
   freed width. **Resize** a sidebar by dragging the thin handle on its inner edge (or focus it and use ←/→), between
   220 and 640 px. Open/closed state and widths are remembered per set of sections in this browser (local storage).
-  Panels re-lay out once the new size has settled; their zoom is kept.
+  The section panels stay loaded: they are only re-laid out to their new size (panels pushed out of view are
+  unloaded as usual, at most 14 are drawn).
+- **Right sidebar headings:** **Filter cells** above the histograms and **Control biological signal** above the
+  section charts. Every graph's height can be changed with the small handle at its bottom edge (or focus it and use
+  ↑/↓); heights are remembered per histogram metric and per chart.
 - **Graphs show only the graph** with axis labels. Hover a graph (or focus it with Tab) to show a small gear in its
   top-right corner; it opens the graph's settings: the metric, exclude below/above/both, min/max, **+ / −** to add or
   remove a graph, **Combine metrics…**, and for section charts x, y and colour. Thresholds can still be set directly
@@ -243,9 +251,12 @@ Without any link the panel is hidden.
   boxes if it is only 0/1, and the combined exclusion. A cell missing any input (no value, or the column is missing
   in its section) gets no value and is never excluded by the combined metric. Combined metrics are stored in this
   browser (local storage) and come back after a reload; delete them in the same dialog.
-- **Highlight**: the union of all rules is drawn in magenta, filled, in every panel that is drawn. It is its own
-  `Cells` layer in the layer controller (the one without a colour square), so its eye and opacity slider hide or
-  fade it.
+- **Colours**: every histogram has its own colour (a colour-blind friendly palette by default; change it in the
+  histogram's settings with the swatches or the colour picker). Its excluded bars are filled with that colour, and
+  the cells it excludes are drawn in the same colour in every section. A cell excluded by several histograms takes the
+  colour of the active histogram (the one adjusted or clicked last), otherwise of the first one in the list that
+  excludes it. The highlight is its own `Cells` layer in the layer controller (the one without a colour square), so
+  its eye and opacity slider hide or fade it.
 - **Counts**: `excluded n/N` after each section's title, and in the bubble tooltips. Writing the decision to a file
   is not part of this version yet.
 - **Sections charts** (under the histograms): bubble charts with one bubble per section. **+ / −** add or remove
@@ -269,7 +280,8 @@ Without any link the panel is hidden.
 
 **How it is fast.** Thresholds are applied to typed arrays in the page, and the histogram and counts update every
 frame. The excluded cells reach Vitessce as a cell set per section (`additionalObsSets` of an extra segmentation
-channel, set by a hidden plugin view). Vitessce rebuilds a section's colour texture on every change (about 0.4 µs per
+channel, set by a hidden plugin view): one set per histogram, in its colour, with every excluded cell in exactly one
+set. Vitessce rebuilds a section's colour texture on every change (about 0.4 µs per
 cell), so changed sections are sent a slice per frame (about 100k cells), round-robin, and the histogram stays smooth
 while the panels catch up. Sections whose panel isn't drawn cost nothing until it is. Vitessce draws cells that belong to no set in grey, so the page patches that one line of the
 bitmask shader when it is compiled: in cell-set mode, cells without a set stay transparent. If a Vitessce update
