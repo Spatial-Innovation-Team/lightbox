@@ -22,8 +22,13 @@
   .qc-resize:hover::after, .qc-resize:focus-visible::after, .qc-resize.qc-dragging::after { background: #6a8fb8; }
   .qc-resize:hover::before, .qc-resize.qc-dragging::before { background: #6a8fb8; }
   .qc-resize:focus-visible { outline: none; }
-  .qc-toolbar-end { margin-left: auto; display: flex; }
-  .qc-pill-pair { display: flex; gap: 4px; pointer-events: auto; }
+  .qc-pill.qc-split-pill { padding: 0; gap: 0; cursor: default; }
+  .qc-split-pill button { display: flex; align-items: center; padding: 7px 9px; color: #cfcfcf; background: none; border: 0;
+                          border-radius: 999px; cursor: pointer; }
+  .qc-split-pill button:hover:not(:disabled) { color: #fff; }
+  .qc-split-pill button:disabled { opacity: .35; cursor: default; }
+  .qc-split-pill button:focus-visible { outline: 2px solid #9ec5fe; outline-offset: -2px; }
+  .qc-split-divider { width: 1px; height: 16px; background: #4a4a4a; }
   .qc-pill:disabled { opacity: .4; cursor: default; }
   .qc-level { display: grid; grid-template-columns: 1.6em 1fr 24px; gap: 4px; align-items: center; }
   .qc-level-n { color: #999; font-variant-numeric: tabular-nums; }
@@ -57,9 +62,12 @@
   /* Toolbar: sticky row of pill buttons; dark version of the light reference (same shape, thin border, line icons).
      The row itself is invisible (no background, border or shadow) and lets clicks through to the panels underneath;
      only the pills and their popovers float over the content and take the mouse. */
-  .qc-groupbar { position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-                 margin: -8px -8px 8px; padding: 10px 8px; background: none; border: 0; box-shadow: none;
+  .qc-groupbar { position: sticky; top: 0; z-index: 50; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px;
+                 align-items: center; margin: -8px -8px 8px; padding: 10px 8px; background: none; border: 0; box-shadow: none;
                  pointer-events: none; font: 13px system-ui, sans-serif; }
+  .qc-toolbar-start { display: flex; justify-content: flex-start; }
+  .qc-toolbar-center { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .qc-toolbar-end { display: flex; justify-content: flex-end; }
   .qc-pill-wrap { position: relative; pointer-events: auto; }
   .qc-pill { display: inline-flex; gap: 8px; align-items: center; max-width: 360px; padding: 7px 14px 7px 12px; color: #ddd;
              background: #212121; border: 1px solid #4a4a4a; border-radius: 999px; font: inherit; cursor: pointer;
@@ -93,9 +101,25 @@
   .qc-cell { min-width: 0; }
   /* LayerSync and CameraReport views have nothing to show; hide their grid items so they don't cover the image. */
   .react-grid-item:has(.qc-hidden-view) { display: none !important; pointer-events: none !important; }
+  /* Section panels are just the images: Vitessce's title bar (Spatial, options, download, help, close) and footer line
+     are hidden by their ARIA roles; the pan / lasso / recenter tools and the section's name (top right, beside the tools)
+     show only while the section is hovered. */
+  .qc-panel { position: relative; }
+  .qc-panel [role="banner"], .qc-panel [role="note"] { display: none !important; }
+  .qc-panel [role="main"] { padding: 0 !important; }
+  .qc-panel div:has(> button[title="click to recenter"]) { opacity: 0; transition: opacity .12s; }
+  .qc-cell:hover .qc-panel div:has(> button[title="click to recenter"]),
+  .qc-cell:focus-within .qc-panel div:has(> button[title="click to recenter"]) { opacity: 1; }
+  /* Vitessce's channel name legend in each image: also only on hover. */
+  .qc-panel [class*="channelNamesLegendContainer"] { opacity: 0; transition: opacity .12s; }
+  .qc-cell:hover .qc-panel [class*="channelNamesLegendContainer"] { opacity: 1; }
+  .qc-panel-hover { position: absolute; z-index: 5; top: 8px; right: 8px; max-width: calc(100% - 132px); display: flex; flex-direction: column;
+                    padding: 4px 8px; color: #eee; background: rgba(24, 24, 24, .88); border: 1px solid #3a3a3a; border-radius: 8px;
+                    font: 12px system-ui, sans-serif; white-space: nowrap; box-sizing: border-box; pointer-events: none;
+                    opacity: 0; transition: opacity .12s; }
+  .qc-cell:hover .qc-panel-hover { opacity: 1; }
+  .qc-panel-hover > span { overflow: hidden; text-overflow: ellipsis; }
   .qc-panel { aspect-ratio: 4 / 3; overflow: hidden; background: #111; border-radius: 4px; }
-  .qc-panel-title { padding: 2px 4px 4px; overflow: hidden; color: #eee; font: 13px system-ui, sans-serif;
-                    white-space: nowrap; text-overflow: ellipsis; }
   .qc-panel-idle { display: flex; height: 100%; padding: 0 10px; box-sizing: border-box; align-items: center;
                    justify-content: center; text-align: center; color: #666;
                    font: 12px system-ui, sans-serif; }
@@ -193,9 +217,7 @@
   .qc-muted { color: #888; }
   .qc-excl { color: #ff7bff; }
   /* Section titles: the name is shortened, the "excluded n/N" count after it always stays visible. */
-  .qc-panel-title { display: flex; }
   .qc-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .qc-panel-title > span:not(.qc-title-text) { flex: none; white-space: pre; }
   .qc-bubbles { position: relative; margin-top: 6px; }
   .qc-bubbles canvas { display: block; width: 100%; }
   .qc-bubbles { margin-bottom: 8px; padding: 6px 6px 0; background: #1b1b1b; border-radius: 3px; }
@@ -832,10 +854,10 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, cappe
       ...section.own, ...Object.fromEntries(CAMERA_TYPES.map(type => [type, { [scopes[type]]: values[type] }])) }));
     return () => cameraListeners.delete(section.uid);
   }, [section, cameras]);
-  return e('div', { className: 'qc-cell', id: `qc-section-${section.sid}` },
-    e('div', { className: 'qc-panel-title', title }, e('span', { className: 'qc-title-text' }, title), e(SectionCount, { sid: section.sid })),
+  // No header: the grid shows just the images. The section's name and "excluded n/N" appear on hover.
+  return e('div', { className: 'qc-cell', id: `qc-section-${section.sid}`, 'aria-label': title },
     e('div', { className: 'qc-panel', ref },
-      // rowHeight instead of height: the panel shows the first grid row, minus the grid's 10 px margin.
+      e('div', { className: 'qc-panel-hover', 'aria-hidden': true }, e('span', { className: 'qc-title-text' }, title), e(SectionCount, { sid: section.sid, bare: true })),
       // The panel stays mounted when its size changes (sidebar shown/hidden or resized, window): Vitessce copies a
       // rowHeight prop into its state only once, but recomputes the row height whenever the height prop changes, so
       // the height is given that yields a first-row height of the panel minus the grid margin.
@@ -2157,12 +2179,13 @@ function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal }) {
 }
 
 // " · excluded n/N" after a section's title.
-function SectionCount({ sid }) {
+function SectionCount({ sid, bare }) {
   React.useSyncExternalStore(subscribeFilter, getFilterVersion);
   const s = filter.sections.get(sid);
   if (!s || s.status === 'loading') return null;
-  if (s.status === 'none') return e('span', { className: 'qc-muted' }, ' · no cell table');
-  return e('span', { className: s.nExcluded ? 'qc-excl' : 'qc-muted' }, ` · excluded ${count(s.nExcluded)}/${count(s.n)}`);
+  const sep = bare ? '' : ' · ';
+  if (s.status === 'none') return e('span', { className: 'qc-muted' }, `${sep}no cell table`);
+  return e('span', { className: s.nExcluded ? 'qc-excl' : 'qc-muted' }, `${sep}excluded ${count(s.nExcluded)}/${count(s.n)}`);
 }
 
 // ---- Group by -------------------------------------------------------------------------------------------------
@@ -2310,40 +2333,45 @@ function Toolbar({ columns, grouping, onChange, onExpandAll, sidebars, onToggleS
   const { levels, cols } = grouping;
   const setLevels = next => onChange({ ...grouping, levels: next });
   const unused = columns.filter(c => !levels.includes(c));
+  // Sidebar toggles at the two edges; the controls centred between them.
   return e('div', { className: 'qc-groupbar', role: 'toolbar', 'aria-label': 'View' },
-    e(IconPill, { icon: 'panelLeft', label: sidebars.left.open ? 'Hide layers' : 'Show layers', pressed: sidebars.left.open,
-                  onClick: () => onToggleSidebar('left') }),
-    e(Pill, { icon: 'sort', label: 'Sort', title: 'Sort', hint: `${sortMetric?.label || current.metric} ${current.dir === 'asc' ? '↑' : '↓'}` },
-      e(SortPanel)),
-    columns.length > 0 && e(Pill, { icon: 'group', label: 'Group', title: 'Group by', hint: levels.length ? levels.join(' → ') : 'none' },
-      // One dropdown per level, numbered to show the hierarchy; + adds a level, × removes one.
-      e('div', { className: 'qc-popover-body' },
-        levels.map((col, i) => e('div', { key: i, className: 'qc-level' },
-          e('span', { className: 'qc-level-n' }, `${i + 1}.`),
-          e('select', {
-            value: col, 'aria-label': `Group level ${i + 1}`,
-            onChange: ev => setLevels(levels.map((c, k) => (k === i ? ev.target.value : c))),
-          }, [col, ...unused].map(c => e('option', { key: c, value: c }, c))),
-          e('button', { type: 'button', className: 'qc-level-remove', 'aria-label': `Remove level ${i + 1}`, title: 'Remove this level',
-                        onClick: () => setLevels(levels.filter((_, k) => k !== i)) }, e(LineIcon, { name: 'close', size: 14 })))),
-        unused.length > 0 && e('button', {
-          type: 'button', className: 'qc-level-add', 'aria-label': levels.length ? 'Add a level' : 'Group by a column', title: levels.length ? 'Add a level' : 'Group by a column',
-          onClick: () => setLevels([...levels, unused[0]]),
-        }, e(LineIcon, { name: 'plus', size: 14 }), levels.length ? '' : ' Group by'),
-        levels.length > 0 && e('div', { className: 'qc-popover-row' },
-          e('button', { type: 'button', onClick: () => onExpandAll(true) }, 'Expand all'),
-          e('button', { type: 'button', onClick: () => onExpandAll(false) }, 'Collapse all')))),
-    // Sections per row: two buttons, no popover.
-    e('div', { className: 'qc-pill-pair', role: 'group', 'aria-label': `Sections per row: ${cols}` },
-      e('button', { type: 'button', className: 'qc-pill qc-icon-pill', disabled: cols <= MIN_COLUMNS,
-                    title: `Sections per row: ${cols} – one fewer`, 'aria-label': `One fewer section per row (now ${cols})`,
-                    onClick: () => onChange({ ...grouping, cols: cols - 1 }) }, e(LineIcon, { name: 'minus' })),
-      e('button', { type: 'button', className: 'qc-pill qc-icon-pill', disabled: cols >= MAX_COLUMNS,
-                    title: `Sections per row: ${cols} – one more`, 'aria-label': `One more section per row (now ${cols})`,
-                    onClick: () => onChange({ ...grouping, cols: cols + 1 }) }, e(LineIcon, { name: 'plus' }))),
-    sidebars.right.available && e('span', { className: 'qc-toolbar-end' },
-      e(IconPill, { icon: 'panelRight', label: sidebars.right.open ? 'Hide filter cells' : 'Show filter cells',
-                    pressed: sidebars.right.open, onClick: () => onToggleSidebar('right') })));
+    e('div', { className: 'qc-toolbar-start' },
+      e(IconPill, { icon: 'panelLeft', label: sidebars.left.open ? 'Hide layers' : 'Show layers', pressed: sidebars.left.open,
+                    onClick: () => onToggleSidebar('left') })),
+    e('div', { className: 'qc-toolbar-center' },
+      e(Pill, { icon: 'sort', label: 'Sort', title: 'Sort', hint: `${sortMetric?.label || current.metric} ${current.dir === 'asc' ? '↑' : '↓'}` },
+        e(SortPanel)),
+      columns.length > 0 && e(Pill, { icon: 'group', label: 'Group', title: 'Group by', hint: levels.length ? levels.join(' → ') : 'none' },
+        // One dropdown per level, numbered to show the hierarchy; + adds a level, × removes one.
+        e('div', { className: 'qc-popover-body' },
+          levels.map((col, i) => e('div', { key: i, className: 'qc-level' },
+            e('span', { className: 'qc-level-n' }, `${i + 1}.`),
+            e('select', {
+              value: col, 'aria-label': `Group level ${i + 1}`,
+              onChange: ev => setLevels(levels.map((c, k) => (k === i ? ev.target.value : c))),
+            }, [col, ...unused].map(c => e('option', { key: c, value: c }, c))),
+            e('button', { type: 'button', className: 'qc-level-remove', 'aria-label': `Remove level ${i + 1}`, title: 'Remove this level',
+                          onClick: () => setLevels(levels.filter((_, k) => k !== i)) }, e(LineIcon, { name: 'close', size: 14 })))),
+          unused.length > 0 && e('button', {
+            type: 'button', className: 'qc-level-add', 'aria-label': levels.length ? 'Add a level' : 'Group by a column', title: levels.length ? 'Add a level' : 'Group by a column',
+            onClick: () => setLevels([...levels, unused[0]]),
+          }, e(LineIcon, { name: 'plus', size: 14 }), levels.length ? '' : ' Group by'),
+          levels.length > 0 && e('div', { className: 'qc-popover-row' },
+            e('button', { type: 'button', onClick: () => onExpandAll(true) }, 'Expand all'),
+            e('button', { type: 'button', onClick: () => onExpandAll(false) }, 'Collapse all')))),
+      // Sections per row: one split pill, + | −, no popover.
+      e('div', { className: 'qc-pill-wrap' },
+        e('div', { className: 'qc-pill qc-split-pill', role: 'group', 'aria-label': `Sections per row: ${cols}`, title: `Sections per row: ${cols}` },
+          e('button', { type: 'button', disabled: cols >= MAX_COLUMNS, title: `Sections per row: ${cols} – one more`,
+                        'aria-label': `One more section per row (now ${cols})`, onClick: () => onChange({ ...grouping, cols: cols + 1 }) },
+            e(LineIcon, { name: 'plus' })),
+          e('span', { className: 'qc-split-divider', 'aria-hidden': true }),
+          e('button', { type: 'button', disabled: cols <= MIN_COLUMNS, title: `Sections per row: ${cols} – one fewer`,
+                        'aria-label': `One fewer section per row (now ${cols})`, onClick: () => onChange({ ...grouping, cols: cols - 1 }) },
+            e(LineIcon, { name: 'minus' }))))),
+    e('div', { className: 'qc-toolbar-end' },
+      sidebars.right.available && e(IconPill, { icon: 'panelRight', label: sidebars.right.open ? 'Hide filter cells' : 'Show filter cells',
+                                                pressed: sidebars.right.open, onClick: () => onToggleSidebar('right') })));
 }
 
 // ---- Sidebars: left = layer controller, right = Filter cells; collapsible and resizable ------------------------

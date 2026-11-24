@@ -170,9 +170,12 @@ The local and remote port numbers in `-L local:host:remote` can differ, for exam
 
 The page shows only what is needed; details are one click away (progressive disclosure).
 
-- **Toolbar** (top, transparent, stays in place while scrolling): icon-only buttons; hover one for its name and
-  current value. **Sort** and **Group** open small popovers; **− / +** set the sections per row (1–8); the panel
-  icons at the two ends hide or show the sidebars.
+- **Toolbar** (top, transparent, stays in place while scrolling): icon-only buttons centred above the sections; hover
+  one for its name and current value. **Sort** and **Group** open small popovers; the **+ | −** pill adds or removes
+  one section per row (1–8). The panel icons at the left and right edges hide or show the sidebars.
+- **Sections are just the images.** No title line and no Vitessce title bar or footer. Hover a section to see its
+  name, rank and sort value, and `excluded n/N`, together with Vitessce's pan / lasso / recenter tools and the channel
+  legend.
 - **Group** popover: one dropdown per level, numbered 1., 2., 3., … to show the hierarchy; **+** adds a level and
   **×** removes one. Group headers in the grid are just a chevron and text (`› study: Zenodo 17622242   12 sections`),
   nested levels indented. The URL keeps the levels (`?group=study&then=tissue,treatment`).
@@ -257,7 +260,7 @@ Without any link the panel is hidden.
   colour of the active histogram (the one adjusted or clicked last), otherwise of the first one in the list that
   excludes it. The highlight is its own `Cells` layer in the layer controller (the one without a colour square), so
   its eye and opacity slider hide or fade it.
-- **Counts**: `excluded n/N` after each section's title, and in the bubble tooltips. Writing the decision to a file
+- **Counts**: `excluded n/N` when hovering a section, and in the bubble tooltips. Writing the decision to a file
   is not part of this version yet.
 - **Sections charts** (under the histograms): bubble charts with one bubble per section. **+ / −** add or remove
   charts; each has its own **x**, **y** and **colour**:
