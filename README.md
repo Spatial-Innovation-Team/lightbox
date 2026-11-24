@@ -18,6 +18,7 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 - **Same contrast everywhere**: channel windows are pooled over all sections, so panels are directly comparable
 - **Marker gene layer**: one transcript-density channel per gene, with the same controls as the other channels
 - **Cell outlines**: a `Cells` segmentation overlay
+- **Filter cells**: per-cell thresholds over all sections at once, read straight from each section's SpatialData table, with the excluded cells highlighted in every image
 
 Channel, contrast and zoom settings are kept when you re-sort or scroll a panel out of view and back.
 
@@ -32,6 +33,7 @@ It was built for [SegTraQ](https://github.com/LazDaria/SegTraQ) QC of 1 mm centr
 │   ├── slurm/export_array.sbatch   runs the export for every section on a SLURM cluster
 │   ├── slurm/serve.sbatch          serves the viewer from a SLURM compute node
 │   ├── build_vitessce.py           OME-TIFFs + ranking CSV → config.json, installs the viewer
+│   ├── link_spatialdata.py         links each SpatialData zarr into the data folder, for Filter cells
 │   ├── serve_cors.py               local file server with CORS and byte ranges
 │   └── check_render.py             optional headless render check
 ├── examples/
@@ -179,6 +181,87 @@ The bar above the sections has two dropdowns: **Group by** *column* **→ then b
 Panels, zoom, channels and colors are the same with or without grouping.
 
 To group by your own sample attributes, add them as columns to `section_ranking.csv`, for example `date`, `treatment` or `batch`.
+
+## Filter cells
+
+The **Filter cells** panel on the right sets per-cell thresholds, like the panel of the same name in the napari viewer
+[spatial_omics_qc_viewer](https://github.com/PMBio/spatial_omics_qc_viewer). **One rule set applies to all sections.**
+
+**Setup.** The panel reads each section's per-cell table straight from its SpatialData zarr (`tables/table/obs`), read
+only, with [zarrita](https://github.com/manzt/zarrita.js) (zarr v2 or v3). Link the zarrs into the served folder once:
+
+```bash
+python scripts/link_spatialdata.py samplesheet.csv data   # data/sdata/<uid> -> <path>, nothing is copied
+```
+
+The samplesheet needs `section` and `path` (the SpatialData zarr). Sections without a link, or whose table has no
+integer cell label column, show `no cell table` and are left out. The label id is the obs column `cell_labels` (or
+`label`, `labels`, `label_id`, or the table's integer instance key); it must match the ids in `<uid>_seg.ome.tif`.
+Without any link the panel is hidden.
+
+**Use.**
+
+- **Histogram**: all cells of all sections together. Click or drag to move the threshold; with the histogram focused,
+  **←/→** move it by one bin (**Shift**: ten bins). Bar heights are on a square-root scale so that small bins stay
+  visible; a long tail is cut at the 99.5th percentile and collected in the last bin (the label shows the true maximum).
+- **exclude below / above / both**: which side is excluded (`value < min`, `value > max`, or either; ties are kept).
+  **both** shows a second line and a **max** field; a click moves the nearer line. Type exact values into **min**
+  / **max** (Enter). Changing the direction resets that metric to exclude nobody. Default direction: above for
+  control/unassigned counts, `elongation`, `eccentricity`, `compactness` and `*_score`; below for everything else.
+- **metric**: any numeric obs column except ids, coordinates, `z_level` and constant columns. **Type to search**;
+  Enter or a click picks a metric. Each metric is shown in one histogram only: picking one that is already shown
+  selects that histogram instead.
+- **Tick boxes** instead of a histogram for bool columns, numeric columns that are only 0 and 1 (flags such as
+  `spoqc_doublet`) and text columns with 2–20 values (e.g. `segmentation_method`). **Ticked = excluded**; cells without
+  a value never are.
+- **+ / −** add a histogram below (with the next metric not shown yet) or remove one (at least one stays).
+  Thresholds are remembered per metric, but **only the metrics shown in a histogram are applied**.
+- **Combine metrics…** (button at the top of the panel) makes a new per-cell metric from several numeric metrics:
+  choose the metrics (**+** adds one, the bin removes one, at least two), how to combine them (**mean**, **median**,
+  **sum**, **min**, **max**) and a name, or keep the automatic one, such as `mean(hqcr, hqtr, hqpr)` for the three
+  `spoqc_*_mean` scores. **Add metric** opens its histogram; afterwards it is in the metric box like any other metric
+  (in orange; hover for its definition) and works the same way: histogram over all sections, thresholds, tick
+  boxes if it is only 0/1, and the combined exclusion. A cell missing any input (no value, or the column is missing
+  in its section) gets no value and is never excluded by the combined metric. Combined metrics are stored in this
+  browser (local storage) and come back after a reload; delete them in the same dialog.
+- **Highlight**: the union of all rules is drawn in magenta, filled, in every panel that is drawn. It is its own
+  `Cells` layer in the layer controller (the one without a colour square), so its eye and opacity slider hide or
+  fade it.
+- **Counts**: `excluded n/N` after each section's title, and in the bubble tooltips. Writing the decision to a file
+  is not part of this version yet.
+- **Sections charts** (under the histograms): bubble charts with one bubble per section. **+ / −** add or remove
+  charts; each has its own **x**, **y** and **colour**:
+  - x and y: **cells kept**, **% excluded**, the **median** or **mean** of any per-cell metric over the section's kept
+    cells (combined metrics included), or a per-section value from `section_ranking.csv`. Default: x = cells kept
+    (log scale), y = median of the metric of the histogram used last.
+  - colour: a sample metadata column as categories (default: the current **Group by**), or any of the numeric values
+    above as a colour scale, or none.
+  - Size is always the number of cells: a grey ring with the area of the section's original cell count and a coloured
+    bubble inside it with the area of the kept cells (same scale), so sections that lose many cells get a thick ring.
+  - Axis and colour ranges are fixed (from the original counts, 0–100 %, the 1st–99th percentile of all cells, or the
+    range over sections), so bubbles move only because of the rules, live while you drag.
+  - Hover a bubble for the section, its group values, cells kept n/N (x% excluded), its x, y and colour values and
+    how many cells each active rule removes in that section. Click it to scroll to the section's panel (its group is
+    opened, and the panel loads and flashes).
+  - Bubbles are small and slightly transparent and get smaller with more sections. Counts are redrawn every frame;
+    medians and means are shared by all charts and recomputed at most every 150 ms (each section's cells are sorted
+    by a metric once, then the median is found by walking that order past the excluded cells).
+- By default nobody is excluded.
+
+**How it is fast.** Thresholds are applied to typed arrays in the page, and the histogram and counts update every
+frame. The excluded cells reach Vitessce as a cell set per section (`additionalObsSets` of an extra segmentation
+channel, set by a hidden plugin view). Vitessce rebuilds a section's colour texture on every change (about 0.4 µs per
+cell), so changed sections are sent a slice per frame (about 100k cells), round-robin, and the histogram stays smooth
+while the panels catch up. Sections whose panel isn't drawn cost nothing until it is. Vitessce draws cells that belong to no set in grey, so the page patches that one line of the
+bitmask shader when it is compiled: in cell-set mode, cells without a set stay transparent. If a Vitessce update
+changes that shader, the patch is skipped and kept cells show in grey.
+
+A hidden plugin view per section (`FilterSync`) writes the section's excluded set into its viewer whenever the
+viewer holds a different one, so a panel shows the current exclusion as soon as it appears: scrolled into view,
+loaded again after it was scrolled away, or remounted after a change of the sections per row. Only panels on screen
+are drawn (at most 14, because browsers allow about 16 WebGL contexts per page); the `excluded n/N` counts are kept
+for every section, drawn or not. It writes after React has run all effects of the current commit (a microtask), because
+Vitessce puts the config into its store in an effect of its grid that runs after the effects of the views inside it.
 
 ## Custom QC score
 
