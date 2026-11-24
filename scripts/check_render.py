@@ -27,7 +27,10 @@ async def main():
         await pg.wait_for_timeout(LOAD_MS)
         await pg.screenshot(path=f"{name}_loaded.png")
         await pg.mouse.move(250, 200)
+        # A plain wheel scrolls the grid; Ctrl + wheel zooms the section under the mouse.
+        await pg.keyboard.down("Control")
         await pg.mouse.wheel(0, -500)
+        await pg.keyboard.up("Control")
         await pg.wait_for_timeout(5000)
         await pg.screenshot(path=f"{name}_zoomed.png")
         # Sort lives in a toolbar popover; the toolbar is sticky, so click it by position.
