@@ -440,7 +440,7 @@ function imageLayerSpec(name, el, old) {
   const n = Math.min(MAX_CHANNELS, channelCount(el)), max = DTYPE_MAX[el?.dtype] ?? 65535;
   const spec = (visible, opacity, channels, photometric = 'BlackIsZero') => ({ fileUid: imageFileUid(name), label: name, visible, opacity, photometric, channels });
   // SpoQC maps: uint8, 0..254 = probability 0..1 (255 = no data).
-  if (name === SPOQC_IMAGE) return spec(true, 0.7, range(n).map(c => channel(c, QC_COLORS[c % 3], c === 0, [0, 254])));
+  if (name === SPOQC_IMAGE) return spec(false, 0.7, range(n).map(c => channel(c, QC_COLORS[c % 3], c === 0, [0, 254])));
   if (n === 3 && el?.dtype === 'uint8' && !name.startsWith('morphology')) {
     return spec(false, 1, range(3).map(c => channel(c, [[255, 0, 0], [0, 255, 0], [0, 0, 255]][c], true, [0, 255])), 'RGB');
   }
@@ -450,7 +450,7 @@ function imageLayerSpec(name, el, old) {
 }
 
 const qcExportSpec = old => ({
-  fileUid: QC_EXPORT_UID, label: QC_EXPORT_UID, visible: old.qc?.visible ?? true, opacity: old.qc?.opacity ?? 0.7, photometric: 'BlackIsZero',
+  fileUid: QC_EXPORT_UID, label: QC_EXPORT_UID, visible: false, opacity: old.qc?.opacity ?? 0.7, photometric: 'BlackIsZero',
   channels: old.qc?.channels?.length ? old.qc.channels.map(c => ({ ...c, spatialChannelOpacity: 1 }))
     : range(3).map(c => channel(c, QC_COLORS[c], c === 0, [0, 65535])),
 });
@@ -466,7 +466,7 @@ function labelLayerSpec(name) {
              channels: [{ obsType: labelObsType(name), ...outline, spatialChannelVisible: false }] };
   }
   return { fileUid: labelFileUid(name), visible: true, opacity: 1, channels: [
-    { scope: METRIC_SCOPE, obsType: CELLS_OBS_TYPE, ...outline, spatialChannelVisible: false,
+    { scope: METRIC_SCOPE, obsType: CELLS_OBS_TYPE, ...outline,
       featureType: METRIC_FEATURE_TYPE, featureValueType: 'value', featureSelection: null, featureValueColormap: 'viridis',
       featureValueColormapRange: [0, 1], legendVisible: false },
     { scope: FILTER_SCOPE, obsType: EXCLUDED_OBS_TYPE, spatialTargetC: 0, spatialChannelColor: EXCLUDED_COLOR,
@@ -506,8 +506,8 @@ function buildLayers(metaName, images, labels) {
 }
 
 // Splits the built config into one small config per section; the shared layer settings go to the layer controller.
-// descs: sid -> the section's SpatialData description (or null).
-function prepare(original, descs) {
+// descs: sid -> the section's SpatialData description (or null); caches: sid -> its cache manifest (or null).
+function prepare(original, descs, caches = new Map()) {
   const config = structuredClone(original);
   const cs = config.coordinationSpace;
   const [metaName = 'A'] = Object.keys(cs.metaCoordinationScopes || {});
@@ -518,7 +518,8 @@ function prepare(original, descs) {
     // Other exported images (e.g. <uid>_genes.ome.tif, the marker genes) keep their own layer.
     const others = dataset.files.filter(f => f.fileType === 'image.ome-tiff' && !exportKind(f.url) && f.coordinationValues?.fileUid);
     const server = dataset.files[0].url.replace(/[^/]*$/, '');
-    return { dataset, sid, exports, others, server, images: desc?.elements?.images || {}, labels: desc?.elements?.labels || {} };
+    return { dataset, sid, exports, others, server, cached: new Set(caches.get(sid)?.elements || []),
+             images: desc?.elements?.images || {}, labels: desc?.elements?.labels || {} };
   });
   const imageEls = new Map(), labelEls = new Map();
   for (const s of secs) {
@@ -531,8 +532,10 @@ function prepare(original, descs) {
   const imageNames = orderNames(imageEls.keys(), IMAGE_FIRST, [SPOQC_IMAGE]), labelNames = orderNames(labelEls.keys(), LABEL_FIRST);
   const otherUids = [...new Set(secs.flatMap(s => s.others.map(f => f.coordinationValues.fileUid)))];
   const images = imageNames.filter(n => n !== SPOQC_IMAGE).map(n => imageLayerSpec(n, imageEls.get(n), old));
+  // At load only the main morphology image (morphology_focus, else the first image) and the cells are shown.
+  if (images.length && !images.some(l => l.visible)) images[0].visible = true;
   for (const uid of otherUids) {
-    images.push({ fileUid: uid, label: uid === 'markers' ? 'Marker genes' : uid, visible: old[uid]?.visible ?? true,
+    images.push({ fileUid: uid, label: uid === 'markers' ? 'Marker genes' : uid, visible: false,
                   opacity: old[uid]?.opacity ?? 1, photometric: 'BlackIsZero',
                   channels: (old[uid]?.channels || [channel(0, CHANNEL_COLORS[0], true, [0, 255])]).map(c => ({ ...c, spatialChannelOpacity: 1 })) });
   }
@@ -542,16 +545,18 @@ function prepare(original, descs) {
   const filtering = labelEls.has(CELL_LABELS);
 
   for (const s of secs) {
-    const url = `${s.server}sdata/${s.sid}`, files = [];
+    // Images and labels from the rechunked cache (scripts/cache_spatialdata.py) when it has them, else the SpatialData.
+    const sdata = `${s.server}sdata/${s.sid}`, cache = `${s.server}cache/${s.sid}.zarr`, files = [];
+    const from = path => (s.cached.has(path) ? cache : sdata);
     for (const n of imageNames) {
-      if (s.images[n]) files.push({ fileType: 'image.spatialdata.zarr', url, options: { path: `images/${n}` }, coordinationValues: { fileUid: imageFileUid(n) } });
+      if (s.images[n]) files.push({ fileType: 'image.spatialdata.zarr', url: from(`images/${n}`), options: { path: `images/${n}` }, coordinationValues: { fileUid: imageFileUid(n) } });
       else if (n === MORPHOLOGY && s.exports.image) files.push({ fileType: 'image.ome-tiff', url: s.exports.image.url, options: exportOptions(), coordinationValues: { fileUid: imageFileUid(n) } });
     }
     for (const f of s.others) files.push({ ...f, options: exportOptions(f.options) });
     if (qcExport(s)) files.push({ fileType: 'image.ome-tiff', url: s.exports.qc.url, options: exportOptions(), coordinationValues: { fileUid: QC_EXPORT_UID } });
     for (const n of labelNames) {
       if (s.labels[n]) {
-        files.push({ fileType: 'labels.spatialdata.zarr', url, options: { path: `labels/${n}` },
+        files.push({ fileType: 'labels.spatialdata.zarr', url: from(`labels/${n}`), options: { path: `labels/${n}` },
                      coordinationValues: { fileUid: labelFileUid(n), obsType: labelObsType(n) } });
       } else if (n === CELL_LABELS && s.exports.segmentation) {
         files.push({ fileType: 'obsSegmentations.ome-tiff', url: s.exports.segmentation.url, options: exportOptions({ obsTypesFromChannelNames: true }),
@@ -608,7 +613,27 @@ const STRUCTURE_TYPES = ['imageLayer', 'imageChannel', 'segmentationLayer', 'seg
                          'metaCoordinationScopes', 'metaCoordinationScopesBy'];
 // The filter's cell sets differ per section, so they are never copied from the layer panel.
 const valueTypes = layers => Object.keys(layers).filter(type => !STRUCTURE_TYPES.includes(type) && !FILTER_TYPES.includes(type));
+// Hidden layers are left out of the panels' configs, so their images are not downloaded (Vitessce loads every layer
+// of a config, visible or not). A layer is on when it is visible and, for labels, one of its channels is visible
+// (a label card's eye is its channel). Switching a layer on or off therefore changes the structure: the panels
+// remount with the new set of layers; everything else is only redrawn.
+function activeLayers(layers) {
+  const [metaName] = Object.keys(layers.metaCoordinationScopes || {});
+  const meta = layers.metaCoordinationScopes?.[metaName] || {}, by = layers.metaCoordinationScopesBy?.[metaName] || {};
+  const v = (level, type, scope) => layers[type]?.[by[level]?.[type]?.[scope]];
+  return {
+    metaName,
+    image: (meta.imageLayer || []).filter(L => v('imageLayer', 'spatialLayerVisible', L) !== false),
+    segmentation: (meta.segmentationLayer || []).filter(L => v('segmentationLayer', 'spatialLayerVisible', L) !== false
+      && (by.segmentationLayer?.segmentationChannel?.[L] || []).some(C => v('segmentationChannel', 'spatialChannelVisible', C) !== false)),
+  };
+}
+const fileUidOf = (layers, level, L) => {
+  const [metaName] = Object.keys(layers.metaCoordinationScopesBy || {});
+  return layers.fileUid?.[layers.metaCoordinationScopesBy?.[metaName]?.[level]?.fileUid?.[L]];
+};
 const structureOf = layers => JSON.stringify([
+  activeLayers(layers),
   STRUCTURE_TYPES.map(type => layers[type]),
   Object.entries(layers).map(([type, scopes]) => [type, Object.keys(scopes).sort()]),
 ]);
@@ -669,8 +694,15 @@ function sectionConfig(base, section, layers, own, revision) {
   const filterSync = section.filtering ? [{
     component: FILTER_SYNC_VIEW, x: (sync.length + 1) % 12, y: 1, w: 1, h: 1, props: { sectionUid: section.sid },
     coordinationScopes: Object.fromEntries(FILTER_TYPES.map(type => [type, FILTER_SCOPE])) }] : [];
-  return { ...base, name: section.uid, uid: `${section.uid}-${revision}`, datasets: [section.dataset],
-           coordinationSpace: { ...layers, ...own }, layout: [section.view, ...sync, camera, ...filterSync] };
+  // Only the layers that are on, and only their files (plus the in-page filter and metric files).
+  const active = activeLayers(layers);
+  const uids = new Set([...active.image.map(L => fileUidOf(layers, 'imageLayer', L)),
+                        ...active.segmentation.map(L => fileUidOf(layers, 'segmentationLayer', L))]);
+  const dataset = { ...section.dataset, files: section.dataset.files.filter(f => !f.coordinationValues?.fileUid || uids.has(f.coordinationValues.fileUid)) };
+  const shown = { ...layers, metaCoordinationScopes: { ...layers.metaCoordinationScopes,
+    [active.metaName]: { ...layers.metaCoordinationScopes[active.metaName], imageLayer: active.image, segmentationLayer: active.segmentation } } };
+  return { ...base, name: section.uid, uid: `${section.uid}-${revision}`, datasets: [dataset],
+           coordinationSpace: { ...shown, ...own }, layout: [section.view, ...sync, camera, ...filterSync] };
 }
 
 // The build script fits each section's longer side into 380 px; rescale that to the space the panel really has
@@ -803,9 +835,22 @@ function Controller({ base, controller, layers, onLayersChange, pluginViewTypes 
     ro.observe(ref.current);
     return () => ro.disconnect();
   }, []);
-  const onConfigChange = React.useCallback(c => onLayersChange(layerPart(c.coordinationSpace)), [onLayersChange]);
+  const onConfigChange = React.useCallback(c => onLayersChange(ownLayers(layerPart(c.coordinationSpace), layers)), [onLayersChange]); // eslint-disable-line react-hooks/exhaustive-deps
   return e('div', { className: 'qc-controller', ref },
     e(Vitessce, { config, height: gridHeight(config, height - 10), theme: 'dark', onConfigChange, pluginViewTypes, pluginFileTypes: filterFileTypes }));
+}
+
+// As each file's metadata arrives (seconds after load), Vitessce adds layers of its own for the controller's files
+// (meta scopes and scopes named init_<dataset>_...). No view uses them, but they would count as a change of the layer
+// structure and remount (reload) every panel, so they are dropped from what the controller reports.
+function ownLayers(next, initial) {
+  const metaNames = new Set(Object.keys(initial.metaCoordinationScopes || {}));
+  return Object.fromEntries(Object.entries(next).map(([type, scopes]) => {
+    if (type === 'metaCoordinationScopes' || type === 'metaCoordinationScopesBy') {
+      return [type, Object.fromEntries(Object.entries(scopes).filter(([name]) => metaNames.has(name)))];
+    }
+    return [type, Object.fromEntries(Object.entries(scopes).filter(([name]) => !name.startsWith('init_')))];
+  }).filter(([, scopes]) => Object.keys(scopes).length));
 }
 
 function CellsColourView({ coordinationScopes }) {
@@ -3187,7 +3232,10 @@ try {
   // Each section's SpatialData description says which images and labels it has (see prepare).
   const descs = new Map(await Promise.all(config.datasets.map(sidOf).filter(Boolean)
     .map(sid => loadRepr(sid).then(d => [sid, d], () => [sid, null]))));
-  const prepared = prepare(config, descs);
+  // Which images and labels the rechunked cache holds (scripts/cache_spatialdata.py); none without the cache.
+  const caches = new Map(await Promise.all([...descs.keys()].map(sid => fetch(`cache/${encodeURIComponent(sid)}.json`)
+    .then(r => (r.ok ? r.json() : null)).catch(() => null).then(m => [sid, m]))));
+  const prepared = prepare(config, descs, caches);
   if (prepared.sections[0]?.filtering) startFilter(prepared.sections.map(s => s.sid));
   root.render(e(App, { prepared, datasetRows }));
 } catch (err) {

@@ -36,6 +36,8 @@ It was built for [SegTraQ](https://github.com/LazDaria/SegTraQ) QC of 1 mm centr
 │   ├── slurm/serve.sbatch          serves the viewer from a SLURM compute node
 │   ├── build_vitessce.py           OME-TIFFs + ranking CSV → config.json, installs the viewer
 │   ├── link_spatialdata.py         links each SpatialData zarr into the data folder, for Filter cells
+│   ├── cache_spatialdata.py        rechunked (512 px) read-only copies of the images and labels, for fast loading
+│   ├── slurm/cache_array.sbatch    runs the cache step for every section on a SLURM cluster
 │   ├── serve_cors.py               local file server with CORS and byte ranges
 │   └── check_render.py             optional headless render check
 ├── examples/
@@ -340,8 +342,12 @@ comes from its description, `data/sdata/<uid>.repr.json` (written by the same sc
 [Section info](#section-info)); the cards are the union over all sections, and a section without an element just
 doesn't draw it. Image cards are titled by the element name (`morphology_focus`, `morphology_mip`, `he_image`,
 `spoqc_maps`, …); label cards by obs type (`Cells` for `cell_labels`, otherwise the element name). Visible at start:
-`morphology_focus` (channel 0, contrast pooled over all sections by the build), the SpoQC quality maps and the excluded
-cells; the other cards start hidden.
+only `morphology_focus` (channel 0, contrast pooled over all sections by the build; else the first image) and the
+cells (**Cells** outlines and **Excluded cells**, both on `cell_labels`). The other cards (`morphology_mip`,
+`he_image`, `nucleus_labels`, the SpoQC maps and masks, marker genes) start hidden and are **not loaded** until
+switched on: Vitessce loads every layer of a config, visible or not, so hidden layers are left out of the panels'
+configs. Switching a card's eye on or off therefore reloads the panels once with the new set of layers; colours,
+contrast and opacity still only redraw.
 
 - **Cells** (`cell_labels`): the outlines. Its colour encoding (Vitessce's channel menu, or the **Colour by** control
   at the end of the card) switches between a static colour and **colouring every cell by a per-cell metric**, like
@@ -360,6 +366,23 @@ cells; the other cards start hidden.
 
 Coordinates are SpatialData pixels (the `global` coordinate system). Vitessce's scale bar assumes 1 unit = 1 µm, so
 with Xenium's 0.2125 µm pixels it reads about 4.7× too long.
+
+**Loading speed: the rechunked cache.** Xenium SpatialData stores images and labels in 4096 × 4096 chunks (32 MB raw
+per chunk for uint16 morphology, 64 MB for uint32 labels), so a panel at medium or close zoom downloads tens of MB for
+a small view. `scripts/cache_spatialdata.py` writes, per section, a read-only copy of every image and label element
+with chunks larger than 512 in y/x into `data/cache/<uid>.zarr`, with 512 × 512 chunks and otherwise identical (zarr
+v3, the same pyramid levels, dtype, codec and metadata), plus `data/cache/<uid>.json` listing the copied elements
+(written once each is complete, after a spot check against the source). The viewer reads an element from the cache
+when it is listed there, else from the SpatialData; tables (`obs`) are always read from the SpatialData. Elements that
+are already chunked at 512 or less (e.g. the SpoQC maps and masks written by spatialaxe) are not copied. Re-run it
+after the SpatialData gains new big-chunked elements; elements already listed are skipped (`--force` rewrites them).
+
+```bash
+sbatch -a 0-$(( $(tail -n +2 samplesheet.csv | wc -l) - 1 )) -p <partition> \
+  --export=ALL,SHEET=$PWD/samplesheet.csv,CACHE_DIR=$PWD/data/cache,IMG=/path/to/spatialdata.img scripts/slurm/cache_array.sbatch
+```
+
+The cache takes about as much disk as the copied elements in the SpatialData (zstd, same compression).
 
 How the metric colouring works: the Cells channel uses Vitessce's own colour map mode. Its values come from an in-page
 loader that reads them from the obs columns the filter already loaded, so nothing extra is downloaded, and only while
@@ -472,7 +495,7 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 
 **Independent cameras.** Each panel gets its own coordination scope for `spatialTargetX`, `spatialTargetY` and `spatialZoom`.
 
-**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and the layer controller edits the shared layer settings. A panel is mounted only while it is near the visible part of the page, with at most 14 at once (`MAX_LIVE`). When it scrolls away it is unmounted, its WebGL context is released straight away (browsers otherwise keep it until garbage collection), and its camera is remembered. Vitessce doesn't report pan and zoom through `onConfigChange`, so another invisible plugin view (`CameraReport`) reads each panel's camera with `useCoordination`. Layer changes in the layer controller (visibility, colors, contrast, opacity, the metric colouring) are copied into the running panels without reloading them: each panel's config has small invisible plugin views (`LayerSync`) that set the same values in that panel's Vitessce state, so the panel only redraws. A plugin view can be linked to one scope per setting, so there is one `LayerSync` view per scope name. Their grid items are hidden with CSS (`:has(.qc-hidden-view)`), so they don't cover the image or catch the mouse. Changes to the layer structure, such as adding a channel with **ADD CHANNEL**, remount the panels.
+**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and the layer controller edits the shared layer settings. A panel is mounted only while it is near the visible part of the page, with at most 14 at once (`MAX_LIVE`). When it scrolls away it is unmounted, its WebGL context is released straight away (browsers otherwise keep it until garbage collection), and its camera is remembered. Vitessce doesn't report pan and zoom through `onConfigChange`, so another invisible plugin view (`CameraReport`) reads each panel's camera with `useCoordination`. Layer changes in the layer controller (visibility, colors, contrast, opacity, the metric colouring) are copied into the running panels without reloading them: each panel's config has small invisible plugin views (`LayerSync`) that set the same values in that panel's Vitessce state, so the panel only redraws. A plugin view can be linked to one scope per setting, so there is one `LayerSync` view per scope name. Their grid items are hidden with CSS (`:has(.qc-hidden-view)`), so they don't cover the image or catch the mouse. Changes to the layer structure (adding a channel with **ADD CHANNEL**, or switching a card's eye on or off, which adds or removes that layer) remount the panels. Vitessce's controller adds layers of its own (`init_…` scopes) for its files once their metadata arrives; those are dropped, so they don't remount the panels.
 
 **Sort panel.** vitessce.io can't host custom controls, so `viewer.html` embeds the Vitessce React component and adds the sort panel and grid around it. A re-sort only reorders the panels on the page, so nothing reloads.
 
