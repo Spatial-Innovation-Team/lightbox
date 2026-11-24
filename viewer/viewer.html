@@ -108,6 +108,66 @@
   .qc-apply { width: 100%; padding: 6px; color: #111; background: #9ec5fe; border: 0; border-radius: 3px;
               font: inherit; font-weight: 600; cursor: pointer; }
   .qc-apply:disabled { color: #888; background: #444; cursor: default; }
+  .qc-filter { flex: 0 1 auto; max-height: 55vh; overflow: auto; padding: 8px 10px; color: #ddd; background: #222;
+               border-radius: 4px; font: 13px system-ui, sans-serif; }
+  .qc-filter h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .qc-filter-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .qc-filter-head button { padding: 2px 8px; color: #ccc; background: #333; border: 1px solid #555; border-radius: 3px;
+                           font: inherit; font-size: 12px; cursor: pointer; }
+  .qc-filter-head button:disabled { opacity: .4; cursor: default; }
+  .qc-combo-row { display: grid; grid-template-columns: minmax(0, 1fr) 26px; gap: 6px; align-items: center; padding: 2px 0; }
+  .qc-combo-row select { box-sizing: border-box; width: 100%; padding: 2px 4px; color: #eee; background: #333;
+                         border: 1px solid #555; border-radius: 3px; font: inherit; }
+  .qc-picker-list li.qc-combined { color: #f4b183; }
+  .qc-filter .qc-hint { margin: 3px 0; }
+  .qc-histbox { margin-bottom: 8px; padding: 6px; background: #1b1b1b; border-left: 3px solid var(--c);
+                border-radius: 3px; outline: 1px solid transparent; }
+  .qc-histhead { display: flex; gap: 4px; align-items: center; margin-bottom: 4px; }
+  .qc-swatch { flex: 0 0 10px; height: 10px; background: var(--c); border-radius: 2px; }
+  .qc-picker { position: relative; flex: 1; min-width: 0; }
+  .qc-picker input { box-sizing: border-box; width: 100%; padding: 2px 5px; color: #eee; background: #333;
+                     border: 1px solid #555; border-radius: 3px; font: inherit; }
+  .qc-picker-list { position: absolute; z-index: 20; left: 0; right: 0; max-height: 240px; overflow: auto; margin: 2px 0 0;
+                    padding: 2px 0; list-style: none; background: #2b2b2b; border: 1px solid #555; border-radius: 3px;
+                    box-shadow: 0 4px 12px rgba(0, 0, 0, .5); }
+  .qc-picker-list li { padding: 2px 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qc-picker-list li:hover, .qc-picker-list li[aria-selected="true"] { background: #3d4a5c; }
+  .qc-picker-list li.qc-shown, .qc-picker-list li.qc-none { color: #999; }
+  .qc-hist { display: block; width: 100%; cursor: ew-resize; touch-action: none; }
+  .qc-hist:focus { outline: 1px dotted #888; }
+  .qc-rule { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 3px; color: #aaa; font-size: 12px; }
+  .qc-rule select { padding: 1px 2px; color: #eee; background: #333; border: 1px solid #555; border-radius: 3px; font: inherit; }
+  .qc-num input { width: 70px; margin-left: 3px; padding: 1px 4px; color: #eee; background: #333; border: 1px solid #555;
+                  border-radius: 3px; font: inherit; }
+  .qc-ticks label { display: block; padding: 1px 0; cursor: pointer; }
+  .qc-muted { color: #888; }
+  .qc-excl { color: #ff7bff; }
+  /* Section titles: the name is shortened, the "excluded n/N" count after it always stays visible. */
+  .qc-panel-title { display: flex; }
+  .qc-title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .qc-panel-title > span:not(.qc-title-text) { flex: none; white-space: pre; }
+  .qc-bubbles { position: relative; margin-top: 6px; }
+  .qc-bubbles canvas { display: block; width: 100%; }
+  .qc-charts h3 { margin: 10px 0 4px; font-size: 13px; font-weight: 600; }
+  .qc-bubbles { margin-bottom: 10px; padding: 6px; background: #1b1b1b; border-radius: 3px; }
+  .qc-bubbles-head { display: grid; grid-template-columns: 1fr 1fr 1fr auto auto; gap: 4px; align-items: center;
+                     margin-bottom: 2px; color: #aaa; font-size: 11px; }
+  .qc-chart-key { display: flex; gap: 3px; align-items: center; min-width: 0; }
+  .qc-chart-key select { flex: 1; min-width: 0; padding: 1px 2px; color: #eee; background: #333; border: 1px solid #555;
+                         border-radius: 3px; font: inherit; }
+  .qc-bubbles-head .qc-tool { width: 22px; height: 22px; font-size: 14px; }
+  .qc-gradient { display: inline-block; width: 60px; height: 8px; vertical-align: -1px; border-radius: 2px; }
+  .qc-cell.qc-flash .qc-panel { animation: qc-flash 1.6s ease-out; }
+  @keyframes qc-flash { 0%, 40% { box-shadow: 0 0 0 3px #ff7bff; } 100% { box-shadow: 0 0 0 3px transparent; } }
+  .qc-sections-legend { color: #999; font-size: 11px; }
+  .qc-key { display: inline-block; width: 9px; height: 9px; margin: 0 3px 0 6px; vertical-align: -1px; border-radius: 2px; }
+  .qc-key:first-child { margin-left: 0; }
+  .qc-legend-item { white-space: nowrap; margin-right: 6px; }
+  .qc-legend-item .qc-key { margin-left: 0; }
+  .qc-sections-tip { position: absolute; z-index: 30; bottom: calc(100% + 4px); width: 250px; box-sizing: border-box;
+                     padding: 6px 8px; color: #ddd; background: #2b2b2b; border: 1px solid #555; border-radius: 4px;
+                     box-shadow: 0 4px 12px rgba(0, 0, 0, .5); font-size: 11px; pointer-events: none; }
+  .qc-tip-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -115,7 +175,8 @@
   "react/jsx-runtime": "https://esm.sh/react@18.2.0/jsx-runtime",
   "react-dom": "https://esm.sh/react-dom@18.2.0",
   "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
-  "vitessce": "https://unpkg.com/vitessce@4.1.2"
+  "vitessce": "https://unpkg.com/vitessce@4.1.2",
+  "zarrita": "https://cdn.jsdelivr.net/npm/zarrita@0.7.5/+esm"
 } }
 </script>
 </head>
@@ -124,7 +185,8 @@
 <script type="module">
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Vitessce, PluginViewType, useCoordination } from 'vitessce';
+import { Vitessce, PluginViewType, PluginFileType, useCoordination, z } from 'vitessce';
+import * as zarr from 'zarrita';
 
 const e = React.createElement;
 
@@ -548,14 +610,26 @@ const OWN_TYPES = ['dataset', 'spatialTargetX', 'spatialTargetY', 'spatialZoom']
 const layerPart = cs => Object.fromEntries(Object.entries(cs).filter(([type]) => !OWN_TYPES.includes(type)));
 
 // Splits the built config into one small config per section plus one for the layer controller.
-function prepare(config) {
+// sid: the section's file prefix (<sid>_img.ome.tif), also the name of its SpatialData link sdata/<sid>.
+const sidOf = dataset => dataset.files[0].url.match(/([^/]+)_img\.ome\.tiff?$/)?.[1];
+
+function prepare(original) {
+  const config = structuredClone(original);
   const cs = config.coordinationSpace;
+  const filtering = addFilterLayer(cs);
+  if (filtering) {
+    for (const dataset of config.datasets) {
+      dataset.files.push({ fileType: FILTER_SETS_FILE, url: `qcfilter://${sidOf(dataset)}`,
+                           options: { uids: [sidOf(dataset)] }, coordinationValues: { obsType: 'Cells' } });
+    }
+  }
   const sections = config.layout.filter(v => v.component === 'spatialBeta').map(view => {
     const scopes = view.coordinationScopes;
     const own = Object.fromEntries(OWN_TYPES.map(type => [type, { [scopes[type]]: cs[type][scopes[type]] }]));
     const dataset = config.datasets.find(d => d.uid === cs.dataset[scopes.dataset]);
     const { props, ...rest } = view;
-    return { uid: dataset.uid, dataset, view: { ...rest, x: 0, y: 0, w: 12, h: 1 }, own, buildZoom: own.spatialZoom[scopes.spatialZoom] };
+    return { uid: dataset.uid, sid: sidOf(dataset), dataset, view: { ...rest, x: 0, y: 0, w: 12, h: 1 }, own,
+             buildZoom: own.spatialZoom[scopes.spatialZoom], filtering };
   });
   const controllerView = config.layout.find(v => v.component === 'layerControllerBeta');
   const controller = {
@@ -575,7 +649,8 @@ function prepare(config) {
 const SYNC_VIEW = 'qcLayerSync';
 const STRUCTURE_TYPES = ['imageLayer', 'imageChannel', 'segmentationLayer', 'segmentationChannel',
                          'metaCoordinationScopes', 'metaCoordinationScopesBy'];
-const valueTypes = layers => Object.keys(layers).filter(type => !STRUCTURE_TYPES.includes(type));
+// The filter's cell sets differ per section, so they are never copied from the controller.
+const valueTypes = layers => Object.keys(layers).filter(type => !STRUCTURE_TYPES.includes(type) && !FILTER_TYPES.includes(type));
 const structureOf = layers => JSON.stringify([
   STRUCTURE_TYPES.map(type => layers[type]),
   Object.entries(layers).map(([type, scopes]) => [type, Object.keys(scopes).sort()]),
@@ -634,8 +709,11 @@ function sectionConfig(base, section, layers, own, revision) {
   const scopes = section.view.coordinationScopes;
   const camera = { component: CAMERA_VIEW, x: sync.length % 12, y: 1, w: 1, h: 1, props: { reportKey: section.uid },
                    coordinationScopes: Object.fromEntries(CAMERA_TYPES.map(type => [type, scopes[type]])) };
+  const filterSync = section.filtering ? [{
+    component: FILTER_SYNC_VIEW, x: (sync.length + 1) % 12, y: 1, w: 1, h: 1, props: { sectionUid: section.sid },
+    coordinationScopes: Object.fromEntries(FILTER_TYPES.map(type => [type, FILTER_SCOPE])) }] : [];
   return { ...base, name: section.uid, uid: `${section.uid}-${revision}`, datasets: [section.dataset],
-           coordinationSpace: { ...layers, ...own }, layout: [section.view, ...sync, camera] };
+           coordinationSpace: { ...layers, ...own }, layout: [section.view, ...sync, camera, ...filterSync] };
 }
 
 // The build script fits each section's longer side into 380 px; rescale that to the space the panel really has
@@ -691,11 +769,11 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, cappe
       ...section.own, ...Object.fromEntries(CAMERA_TYPES.map(type => [type, { [scopes[type]]: values[type] }])) }));
     return () => cameraListeners.delete(section.uid);
   }, [section, cameras]);
-  return e('div', { className: 'qc-cell' },
-    e('div', { className: 'qc-panel-title', title }, title),
+  return e('div', { className: 'qc-cell', id: `qc-section-${section.sid}` },
+    e('div', { className: 'qc-panel-title', title }, e('span', { className: 'qc-title-text' }, title), e(SectionCount, { sid: section.sid })),
     e('div', { className: 'qc-panel', ref },
       // rowHeight instead of height: the panel shows the first grid row, minus the grid's 10 px margin.
-      config ? e(Vitessce, { config, rowHeight: height - 10, theme: 'dark', pluginViewTypes })
+      config ? e(Vitessce, { config, rowHeight: height - 10, theme: 'dark', pluginViewTypes, pluginFileTypes: filterFileTypes })
         : e('div', { className: 'qc-panel-idle' }, capped
           ? `Not drawn: browsers show at most ${MAX_LIVE} panels at once. Use fewer sections per row.`
           : 'Scroll here to load')));
@@ -715,7 +793,1204 @@ function Controller({ base, controller, layers, onLayersChange }) {
     return () => ro.disconnect();
   }, []);
   const onConfigChange = React.useCallback(c => onLayersChange(layerPart(c.coordinationSpace)), [onLayersChange]);
-  return e('div', { className: 'qc-controller', ref }, e(Vitessce, { config, height, theme: 'dark', onConfigChange }));
+  return e('div', { className: 'qc-controller', ref },
+    e(Vitessce, { config, height, theme: 'dark', onConfigChange, pluginFileTypes: filterFileTypes }));
+}
+
+// ---- Filter cells: data ---------------------------------------------------------------------------------------
+// Per-cell thresholds like the napari viewer's "Filter cells" panel, with ONE rule set for all sections.
+// The per-cell table is read straight from each section's SpatialData (tables/table/obs) with zarrita, read-only.
+// The build links each SpatialData folder into the served folder as sdata/<uid> (scripts/link_spatialdata.py).
+// Excluded cells are drawn by an extra segmentation layer (scope QCF) coloured by a cell set: a hidden plugin view
+// per section (FilterSync) puts that section's excluded cells into the layer's additionalObsSets.
+const FILTER_SCOPE = 'QCF';
+const FILTER_SETS_FILE = 'qcFilter.obsSets';
+const FILTER_SYNC_VIEW = 'qcFilterSync';
+const FILTER_TYPES = ['additionalObsSets', 'obsSetSelection', 'obsSetColor'];
+const EXCLUDED_PATH = ['QC filter', 'excluded'];
+const EXCLUDED_COLOR = [255, 0, 255];
+const MAX_CATEGORIES = 20;
+const HIST_BINS = 100;
+const HIST_COLORS = ['#ff9f1c', '#2ec4f0', '#5fd068', '#ffd23f', '#c77dff', '#ff6b6b'];
+// The cell label id: the first of these that is an integer column, else the table's instance key if it is one.
+const ID_COLUMN_NAMES = ['cell_labels', 'label', 'labels', 'label_id'];
+// Never offered as metrics (besides the id, instance key and region key columns).
+const NOT_A_METRIC = /^(_index|region|z_level|cell_labels|cell_id|x|y|z)$|centroid|(^|_)[xyz]_location$/i;
+const ABOVE_BY_DEFAULT = /control|unassigned|elongation|eccentricity|compactness|_score$/i;
+const DEFAULT_METRIC = 'transcript_counts';
+
+const filter = {
+  sections: new Map(), // sid (file prefix) -> section state
+  metrics: new Map(),  // column name -> metric state
+  order: [],           // metric names, in table order
+  rules: new Map(),    // metric -> { dir, min, max } or { excluded: Set of category indices }
+  hists: [],           // [{ id, metric }], the histograms shown; only their metrics' rules are applied
+  focus: null,         // id of the histogram picked last
+  version: 0,
+  ready: null,         // resolves when every section's table is opened
+};
+
+// UI updates, at most once per frame.
+const filterListeners = new Set();
+const subscribeFilter = fn => { filterListeners.add(fn); return () => filterListeners.delete(fn); };
+const getFilterVersion = () => filter.version;
+let uiFrame = 0;
+function bumpUi() {
+  if (uiFrame) return;
+  uiFrame = requestAnimationFrame(() => { uiFrame = 0; filter.version += 1; filterListeners.forEach(fn => fn()); });
+}
+// At once, for clicks and typed values (a tick box must not show its old state for a frame).
+function bumpUiNow() {
+  cancelAnimationFrame(uiFrame);
+  uiFrame = 0;
+  filter.version += 1;
+  filterListeners.forEach(fn => fn());
+}
+
+function limiter(n) {
+  let active = 0;
+  const queue = [];
+  const next = () => {
+    if (active >= n || !queue.length) return;
+    active += 1;
+    const { fn, resolve, reject } = queue.shift();
+    fn().then(resolve, reject).finally(() => { active -= 1; next(); });
+  };
+  return fn => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); next(); });
+}
+const limit = limiter(6); // browsers open ~6 connections per host anyway
+
+const toArray = data => (ArrayBuffer.isView(data) || Array.isArray(data) ? data
+  : Array.from({ length: data.length }, (_, i) => data.get(i)));
+
+async function startSection(s) {
+  try {
+    const base = new URL(`sdata/${encodeURIComponent(s.sid)}/tables/table/`, window.location.href).href;
+    const v3 = (await fetch(`${base}zarr.json`, { method: 'HEAD' })).ok;
+    if (!v3 && !(await fetch(`${base}.zattrs`, { method: 'HEAD' })).ok) throw new Error('no SpatialData table at sdata/' + s.sid);
+    s.open = v3 ? zarr.open.v3 : zarr.open.v2;
+    s.root = zarr.root(new zarr.FetchStore(base));
+    const table = await s.open(s.root, { kind: 'group' });
+    const attrs = table.attrs.spatialdata_attrs || table.attrs;
+    const obs = await s.open(s.root.resolve('obs'), { kind: 'group' });
+    const names = obs.attrs['column-order'] || [];
+    s.cols = new Map();
+    await Promise.all(names.map(name => limit(async () => {
+      const node = await s.open(s.root.resolve(`obs/${name}`));
+      s.cols.set(name, { node, enc: node.attrs['encoding-type'] || 'array', dtype: node.dtype || null });
+    })));
+    const isInt = name => /^u?int/.test(s.cols.get(name)?.dtype || '');
+    const idColumn = [...ID_COLUMN_NAMES, attrs.instance_key].find(name => name && isInt(name));
+    if (!idColumn) throw new Error('no integer cell label column in obs');
+    const ids = (await readColumn(s, idColumn)).values;
+    s.ids = Int32Array.from(ids, Number);
+    s.n = s.ids.length;
+    s.maxId = s.ids.reduce((m, v) => (v > m ? v : m), 0);
+    s.idColumn = idColumn;
+    s.skip = new Set([idColumn, attrs.instance_key, attrs.region_key]);
+    s.excluded = new Uint8Array(s.n);
+    s.status = 'ready';
+    for (const name of names) {
+      if (s.skip.has(name) || NOT_A_METRIC.test(name) || filter.metrics.has(name)) continue;
+      const { enc, dtype } = s.cols.get(name);
+      const numeric = enc.startsWith('nullable-integer') || (enc === 'array' && /^(u?int|float)/.test(dtype || ''));
+      filter.metrics.set(name, { name, kind: 'pending', numeric });
+      filter.order.push(name);
+    }
+  } catch (err) {
+    s.status = 'none';
+    s.reason = err.message;
+    console.warn(`Filter cells: ${s.sid}: ${err.message}`);
+  }
+  s.resolveIds(s.status === 'ready' ? s.maxId : 0);
+  bumpUi();
+}
+
+// One obs column of one section: { values } (numbers, NaN = missing) or { codes, cats } (text categories).
+async function readColumn(s, name) {
+  const { node, enc, dtype } = s.cols.get(name);
+  const get = async path => toArray((await zarr.get(await s.open(node.resolve(path), { kind: 'array' }))).data);
+  if (enc === 'categorical') {
+    const [codes, cats] = await limit(() => Promise.all([get('codes'), get('categories')]));
+    return { codes: Int16Array.from(codes), cats: Array.from(cats, String) };
+  }
+  if (enc === 'nullable-integer' || enc === 'nullable-boolean') {
+    const [values, mask] = await limit(() => Promise.all([get('values'), get('mask')]));
+    return { values: Float32Array.from(values, (v, i) => (mask[i] ? NaN : Number(v))) };
+  }
+  const data = await limit(async () => toArray((await zarr.get(node)).data));
+  if (dtype === 'bool') return { codes: Int16Array.from(data, v => (v ? 1 : 0)), cats: ['False', 'True'] };
+  if (enc === 'string-array' || typeof data[0] === 'string') {
+    const cats = [...new Set(data)].filter(v => v !== '' && v != null);
+    if (cats.length > MAX_CATEGORIES) return { codes: null, cats };
+    const index = new Map(cats.map((c, i) => [c, i]));
+    return { codes: Int16Array.from(data, v => index.get(v) ?? -1), cats };
+  }
+  return { values: Float32Array.from(data, Number) };
+}
+
+const readySections = () => [...filter.sections.values()].filter(s => s.status === 'ready');
+
+function startFilter(sids) {
+  for (const sid of sids) {
+    if (filter.sections.has(sid)) continue;
+    const s = { sid, status: 'loading', data: new Map(), masks: new Map(), ruleCounts: new Map(), nExcluded: 0, pushVersion: 0 };
+    s.idsReady = new Promise(resolve => { s.resolveIds = resolve; });
+    filter.sections.set(sid, s);
+  }
+  filter.ready = Promise.all([...filter.sections.values()].map(startSection)).then(() => {
+    loadCombined().forEach(def => registerCombined(def));
+    const first = filter.metrics.has(DEFAULT_METRIC) ? DEFAULT_METRIC : filter.order[0];
+    if (first && !filter.hists.length) addHist(null, first);
+    bumpUi();
+  });
+}
+
+// Loads a metric in every section, then decides how it is shown: a histogram, tick boxes, or not at all.
+function ensureMetric(name) {
+  const m = filter.metrics.get(name);
+  if (!m || m.promise) return m?.promise;
+  m.kind = 'loading';
+  bumpUi();
+  m.promise = (async () => {
+    await filter.ready;
+    let raw = new Map();
+    if (m.combined) {
+      raw = await combinedValues(m);
+    } else {
+      await Promise.all(readySections().filter(s => s.cols.has(name)).map(async s => {
+        try { raw.set(s.sid, await readColumn(s, name)); } catch (err) { console.warn(`Filter cells: ${s.sid} ${name}: ${err.message}`); }
+      }));
+    }
+    if (raw) finishMetric(m, raw);
+    if (!filter.rules.has(name)) filter.rules.set(name, defaultRule(m));
+    applyRule(name);
+    bumpUi();
+  })();
+  return m.promise;
+}
+
+function finishMetric(m, raw) {
+  const parts = [...raw.entries()];
+  if (parts.some(([, r]) => r.cats)) {
+    // Text: one global category list over all sections.
+    const cats = [...new Set(parts.flatMap(([, r]) => r.cats))].sort(naturalCompare);
+    if (parts.some(([, r]) => r.cats && !r.codes) || cats.length > MAX_CATEGORIES) {
+      Object.assign(m, { kind: 'skip', reason: `${cats.length} different values: too many for tick boxes` });
+      return;
+    }
+    const index = new Map(cats.map((c, i) => [c, i]));
+    for (const [sid, r] of parts) {
+      const codes = r.codes ? Int16Array.from(r.codes, c => (c >= 0 ? index.get(r.cats[c]) : -1))
+        : new Int16Array(r.values.length).fill(-1);
+      filter.sections.get(sid).data.set(m.name, codes);
+    }
+    finishCategories(m, cats);
+    return;
+  }
+  let min = Infinity, max = -Infinity, flag = true, n = 0;
+  for (const [, { values }] of parts) {
+    for (let i = 0; i < values.length; i++) {
+      const v = values[i];
+      if (Number.isNaN(v)) continue;
+      n += 1;
+      if (v < min) min = v;
+      if (v > max) max = v;
+      if (flag && v !== 0 && v !== 1) flag = false;
+    }
+  }
+  if (!n || min === max) { Object.assign(m, { kind: 'skip', reason: n ? `the same value (${fmt(min)}) in every cell` : 'no values' }); return; }
+  if (flag) {
+    // 0/1 flags such as spoqc_doublet: tick boxes.
+    for (const [sid, { values }] of parts) {
+      filter.sections.get(sid).data.set(m.name, Int16Array.from(values, v => (Number.isNaN(v) ? -1 : v)));
+    }
+    finishCategories(m, ['0', '1']);
+    return;
+  }
+  for (const [sid, { values }] of parts) filter.sections.get(sid).data.set(m.name, values);
+  // Long tails squash the histogram: then the axis ends at the 99.5th percentile and the last bin holds the rest.
+  const sample = [];
+  const step = Math.max(1, Math.floor(n / 200000));
+  let k = 0;
+  for (const [, { values }] of parts) {
+    for (let i = 0; i < values.length; i++) if (!Number.isNaN(values[i]) && (k++ % step === 0)) sample.push(values[i]);
+  }
+  sample.sort((a, b) => a - b);
+  const p995 = sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.995))];
+  const clipped = p995 - min < 0.5 * (max - min) && p995 > min;
+  const hi = clipped ? p995 : max;
+  const counts = new Float64Array(HIST_BINS);
+  const scale = HIST_BINS / (hi - min);
+  for (const [, { values }] of parts) {
+    for (let i = 0; i < values.length; i++) {
+      const v = values[i];
+      if (!Number.isNaN(v)) counts[Math.min(HIST_BINS - 1, Math.floor((v - min) * scale))] += 1;
+    }
+  }
+  const integer = sample.every(Number.isInteger);
+  Object.assign(m, { kind: 'num', min, max, lo: min, hi, clipped, counts, n, integer });
+}
+
+function finishCategories(m, cats) {
+  const counts = new Array(cats.length).fill(0);
+  for (const s of readySections()) {
+    const codes = s.data.get(m.name);
+    if (codes) for (let i = 0; i < codes.length; i++) if (codes[i] >= 0) counts[codes[i]] += 1;
+  }
+  Object.assign(m, { kind: 'cat', cats, catCounts: counts });
+}
+
+// ---- Filter cells: combined metrics ----------------------------------------------------------------------------
+// A combined metric is computed per cell from several numeric metrics (mean, median, sum, min or max) and then
+// behaves like any other metric. A cell missing any input (no value, or the column is absent in its section) gets
+// no value, so it is never excluded by that metric. Definitions are kept in this browser's local storage.
+const COMBINE_OPS = {
+  mean: v => v.reduce((a, b) => a + b, 0) / v.length,
+  median: v => { const w = [...v].sort((a, b) => a - b), k = w.length >> 1; return w.length % 2 ? w[k] : (w[k - 1] + w[k]) / 2; },
+  sum: v => v.reduce((a, b) => a + b, 0),
+  min: v => Math.min(...v),
+  max: v => Math.max(...v),
+};
+const COMBINED_KEY = 'qc-viewer-combined-cell-metrics';
+
+function loadCombined() {
+  try {
+    return JSON.parse(localStorage.getItem(COMBINED_KEY) || '[]')
+      .filter(d => typeof d.name === 'string' && COMBINE_OPS[d.op] && Array.isArray(d.inputs) && d.inputs.length >= 2);
+  } catch {
+    return [];
+  }
+}
+
+function storeCombined() {
+  const defs = filter.order.map(n => filter.metrics.get(n)).filter(m => m.combined)
+    .map(({ name, combined: { op, inputs } }) => ({ name, op, inputs }));
+  try { localStorage.setItem(COMBINED_KEY, JSON.stringify(defs)); } catch { /* kept until the page is reloaded */ }
+}
+
+// 'mean(hqcr, hqtr, hqpr)' for spoqc_hqcr_mean, spoqc_hqtr_mean, spoqc_hqpr_mean: the parts of the names that all
+// inputs share (whole _-separated words at the start and end) are left out.
+function combinedName(op, inputs) {
+  const words = inputs.map(n => n.split('_'));
+  let head = 0, tail = 0;
+  const shortest = Math.min(...words.map(w => w.length));
+  while (head < shortest - 1 && words.every(w => w[head] === words[0][head])) head += 1;
+  while (tail < shortest - head - 1 && words.every(w => w[w.length - 1 - tail] === words[0][words[0].length - 1 - tail])) tail += 1;
+  const parts = new Set(words.map(w => w.slice(head, w.length - tail).join('_')));
+  return `${op}(${(parts.size === inputs.length ? [...parts] : inputs).join(', ')})`;
+}
+
+function registerCombined({ name, op, inputs }) {
+  if (filter.metrics.has(name)) return false;
+  filter.metrics.set(name, { name, kind: 'pending', numeric: true, combined: { op, inputs } });
+  filter.order.unshift(name);
+  return true;
+}
+
+function addCombined(def) {
+  if (!registerCombined(def)) return false;
+  storeCombined();
+  addHist(null, def.name);
+  return true;
+}
+
+function removeCombined(name) {
+  const m = filter.metrics.get(name);
+  if (!m?.combined) return;
+  for (const hist of filter.hists.filter(h => h.metric === name)) {
+    if (filter.hists.length > 1) filter.hists = filter.hists.filter(h => h !== hist);
+    else hist.metric = filter.order.find(n => n !== name && !filter.metrics.get(n).combined);
+  }
+  if (!filter.hists.some(h => h.id === filter.focus)) filter.focus = filter.hists[0]?.id ?? null;
+  filter.metrics.delete(name);
+  filter.order = filter.order.filter(n => n !== name);
+  filter.rules.delete(name);
+  for (const s of readySections()) {
+    s.data.delete(name); s.masks.delete(name); s.ruleCounts.delete(name);
+    combine(s);
+  }
+  filter.hists.forEach(h => ensureMetric(h.metric));
+  storeCombined();
+  schedulePush();
+  bumpUiNow();
+}
+
+async function combinedValues(m) {
+  const { op, inputs } = m.combined;
+  const missing = inputs.filter(n => !filter.metrics.has(n));
+  if (missing.length) { Object.assign(m, { kind: 'skip', reason: `unknown input ${missing.join(', ')}` }); return null; }
+  await Promise.all(inputs.map(ensureMetric));
+  const bad = inputs.filter(n => {
+    const k = filter.metrics.get(n);
+    return !(k.kind === 'num' || (k.kind === 'cat' && k.cats.join() === '0,1'));
+  });
+  if (bad.length) { Object.assign(m, { kind: 'skip', reason: `${bad.join(', ')} ${bad.length === 1 ? 'is' : 'are'} not numeric` }); return null; }
+  const combineOne = COMBINE_OPS[op];
+  const raw = new Map();
+  for (const s of readySections()) {
+    const columns = inputs.map(n => s.data.get(n));
+    const values = new Float32Array(s.n).fill(NaN);
+    if (columns.every(Boolean)) {
+      const cell = new Array(columns.length);
+      for (let i = 0; i < s.n; i++) {
+        let ok = true;
+        for (let j = 0; j < columns.length && ok; j++) {
+          const v = columns[j][i];
+          // 0/1 flags are stored as category codes, -1 = no value
+          cell[j] = columns[j] instanceof Int16Array && v < 0 ? NaN : v;
+          ok = !Number.isNaN(cell[j]);
+        }
+        if (ok) values[i] = combineOne(cell);
+      }
+    }
+    raw.set(s.sid, { values });
+  }
+  return raw;
+}
+
+// By default nobody is excluded: the threshold sits at the end of the range (ties are kept).
+function defaultRule(m, dir) {
+  if (m.kind === 'cat') return { excluded: new Set() };
+  if (m.kind !== 'num') return null;
+  return { dir: dir || (ABOVE_BY_DEFAULT.test(m.name) ? 'above' : 'below'), min: m.min, max: m.max };
+}
+
+const shownMetrics = () => new Set(filter.hists.map(h => h.metric));
+
+function ruleExcludesNobody(m, rule) {
+  if (!rule || !m) return true;
+  if (m.kind === 'cat') return rule.excluded.size === 0;
+  if (m.kind !== 'num') return true;
+  const low = rule.dir !== 'above' && rule.min > m.min;
+  const high = rule.dir !== 'below' && rule.max < m.max;
+  return !low && !high;
+}
+
+// Recomputes one metric's mask in every section and the combined "excluded" set. Sections whose set changed are
+// queued for Vitessce (see pushSlice).
+function applyRule(name) {
+  const m = filter.metrics.get(name), rule = filter.rules.get(name);
+  const active = shownMetrics().has(name) && !ruleExcludesNobody(m, rule);
+  for (const s of readySections()) {
+    const values = s.data.get(name);
+    if (!active || !values) {
+      s.masks.delete(name);
+      s.ruleCounts.delete(name);
+    } else {
+      let mask = s.masks.get(name);
+      if (!mask) { mask = new Uint8Array(s.n); s.masks.set(name, mask); }
+      s.ruleCounts.set(name, fillMask(mask, values, m, rule));
+    }
+    combine(s);
+  }
+  schedulePush();
+  bumpUi();
+}
+
+function fillMask(mask, values, m, rule) {
+  let count = 0;
+  if (m.kind === 'cat') {
+    const flags = new Uint8Array(m.cats.length);
+    rule.excluded.forEach(c => { flags[c] = 1; });
+    for (let i = 0; i < values.length; i++) { const x = values[i] >= 0 && flags[values[i]]; mask[i] = x; count += x; }
+    return count;
+  }
+  const { dir, min, max } = rule;
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    const x = (dir !== 'above' && v < min) || (dir !== 'below' && v > max) ? 1 : 0; // NaN is never excluded
+    mask[i] = x;
+    count += x;
+  }
+  return count;
+}
+
+function combine(s) {
+  const masks = [...s.masks.values()];
+  const ex = s.excluded;
+  let n = 0, changed = false;
+  for (let i = 0; i < ex.length; i++) {
+    let x = 0;
+    for (let j = 0; j < masks.length && !x; j++) x = masks[j][i];
+    if (ex[i] !== x) { ex[i] = x; changed = true; }
+    n += x;
+  }
+  s.nExcluded = n;
+  if (changed) dirtySections.add(s.sid);
+}
+
+// ---- Filter cells: sending the excluded cells to Vitessce ----------------------------------------------------
+// Vitessce rebuilds a section's colour texture on every change, which takes about 0.4 µs per cell. Sending all
+// sections at once would freeze the page for up to a second with millions of cells, so changed sections wait in a
+// queue and are sent a slice per frame (about PUSH_CELLS cells), round-robin: the histogram stays smooth while the
+// image catches up section by section. A section changed again while waiting keeps its place in the queue.
+const PUSH_CELLS = 100000;
+const dirtySections = new Set();
+const pushQueue = new Set();
+const pushListeners = new Set();
+const subscribePush = fn => { pushListeners.add(fn); return () => pushListeners.delete(fn); };
+let pushFrame = 0;
+function schedulePush() {
+  dirtySections.forEach(sid => pushQueue.add(sid));
+  dirtySections.clear();
+  if (!pushFrame && pushQueue.size) pushFrame = requestAnimationFrame(pushSlice);
+}
+function pushSlice() {
+  pushFrame = 0;
+  let cells = 0;
+  for (const sid of pushQueue) {
+    const s = filter.sections.get(sid);
+    if (cells && cells + s.n > PUSH_CELLS) break;
+    pushQueue.delete(sid);
+    s.pushVersion += 1;
+    cells += s.n;
+  }
+  pushListeners.forEach(fn => fn());
+  if (pushQueue.size) pushFrame = requestAnimationFrame(pushSlice);
+}
+
+// The cell set values for a section's current excluded cells, built once per pushVersion and shared by every
+// viewer that shows the section (new objects per version, because Vitessce only redraws on new references).
+// null while nothing was ever excluded: the config's empty set is then already right.
+function excludedSets(sid) {
+  const s = filter.sections.get(sid);
+  if (!s || s.status !== 'ready' || !s.pushVersion) return null;
+  if (s.sets?.version === s.pushVersion) return s.sets;
+  if (!s.idStrings) s.idStrings = Array.from(s.ids, String);
+  const set = [];
+  for (let i = 0; i < s.excluded.length; i++) if (s.excluded[i]) set.push([s.idStrings[i], null]);
+  s.sets = {
+    version: s.pushVersion,
+    tree: { version: '0.1.3', datatype: 'obs', tree: [{ name: EXCLUDED_PATH[0], children: [{ name: EXCLUDED_PATH[1], set }] }] },
+    selection: set.length ? [EXCLUDED_PATH] : [],
+    color: [{ path: EXCLUDED_PATH, color: EXCLUDED_COLOR }],
+  };
+  return s.sets;
+}
+
+// Hidden plugin view: keeps its section's excluded cells in the filter layer's cell set. It writes whenever the
+// values Vitessce holds differ from the section's current set: when the set changes, and when a viewer mounts with
+// an older (usually empty) set: a panel scrolled into view or loaded again, or remounted after a change of the
+// sections per row.
+// The write waits for a microtask, i.e. until React has run all effects of the current commit. When a viewer mounts,
+// Vitessce writes the config into its store in an effect of its grid component; React runs effects children first,
+// so the grid's effect comes after this view's effect and would replace a set written directly with the config's
+// initial set. That replacement restores the same object this view last rendered, so it would not even re-render
+// to notice. Writing after the commit's effects avoids the race; comparing with the last rendered values (valuesRef)
+// skips writes that are not needed.
+function FilterSync({ coordinationScopes, sectionUid }) {
+  const [values, setters] = useCoordination(FILTER_TYPES, coordinationScopes);
+  const valuesRef = React.useRef(values);
+  valuesRef.current = values;
+  const version = React.useSyncExternalStore(subscribePush, () => filter.sections.get(sectionUid)?.pushVersion ?? 0);
+  React.useEffect(() => {
+    let alive = true;
+    queueMicrotask(() => {
+      const sets = excludedSets(sectionUid);
+      const held = valuesRef.current;
+      if (!alive || !sets || (held.additionalObsSets === sets.tree && held.obsSetSelection === sets.selection
+                              && held.obsSetColor === sets.color)) return;
+      setters.setAdditionalObsSets(sets.tree);
+      setters.setObsSetColor(sets.color);
+      setters.setObsSetSelection(sets.selection);
+    });
+    return () => { alive = false; };
+  }, [version, values.additionalObsSets, values.obsSetSelection, values.obsSetColor]); // eslint-disable-line react-hooks/exhaustive-deps
+  return e('span', { className: 'qc-hidden-view' });
+}
+
+// The cell set colouring needs an obsSets loader per cell type; this one has no sets of its own (the excluded set
+// comes from additionalObsSets), only an index 1..max label id so that set colours line up with the label image.
+class FilterSetsSource {}
+const obsIndexCache = new Map();
+class FilterSetsLoader {
+  constructor(source, file) { this.sids = file.options?.uids || []; }
+  async load() {
+    const maxIds = await Promise.all(this.sids.map(sid => filter.sections.get(sid)?.idsReady ?? 0));
+    const max = Math.max(1, ...maxIds);
+    if (!obsIndexCache.has(max)) obsIndexCache.set(max, Array.from({ length: max }, (_, i) => String(i + 1)));
+    return { data: { obsSets: { version: '0.1.3', datatype: 'obs', tree: [] }, obsIndex: obsIndexCache.get(max) },
+             url: null, coordinationValues: {} };
+  }
+}
+const filterFileTypes = [new PluginFileType(FILTER_SETS_FILE, 'obsSets', FilterSetsLoader, FilterSetsSource,
+  z.object({ uids: z.array(z.string()) }))];
+
+// Vitessce draws cells that are in no selected set in grey. The filter layer must show only the excluded cells, so
+// the bitmask shader is patched as it is compiled: in cell set mode, cells without a set colour stay transparent.
+// If Vitessce's shader changes and the snippet isn't found, nothing is patched (kept cells then show in grey).
+const SHADER_SET_INDEX = 'float setColorIndex = texture(valueTex, setIndicesTexCoord).r;';
+const SHADER_RETURN = 'return clampedSampledDataAndIsOn * isEdge * sampledColor;';
+for (const Context of [window.WebGL2RenderingContext, window.WebGLRenderingContext].filter(Boolean)) {
+  const shaderSource = Context.prototype.shaderSource;
+  Context.prototype.shaderSource = function (shader, source) {
+    if (typeof source === 'string' && source.includes(SHADER_SET_INDEX) && source.includes(SHADER_RETURN)) {
+      source = source
+        .replace(SHADER_SET_INDEX, `${SHADER_SET_INDEX}\n  float qcNoSet = float(setColorIndex == 0.);`)
+        .replace(SHADER_RETURN, 'return clampedSampledDataAndIsOn * isEdge * sampledColor * (1. - float(isSetColorMode) * qcNoSet);');
+    }
+    return shaderSource.call(this, shader, source);
+  };
+}
+
+// Adds the "excluded cells" segmentation layer (filled, magenta, cell set colours) on the same label image.
+function addFilterLayer(cs) {
+  const [metaName] = Object.keys(cs.metaCoordinationScopes || {});
+  const meta = cs.metaCoordinationScopes?.[metaName], by = cs.metaCoordinationScopesBy?.[metaName];
+  const segLayer = meta?.segmentationLayer?.[0];
+  if (!segLayer || !by.segmentationLayer || !by.segmentationChannel) return false;
+  const S = FILTER_SCOPE;
+  const values = {
+    obsType: 'Cells', spatialTargetC: 0, spatialChannelColor: EXCLUDED_COLOR, spatialChannelVisible: true,
+    spatialChannelOpacity: 0.6, spatialSegmentationFilled: true, spatialSegmentationStrokeWidth: 1,
+    obsColorEncoding: 'cellSetSelection', additionalObsSets: null, obsSetSelection: [],
+    obsSetColor: [{ path: EXCLUDED_PATH, color: EXCLUDED_COLOR }],
+    legendVisible: false, // one "QC filter / excluded" legend per section would cover part of every panel
+  };
+  const layerValues = { spatialLayerVisible: true, spatialLayerOpacity: 1 };
+  for (const [type, value] of Object.entries({ ...values, ...layerValues, segmentationLayer: '__dummy__', segmentationChannel: '__dummy__' })) {
+    cs[type] = { ...(cs[type] || {}), [S]: value };
+  }
+  meta.segmentationLayer = [...meta.segmentationLayer, S];
+  const layerBy = by.segmentationLayer;
+  layerBy.fileUid = { ...layerBy.fileUid, [S]: layerBy.fileUid[segLayer] };
+  for (const type of Object.keys(layerValues)) layerBy[type] = { ...(layerBy[type] || {}), [S]: S };
+  layerBy.segmentationChannel = { ...layerBy.segmentationChannel, [S]: [S] };
+  for (const type of Object.keys(values)) by.segmentationChannel[type] = { ...(by.segmentationChannel[type] || {}), [S]: S };
+  return true;
+}
+
+// ---- Filter cells: panel --------------------------------------------------------------------------------------
+const fmt = v => (v === undefined || Number.isNaN(v) ? '–'
+  : Math.abs(v) >= 1000 || Number.isInteger(v) ? String(Math.round(v * 100) / 100) : String(Number(v.toPrecision(4))));
+const count = n => n.toLocaleString('en-US');
+const pct = (n, total) => (total ? (100 * n / total).toFixed(1) : '0.0');
+
+let nextHistId = 0;
+function addHist(afterId, metric) {
+  const shown = shownMetrics();
+  const name = metric || filter.order.find(n => !shown.has(n) && filter.metrics.get(n).kind !== 'skip' && !filter.metrics.get(n).combined);
+  if (!name) return;
+  const hist = { id: nextHistId++, metric: name };
+  const at = afterId === null ? filter.hists.length : filter.hists.findIndex(h => h.id === afterId) + 1;
+  filter.hists.splice(at, 0, hist);
+  filter.focus = hist.id;
+  ensureMetric(name);
+  if (filter.metrics.get(name).kind !== 'loading' && filter.metrics.get(name).kind !== 'pending') applyRule(name);
+  bumpUi();
+}
+
+// Rules are remembered per metric, but only the metrics shown in a histogram are applied.
+function removeHist(id) {
+  if (filter.hists.length < 2) return;
+  const hist = filter.hists.find(h => h.id === id);
+  filter.hists = filter.hists.filter(h => h !== hist);
+  if (filter.focus === id) filter.focus = filter.hists[0].id;
+  applyRule(hist.metric);
+}
+
+function setHistMetric(id, name) {
+  const other = filter.hists.find(h => h.metric === name);
+  if (other) { filter.focus = other.id; bumpUi(); return other.id; } // each metric is shown in one histogram only
+  const hist = filter.hists.find(h => h.id === id);
+  const old = hist.metric;
+  hist.metric = name;
+  filter.focus = id;
+  applyRule(old);
+  ensureMetric(name);
+  if (filter.metrics.get(name).kind === 'num' || filter.metrics.get(name).kind === 'cat') applyRule(name);
+  return id;
+}
+
+let applyFrame = 0;
+const pendingRules = new Set();
+function setRule(name, patch, final) {
+  const m = filter.metrics.get(name);
+  const rule = { ...filter.rules.get(name), ...patch };
+  if (m.kind === 'num') {
+    rule.min = Math.min(Math.max(rule.min, m.min), m.max);
+    rule.max = Math.min(Math.max(rule.max, m.min), m.max);
+    if (rule.dir === 'both' && rule.min > rule.max) { if ('min' in patch) rule.min = rule.max; else rule.max = rule.min; }
+  }
+  filter.rules.set(name, rule);
+  pendingRules.add(name);
+  if (final) { cancelAnimationFrame(applyFrame); applyFrame = 0; flushRules(); bumpUiNow(); return; }
+  bumpUi();
+  if (!applyFrame) applyFrame = requestAnimationFrame(() => { applyFrame = 0; flushRules(); });
+}
+function flushRules() {
+  const names = [...pendingRules];
+  pendingRules.clear();
+  names.forEach(name => applyRule(name));
+}
+
+function MetricPicker({ value, onPick }) {
+  const [text, setText] = React.useState(null); // null = not typing
+  const [open, setOpen] = React.useState(false);
+  const query = (text ?? '').toLowerCase();
+  const options = filter.order.filter(n => filter.metrics.get(n).kind !== 'skip' && n.toLowerCase().includes(query));
+  const shown = shownMetrics();
+  const pick = name => { setText(null); setOpen(false); if (name && name !== value) onPick(name); };
+  return e('div', { className: 'qc-picker' },
+    e('input', {
+      value: text ?? value, 'aria-label': 'Metric', spellCheck: false, title: 'Type to search',
+      onFocus: ev => { setText(''); setOpen(true); ev.target.select(); },
+      onChange: ev => { setText(ev.target.value); setOpen(true); },
+      onBlur: () => pick(filter.metrics.has(text) ? text : null),
+      onKeyDown: ev => {
+        if (ev.key === 'Enter') { pick(options.find(n => n.toLowerCase() === query) || options[0]); ev.target.blur(); }
+        if (ev.key === 'Escape') { pick(null); ev.target.blur(); }
+      },
+    }),
+    open && e('ul', { className: 'qc-picker-list', role: 'listbox' },
+      options.length ? options.map(n => e('li', {
+        key: n, role: 'option', 'aria-selected': n === value,
+        className: shown.has(n) && n !== value ? 'qc-shown' : filter.metrics.get(n).combined ? 'qc-combined' : '',
+        title: filter.metrics.get(n).combined
+          ? `combined: ${filter.metrics.get(n).combined.op} of ${filter.metrics.get(n).combined.inputs.join(', ')}` : undefined,
+        onMouseDown: ev => { ev.preventDefault(); pick(n); ev.target.closest('.qc-picker').querySelector('input').blur(); },
+      }, n, shown.has(n) && n !== value ? ' (shown)' : '')) : e('li', { className: 'qc-none' }, 'No matching metric')));
+}
+
+function NumberInput({ value, onCommit, label }) {
+  const [text, setText] = React.useState(null);
+  const commit = () => { const v = Number(text); if (text !== null && text.trim() !== '' && Number.isFinite(v)) onCommit(v); setText(null); };
+  return e('label', { className: 'qc-num' }, label,
+    e('input', {
+      value: text ?? fmt(value), inputMode: 'decimal', 'aria-label': label,
+      onChange: ev => setText(ev.target.value), onBlur: commit,
+      onKeyDown: ev => { if (ev.key === 'Enter') ev.target.blur(); if (ev.key === 'Escape') { setText(null); } },
+    }));
+}
+
+const HIST_PAD = { left: 4, right: 4, top: 4, bottom: 14 };
+function Histogram({ m, rule, color, onRule, onFocus }) {
+  const canvasRef = React.useRef(null);
+  const [width, setWidth] = React.useState(0);
+  const lastLine = React.useRef(rule.dir === 'above' ? 'max' : 'min');
+  React.useEffect(() => {
+    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    ro.observe(canvasRef.current);
+    return () => ro.disconnect();
+  }, []);
+  const height = 84;
+  const plotW = Math.max(1, width - HIST_PAD.left - HIST_PAD.right);
+  const toX = v => HIST_PAD.left + (Math.min(Math.max(v, m.lo), m.hi) - m.lo) / (m.hi - m.lo) * plotW;
+  const toValue = x => {
+    if (x <= HIST_PAD.left) return m.min;
+    if (x >= HIST_PAD.left + plotW) return m.max;
+    const v = m.lo + (x - HIST_PAD.left) / plotW * (m.hi - m.lo);
+    return m.integer ? Math.round(v) : v;
+  };
+  React.useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!width) return;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const plotH = height - HIST_PAD.top - HIST_PAD.bottom;
+    const peak = Math.max(...m.counts);
+    const binW = plotW / HIST_BINS;
+    for (let b = 0; b < HIST_BINS; b++) {
+      const c = m.counts[b];
+      if (!c) continue;
+      const lo = m.lo + b * (m.hi - m.lo) / HIST_BINS, hi = m.lo + (b + 1) * (m.hi - m.lo) / HIST_BINS;
+      const out = (rule.dir !== 'above' && hi <= rule.min) || (rule.dir !== 'below' && lo >= rule.max && rule.max < m.max);
+      const h = Math.max(1, Math.sqrt(c / peak) * plotH);
+      ctx.fillStyle = out ? '#ff00ff' : '#9aa4b1';
+      ctx.fillRect(HIST_PAD.left + b * binW, HIST_PAD.top + plotH - h, Math.max(1, binW - 0.5), h);
+    }
+    ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5; ctx.strokeStyle = color;
+    const lines = rule.dir === 'both' ? ['min', 'max'] : [rule.dir === 'below' ? 'min' : 'max'];
+    for (const line of lines) {
+      const x = Math.round(toX(rule[line])) + 0.5;
+      ctx.beginPath(); ctx.moveTo(x, HIST_PAD.top); ctx.lineTo(x, HIST_PAD.top + plotH); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#999'; ctx.font = '10px system-ui, sans-serif'; ctx.textBaseline = 'bottom';
+    ctx.textAlign = 'left'; ctx.fillText(fmt(m.lo), HIST_PAD.left, height);
+    ctx.textAlign = 'right'; ctx.fillText(`${m.clipped ? '≥' : ''}${fmt(m.hi)}${m.clipped ? ` (max ${fmt(m.max)})` : ''}`, width - HIST_PAD.right, height);
+  }); // redraws on every render: cheap, and the rule or data may have changed in place
+  const lineFor = x => {
+    if (rule.dir !== 'both') return rule.dir === 'below' ? 'min' : 'max';
+    return Math.abs(x - toX(rule.min)) <= Math.abs(x - toX(rule.max)) ? 'min' : 'max';
+  };
+  const xOf = ev => ev.clientX - canvasRef.current.getBoundingClientRect().left;
+  const drag = React.useRef(null);
+  return e('canvas', {
+    ref: canvasRef, className: 'qc-hist', tabIndex: 0, style: { height },
+    'aria-label': `Histogram of ${m.name}. Click or drag to set the threshold, or use the arrow keys.`,
+    onPointerDown: ev => {
+      onFocus();
+      ev.currentTarget.setPointerCapture(ev.pointerId);
+      const line = lineFor(xOf(ev));
+      drag.current = line; lastLine.current = line;
+      onRule({ [line]: toValue(xOf(ev)) }, false);
+    },
+    onPointerMove: ev => { if (drag.current) onRule({ [drag.current]: toValue(xOf(ev)) }, false); },
+    onPointerUp: ev => { if (drag.current) { onRule({ [drag.current]: toValue(xOf(ev)) }, true); drag.current = null; } },
+    onKeyDown: ev => {
+      if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+      ev.preventDefault();
+      const line = rule.dir === 'both' ? lastLine.current : rule.dir === 'below' ? 'min' : 'max';
+      let step = (m.hi - m.lo) / HIST_BINS * (ev.shiftKey ? 10 : 1);
+      if (m.integer) step = Math.max(1, Math.round(step));
+      onRule({ [line]: rule[line] + (ev.key === 'ArrowRight' ? step : -step) }, true);
+    },
+  });
+}
+
+function HistBox({ hist, index, canRemove }) {
+  const m = filter.metrics.get(hist.metric);
+  const rule = filter.rules.get(hist.metric);
+  const color = HIST_COLORS[index % HIST_COLORS.length];
+  const ref = React.useRef(null);
+  const focused = filter.focus === hist.id;
+  React.useEffect(() => { if (focused) ref.current.scrollIntoView({ block: 'nearest' }); }, [focused]);
+  const nMetric = readySections().reduce((sum, s) => sum + (s.ruleCounts.get(hist.metric) || 0), 0);
+  const focus = () => { if (filter.focus !== hist.id) { filter.focus = hist.id; bumpUi(); } };
+  const onRule = (patch, final) => setRule(hist.metric, patch, final);
+  let body;
+  if (!m || m.kind === 'loading' || m.kind === 'pending') body = e('p', { className: 'qc-hint' }, 'Loading…');
+  else if (m.kind === 'skip') body = e('p', { className: 'qc-hint' }, `Not shown: ${m.reason}.`);
+  else if (m.kind === 'cat') {
+    body = e('div', { className: 'qc-ticks' }, m.cats.map((c, i) => e('label', { key: c },
+      e('input', {
+        type: 'checkbox', checked: rule.excluded.has(i),
+        onChange: ev => {
+          const excluded = new Set(rule.excluded);
+          if (ev.target.checked) excluded.add(i); else excluded.delete(i);
+          focus(); setRule(hist.metric, { excluded }, true);
+        },
+      }), ` ${c} `, e('span', { className: 'qc-muted' }, `(${count(m.catCounts[i])})`))),
+    e('p', { className: 'qc-hint' }, 'Ticked = excluded. Cells without a value are never excluded.'));
+  } else {
+    body = e(React.Fragment, null,
+      e(Histogram, { m, rule, color, onRule, onFocus: focus }),
+      e('div', { className: 'qc-rule' },
+        e('label', null, 'exclude ',
+          e('select', {
+            value: rule.dir, 'aria-label': 'Exclude',
+            onChange: ev => { focus(); setRule(hist.metric, defaultRule(m, ev.target.value), true); },
+          }, ['below', 'above', 'both'].map(d => e('option', { key: d, value: d }, d)))),
+        rule.dir !== 'above' && e(NumberInput, { label: 'min', value: rule.min, onCommit: v => onRule({ min: v }, true) }),
+        rule.dir !== 'below' && e(NumberInput, { label: 'max', value: rule.max, onCommit: v => onRule({ max: v }, true) })));
+  }
+  return e('div', {
+    ref, className: 'qc-histbox', style: { '--c': color, outlineColor: focused ? color : 'transparent' }, onPointerDown: focus,
+  },
+    e('div', { className: 'qc-histhead' },
+      e('span', { className: 'qc-swatch' }),
+      e(MetricPicker, { value: hist.metric, onPick: name => setHistMetric(hist.id, name) }),
+      e('button', { type: 'button', className: 'qc-tool', title: 'Add a histogram below', 'aria-label': 'Add histogram', onClick: () => addHist(hist.id) }, '+'),
+      e('button', { type: 'button', className: 'qc-tool', title: 'Remove this histogram', 'aria-label': 'Remove histogram', disabled: !canRemove, onClick: () => removeHist(hist.id) }, '−')),
+    body,
+    m && (m.kind === 'num' || m.kind === 'cat') && e('p', { className: 'qc-hint' },
+      `excluded by ${hist.metric}: ${count(nMetric)} cells`));
+}
+
+// The "Combine metrics…" dialog, built from the same parts as the Custom QC score dialog of the sort panel.
+function CombinePanel({ onClose }) {
+  React.useSyncExternalStore(subscribeFilter, getFilterVersion);
+  const inputsAllowed = filter.order.filter(n => {
+    const m = filter.metrics.get(n);
+    return !m.combined && m.kind !== 'skip' && (m.numeric || m.kind === 'num' || (m.kind === 'cat' && m.cats.join() === '0,1'));
+  });
+  const preferred = ['spoqc_hqcr_mean', 'spoqc_hqtr_mean', 'spoqc_hqpr_mean'].filter(n => inputsAllowed.includes(n));
+  const [rows, setRows] = React.useState(() => (preferred.length >= 2 ? preferred : inputsAllowed.slice(0, 2)));
+  const [op, setOp] = React.useState('mean');
+  const [name, setName] = React.useState('');
+  const auto = rows.length >= 2 ? combinedName(op, rows) : '';
+  const finalName = name.trim() || auto;
+  const problem = rows.length < 2 ? 'Choose at least two metrics.'
+    : new Set(rows).size < rows.length ? 'Each metric can be used once.'
+      : filter.metrics.has(finalName) ? `There already is a metric called "${finalName}". Choose another name.` : null;
+  const combined = filter.order.map(n => filter.metrics.get(n)).filter(m => m.combined);
+  const opButton = key => e('button', { key, type: 'button', 'aria-pressed': op === key, onClick: () => setOp(key) }, key);
+  return e('section', { className: 'qc-custom', 'aria-label': 'Combine cell metrics' },
+    e('header', null,
+      e('h2', null, 'Combine cell metrics'),
+      e('button', { type: 'button', className: 'qc-close', 'aria-label': 'Close', onClick: onClose }, '×')),
+    e('div', { className: 'qc-custom-body' },
+      e('p', null, 'A new per-cell metric computed from several metrics, for example the mean of the three SpoQC '
+        + 'quality scores. It appears in the metric box like any other metric. A cell missing any of the inputs gets '
+        + 'no value and is never excluded by it.'),
+      rows.map((metric, i) => e('div', { key: i, className: 'qc-combo-row' },
+        e('select', {
+          value: metric, 'aria-label': `Metric ${i + 1}`,
+          onChange: ev => setRows(current => current.map((r, j) => (j === i ? ev.target.value : r))),
+        }, inputsAllowed.filter(n => n === metric || !rows.includes(n)).map(n => e('option', { key: n, value: n }, n))),
+        e('button', {
+          type: 'button', className: 'qc-remove', disabled: rows.length <= 2, title: 'Remove metric',
+          'aria-label': `Remove ${metric}`, onClick: () => setRows(current => current.filter((_, j) => j !== i)),
+        }, e(Icon, { name: 'trash' })))),
+      e('div', { className: 'qc-tools' },
+        e('button', {
+          type: 'button', className: 'qc-tool', title: 'Add metric', 'aria-label': 'Add metric',
+          disabled: !inputsAllowed.some(n => !rows.includes(n)),
+          onClick: () => setRows(current => [...current, inputsAllowed.find(n => !current.includes(n))]),
+        }, '+')),
+      e('h3', null, 'Combine with'),
+      e('div', { className: 'qc-order' }, Object.keys(COMBINE_OPS).map(opButton)),
+      e('h3', null, 'Name'),
+      e('div', { className: 'qc-save-form' },
+        e('input', { value: name, placeholder: auto, maxLength: 60, 'aria-label': 'Name', onChange: ev => setName(ev.target.value) })),
+      problem && e('p', { className: 'qc-status', role: 'status' }, problem),
+      combined.length > 0 && e(React.Fragment, null,
+        e('h3', null, 'Combined metrics'),
+        e('ul', { className: 'qc-rank' }, combined.map(m => e('li', { key: m.name },
+          e('span', { title: `${m.combined.op} of ${m.combined.inputs.join(', ')}` }, m.name),
+          e('span', { className: 'qc-score qc-muted' }, `${m.combined.op} of ${m.combined.inputs.length}`),
+          e('button', {
+            type: 'button', className: 'qc-remove', title: 'Delete this combined metric', 'aria-label': `Delete ${m.name}`,
+            onClick: () => removeCombined(m.name),
+          }, e(Icon, { name: 'trash' })))))) ),
+    e('footer', null,
+      e('button', {
+        type: 'button', className: 'qc-apply', disabled: Boolean(problem),
+        onClick: () => { if (addCombined({ name: finalName, op, inputs: rows })) onClose(); },
+      }, 'Add metric and show its histogram')));
+}
+
+// ---- Filter cells: section bubble charts ------------------------------------------------------------------------
+// One bubble per section, in one or more charts (+ / −), each with its own x, y and colour:
+//   kept            cells the section keeps under the current rules (log scale)
+//   pct             % of the section's cells excluded
+//   median:<m>      median of a per-cell metric over the kept cells (mean:<m> for the mean); median:@last follows the
+//                   histogram used last
+//   col:<c>         a per-section value from section_ranking.csv
+//   group:<c>       (colour only) a sample metadata column as categories; group:@current follows Group by
+// Size is always the number of cells: a grey ring with the area of all cells and a coloured bubble with the area of
+// the kept cells (same scale), so a section that loses many cells gets a thick ring. Axis ranges are fixed (from the
+// original counts, 0-100 %, or the 1st-99th percentile of all cells), so bubbles move only because of the rules.
+// Counts change every frame and are cheap. Medians and means need a pass over each section's kept cells, so they are
+// cached per metric and recomputed at most every AGG_MS; each section's cells are sorted by a metric once (cached), and
+// the median is found by walking that order past the excluded cells. Cell tables are never read again.
+const AGG_MS = 150;
+const GROUP_COLORS = ['#5fd0c0', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#7aa6dc'];
+const MAX_LEGEND = 9;
+const VIRIDIS = [[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37]];
+const shortCount = n => (n >= 1e6 ? `${Number((n / 1e6).toPrecision(3))}M` : n >= 1e3 ? `${Number((n / 1e3).toPrecision(3))}k` : String(n));
+const axisLabel = v => (Math.abs(v) >= 1000 ? shortCount(Math.round(v)) : fmt(v));
+const viridis = t => {
+  const x = Math.min(Math.max(t, 0), 1) * (VIRIDIS.length - 1), i = Math.min(Math.floor(x), VIRIDIS.length - 2), f = x - i;
+  return `rgb(${VIRIDIS[i].map((c, k) => Math.round(c + (VIRIDIS[i + 1][k] - c) * f)).join(',')})`;
+};
+
+function ruleText(metric) {
+  const m = filter.metrics.get(metric), rule = filter.rules.get(metric);
+  if (m.kind === 'cat') return `${metric} = ${[...rule.excluded].map(c => m.cats[c]).join(', ')}`;
+  if (rule.dir === 'below') return `${metric} < ${fmt(rule.min)}`;
+  if (rule.dir === 'above') return `${metric} > ${fmt(rule.max)}`;
+  return `${metric} < ${fmt(rule.min)} or > ${fmt(rule.max)}`;
+}
+const activeRules = () => filter.hists.map(h => h.metric)
+  .filter(metric => !ruleExcludesNobody(filter.metrics.get(metric), filter.rules.get(metric)));
+
+// Median or mean of a numeric metric over a section's kept cells; null without values.
+function sectionAggregate(s, metric, how) {
+  const values = s.data.get(metric);
+  if (!(values instanceof Float32Array)) return null;
+  const ex = s.excluded;
+  if (how === 'mean') {
+    let sum = 0, k = 0;
+    for (let i = 0; i < values.length; i++) if (!ex[i] && !Number.isNaN(values[i])) { sum += values[i]; k++; }
+    return k ? sum / k : null;
+  }
+  s.sorted ||= new Map();
+  let order = s.sorted.get(metric);
+  if (!order || order.values !== values) {
+    const idx = [];
+    for (let i = 0; i < values.length; i++) if (!Number.isNaN(values[i])) idx.push(i);
+    idx.sort((a, b) => values[a] - values[b]);
+    order = { values, idx: Uint32Array.from(idx) };
+    s.sorted.set(metric, order);
+  }
+  const { idx } = order;
+  let k = 0;
+  for (let j = 0; j < idx.length; j++) if (!ex[idx[j]]) k++;
+  if (!k) return null;
+  const lo = (k - 1) >> 1, hi = k >> 1;
+  let seen = 0, a = null;
+  for (let j = 0; j < idx.length; j++) {
+    const i = idx[j];
+    if (ex[i]) continue;
+    if (seen === lo) a = values[i];
+    if (seen === hi) return (a + values[i]) / 2;
+    seen++;
+  }
+  return a;
+}
+
+// Per-section medians/means, shared by all charts: recomputed when the rules changed, at most every AGG_MS (with a
+// last update once changes stop).
+const aggCache = new Map();
+const aggListeners = new Set();
+let aggVersion = 0, aggTimer = 0;
+const subscribeAgg = fn => { aggListeners.add(fn); return () => aggListeners.delete(fn); };
+const getAggVersion = () => aggVersion;
+function aggregate(metric, how) {
+  if (filter.metrics.get(metric)?.kind !== 'num') { ensureMetric(metric); return null; }
+  const key = `${how}|${metric}`, now = performance.now();
+  let c = aggCache.get(key);
+  if (c?.version === filter.version) return c.values;
+  if (!c || now - c.at >= AGG_MS) {
+    c = { version: filter.version, at: now, values: new Map(readySections().map(s => [s.sid, sectionAggregate(s, metric, how)])) };
+    aggCache.set(key, c);
+  } else if (!aggTimer) {
+    aggTimer = setTimeout(() => { aggTimer = 0; aggVersion++; aggListeners.forEach(fn => fn()); }, AGG_MS - (now - c.at));
+  }
+  return c.values;
+}
+
+const lastUsedMetric = () => {
+  const ok = n => filter.metrics.get(n)?.kind === 'num';
+  const last = filter.hists.find(h => h.id === filter.focus)?.metric;
+  if (ok(last)) return last;
+  return filter.hists.map(h => h.metric).find(ok) || (filter.metrics.has(DEFAULT_METRIC) ? DEFAULT_METRIC : null);
+};
+// Replaces the "follow" keys with what they follow now.
+function resolveKey(key, groupColumn) {
+  if (key === 'median:@last') { const m = lastUsedMetric(); return m ? `median:${m}` : ''; }
+  if (key === 'group:@current') return groupColumn ? `group:${groupColumn}` : '';
+  return key;
+}
+function keyLabel(key) {
+  if (key === 'kept') return 'cells kept';
+  if (key === 'pct') return '% excluded';
+  const [kind, name] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+  if (kind === 'median' || kind === 'mean') return `${kind} ${name}`;
+  if (kind === 'col') return metricOf(name)?.label || name;
+  return name;
+}
+
+// A value per section and a scale for one key. Numeric: { values, lo, hi, log }; groups: { groups, categories }.
+function keyData(key, sections, rowsBySid) {
+  if (!key) return null;
+  if (key === 'kept' || key === 'pct') {
+    const values = new Map(sections.map(s => [s.sid, key === 'kept' ? s.n - s.nExcluded : 100 * s.nExcluded / (s.n || 1)]));
+    if (key === 'pct') return { values, lo: 0, hi: 100 };
+    const maxN = Math.max(10, ...sections.map(s => s.n)), minN = Math.max(1, Math.min(...sections.map(s => s.n)));
+    return { values, lo: 10 ** (Math.floor(Math.log10(minN)) - 1), hi: 10 ** Math.ceil(Math.log10(maxN + 1)), log: true };
+  }
+  const kind = key.slice(0, key.indexOf(':')), name = key.slice(key.indexOf(':') + 1);
+  if (kind === 'group') {
+    const groupOf = s => rowsBySid.get(s.sid)?.[name] || MISSING;
+    const categories = [...new Set(sections.map(groupOf))].sort((a, b) => (a === MISSING) - (b === MISSING) || naturalCompare(a, b));
+    return { groups: new Map(sections.map(s => [s.sid, groupOf(s)])), categories };
+  }
+  if (kind === 'col') {
+    const values = new Map(sections.map(s => [s.sid, value(rowsBySid.get(s.sid) || {}, name)]));
+    const finite = [...values.values()].filter(Number.isFinite);
+    let lo = Math.min(...finite), hi = Math.max(...finite);
+    if (!(hi > lo)) { lo = (lo || 0) - 1; hi = (hi || 0) + 1; }
+    return { values: new Map([...values].map(([k, v]) => [k, Number.isFinite(v) ? v : null])), lo, hi };
+  }
+  const m = filter.metrics.get(name);
+  const values = aggregate(name, kind);
+  if (!values) return { values: new Map(), lo: 0, hi: 1, loading: true };
+  // 1st-99th percentile of all cells, from the metric's histogram
+  const total = m.counts.reduce((a, b) => a + b, 0), binW = (m.hi - m.lo) / m.counts.length;
+  let acc = 0, lo = null, hi = null;
+  m.counts.forEach((c, b) => { acc += c; if (lo === null && acc >= 0.01 * total) lo = m.lo + b * binW; if (hi === null && acc >= 0.99 * total) hi = m.lo + (b + 1) * binW; });
+  if (!(hi > lo)) { lo = m.min; hi = m.max; }
+  return { values, lo, hi };
+}
+
+function KeySelect({ value, onChange, label, colour }) {
+  const metrics = filter.order.filter(n => { const k = filter.metrics.get(n); return k.kind === 'num' || (k.numeric && k.kind !== 'skip' && k.kind !== 'cat'); });
+  const opt = (v, text) => e('option', { key: v, value: v }, text);
+  const sectionCols = METRICS.filter(m => m.key !== CUSTOM_METRIC.key);
+  return e('label', { className: 'qc-chart-key' }, label,
+    e('select', { value, 'aria-label': label, onChange: ev => onChange(ev.target.value) },
+      colour && opt('', 'none'),
+      colour && e('optgroup', { label: 'Groups' }, opt('group:@current', 'current Group by'), groupColumnsList.map(c => opt(`group:${c}`, c))),
+      e('optgroup', { label: 'Cells' }, opt('kept', 'cells kept'), opt('pct', '% excluded')),
+      e('optgroup', { label: 'Median over kept cells' }, opt('median:@last', `metric used last (${lastUsedMetric() || '–'})`),
+        metrics.map(n => opt(`median:${n}`, n))),
+      e('optgroup', { label: 'Mean over kept cells' }, metrics.map(n => opt(`mean:${n}`, n))),
+      sectionCols.length > 0 && e('optgroup', { label: 'Section values' }, sectionCols.map(m => opt(`col:${m.key}`, m.label)))));
+}
+let groupColumnsList = []; // set by FilterPanel: the sample metadata columns that can be used as groups
+
+function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onChange, onAdd, onRemove, canRemove }) {
+  React.useSyncExternalStore(subscribeAgg, getAggVersion);
+  const canvasRef = React.useRef(null);
+  const [width, setWidth] = React.useState(0);
+  const [hover, setHover] = React.useState(null); // { sid, x }
+  React.useEffect(() => {
+    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    ro.observe(canvasRef.current);
+    return () => ro.disconnect();
+  }, []);
+  const xKey = resolveKey(chart.x, groupColumn), yKey = resolveKey(chart.y, groupColumn), cKey = resolveKey(chart.color, groupColumn);
+  const X = keyData(xKey, sections, rowsBySid), Y = keyData(yKey, sections, rowsBySid), C = keyData(cKey, sections, rowsBySid);
+
+  const height = 160, pad = { left: 40, right: 8, top: 8, bottom: 16 };
+  const plotW = Math.max(1, width - pad.left - pad.right), plotH = height - pad.top - pad.bottom;
+  const unit = (d, v) => (d.log ? (Math.log10(Math.max(v, d.lo)) - Math.log10(d.lo)) / (Math.log10(d.hi) - Math.log10(d.lo))
+    : (v - d.lo) / (d.hi - d.lo || 1));
+  const clamp01 = t => Math.min(Math.max(t, 0), 1);
+  const maxN = Math.max(1, ...sections.map(s => s.n));
+  const rMax = Math.max(5, Math.min(16, 90 / Math.sqrt(sections.length)));
+  const rOf = n => Math.sqrt(n / maxN) * rMax;
+  const colourOf = s => {
+    if (!C) return GROUP_COLORS[0];
+    if (C.groups) return GROUP_COLORS[Math.min(C.categories.indexOf(C.groups.get(s.sid)), MAX_LEGEND) % GROUP_COLORS.length];
+    const v = C.values.get(s.sid);
+    return v == null ? '#888' : viridis(unit(C, v));
+  };
+  const bubbles = sections.map(s => {
+    const xv = X?.values.get(s.sid) ?? null, yv = Y?.values.get(s.sid) ?? null;
+    return { s, kept: s.n - s.nExcluded, xv, yv,
+             x: pad.left + clamp01(xv == null ? 0 : unit(X, xv)) * plotW,
+             y: pad.top + plotH - clamp01(yv == null ? 0 : unit(Y, yv)) * plotH,
+             rAll: rOf(s.n), rKept: rOf(s.n - s.nExcluded), color: colourOf(s) };
+  });
+
+  React.useEffect(() => {
+    if (!width) return;
+    const canvas = canvasRef.current, dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.strokeStyle = '#333'; ctx.lineWidth = 1; ctx.fillStyle = '#999'; ctx.font = '10px system-ui, sans-serif';
+    if (X && !X.groups) {
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      const ticks = X.log ? Array.from({ length: Math.round(Math.log10(X.hi / X.lo)) + 1 }, (_, i) => X.lo * 10 ** i) : [X.lo, (X.lo + X.hi) / 2, X.hi];
+      ticks.forEach((t, i) => {
+        const x = pad.left + unit(X, t) * plotW;
+        ctx.beginPath(); ctx.moveTo(x + 0.5, pad.top); ctx.lineTo(x + 0.5, pad.top + plotH); ctx.stroke();
+        ctx.fillText(X.log && i === 0 ? `≤${shortCount(t)}` : X.log ? shortCount(t) : axisLabel(t), Math.min(Math.max(x, pad.left + 10), width - 14), height);
+      });
+    }
+    if (Y && !Y.groups) {
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText(Y.log ? shortCount(Y.hi) : axisLabel(Y.hi), pad.left - 3, pad.top + 4);
+      ctx.fillText(Y.log ? `≤${shortCount(Y.lo)}` : axisLabel(Y.lo), pad.left - 3, pad.top + plotH - 2);
+    }
+    // Big sections first, so small ones stay on top and can be hovered.
+    for (const b of [...bubbles].sort((a, c) => c.rAll - a.rAll)) {
+      ctx.globalAlpha = 0.45; ctx.fillStyle = '#777';
+      ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(1.5, b.rAll), 0, 2 * Math.PI); ctx.fill();
+      if (b.kept > 0) {
+        ctx.globalAlpha = 0.8; ctx.fillStyle = b.color;
+        ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(1.5, b.rKept), 0, 2 * Math.PI); ctx.fill();
+      }
+      if (hover?.sid === b.s.sid) {
+        ctx.globalAlpha = 1; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(3, b.rAll) + 1.5, 0, 2 * Math.PI); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  });
+
+  const hit = ev => {
+    const r = canvasRef.current.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    let best = null, bestD = Infinity;
+    for (const b of bubbles) {
+      const d = Math.hypot(b.x - x, b.y - y) - Math.max(4, b.rAll);
+      if (d < bestD) { bestD = d; best = b; }
+    }
+    return bestD <= 2 ? { b: best, x } : null;
+  };
+  const show = (key, v) => (v == null ? 'no value' : key === 'kept' ? count(v) : key === 'pct' ? `${v.toFixed(1)}%` : fmt(v));
+  const tip = hover && (() => {
+    const b = bubbles.find(x => x.s.sid === hover.sid);
+    if (!b) return null;
+    const row = rowsBySid.get(b.s.sid) || {};
+    const rules = activeRules().filter(metricName => b.s.ruleCounts.get(metricName));
+    const colourLine = C && (C.groups ? `${keyLabel(cKey)}: ${C.groups.get(b.s.sid)}` : `${keyLabel(cKey)}: ${show(cKey, C.values.get(b.s.sid))}`);
+    return e('div', { className: 'qc-sections-tip', style: { left: Math.max(0, Math.min(hover.x - 120, width - 250)) } },
+      e('b', null, row.section || b.s.sid),
+      groupColumnsList.filter(c => row[c] !== undefined && row[c] !== '').map(c => e('div', { key: c, className: 'qc-muted' }, `${c}: ${row[c]}`)),
+      e('div', null, `cells kept ${count(b.kept)}/${count(b.s.n)} (${pct(b.s.nExcluded, b.s.n)}% excluded)`),
+      xKey !== 'kept' && e('div', null, `x · ${keyLabel(xKey)}: ${show(xKey, b.xv)}`),
+      e('div', null, `y · ${keyLabel(yKey)}: ${show(yKey, b.yv)}`),
+      colourLine && e('div', null, `colour · ${colourLine}`),
+      rules.map(metricName => e('div', { key: metricName, className: 'qc-tip-line', style: { color: '#ff7bff' } },
+        `${ruleText(metricName)}: −${count(b.s.ruleCounts.get(metricName))}`)),
+      e('div', { className: 'qc-muted' }, 'click: show this section'));
+  })();
+  const legend = !C ? null : C.groups
+    ? [`colour: ${keyLabel(cKey)} `, ...C.categories.slice(0, MAX_LEGEND).map((g, i) => e('span', { key: g, className: 'qc-legend-item' },
+        e('span', { className: 'qc-key', style: { background: GROUP_COLORS[i % GROUP_COLORS.length] } }), g)),
+      C.categories.length > MAX_LEGEND && e('span', { key: '__other', className: 'qc-legend-item' },
+        e('span', { className: 'qc-key', style: { background: GROUP_COLORS[MAX_LEGEND % GROUP_COLORS.length] } }), 'other')]
+    : [`colour: ${keyLabel(cKey)} `, e('span', { key: 'lo' }, C.log ? `≤${shortCount(C.lo)} ` : `${axisLabel(C.lo)} `),
+      e('span', { key: 'bar', className: 'qc-gradient', style: { background: `linear-gradient(to right, ${[0, 0.25, 0.5, 0.75, 1].map(viridis).join(',')})` } }),
+      e('span', { key: 'hi' }, ` ${C.log ? shortCount(C.hi) : axisLabel(C.hi)}`)];
+  return e('div', { className: 'qc-bubbles' },
+    e('div', { className: 'qc-bubbles-head' },
+      e(KeySelect, { label: 'x', value: chart.x, onChange: x => onChange({ x }) }),
+      e(KeySelect, { label: 'y', value: chart.y, onChange: y => onChange({ y }) }),
+      e(KeySelect, { label: 'colour', value: chart.color, colour: true, onChange: color => onChange({ color }) }),
+      e('button', { type: 'button', className: 'qc-tool', title: 'Add a chart below', 'aria-label': 'Add chart', onClick: onAdd }, '+'),
+      e('button', { type: 'button', className: 'qc-tool', title: 'Remove this chart', 'aria-label': 'Remove chart', disabled: !canRemove, onClick: onRemove }, '−')),
+    e('canvas', {
+      ref: canvasRef, style: { height, cursor: hover ? 'pointer' : 'default' },
+      'aria-label': `One bubble per section: x = ${keyLabel(xKey)}, y = ${keyLabel(yKey)}, size = cells (grey: all, coloured: kept)`,
+      onPointerMove: ev => { const h = hit(ev); setHover(h ? { sid: h.b.s.sid, x: h.x } : null); },
+      onPointerLeave: () => setHover(null),
+      // The click opens the bubble that is highlighted (the one the tooltip shows): at the edge of a bubble the move
+      // and click events can fall on different sides of the hit tolerance.
+      onClick: ev => { const sid = hover?.sid ?? hit(ev)?.b.s.sid; if (sid) onReveal?.(sid); },
+    }),
+    e('div', { className: 'qc-sections-legend' },
+      `x: ${keyLabel(xKey) || '–'}${X?.log ? ' (log)' : ''} · y: ${keyLabel(yKey) || '–'}${Y?.loading || X?.loading ? ' (loading…)' : ''} · size: cells (grey ring: all) · `,
+      legend || 'colour: none'),
+    tip);
+}
+
+let nextChartId = 1;
+const DEFAULT_CHART = { x: 'kept', y: 'median:@last', color: 'group:@current' };
+
+function SectionsCharts({ sections, groupColumn, groupColumns, rowsBySid, onReveal }) {
+  groupColumnsList = groupColumns;
+  const [charts, setCharts] = React.useState(() => [{ id: 0, ...DEFAULT_CHART }]);
+  return e('div', { className: 'qc-charts' },
+    e('h3', null, 'Sections'),
+    charts.map(chart => e(SectionsChart, {
+      key: chart.id, chart, sections, groupColumn, rowsBySid, onReveal, canRemove: charts.length > 1,
+      onChange: patch => setCharts(cs => cs.map(c => (c.id === chart.id ? { ...c, ...patch } : c))),
+      onAdd: () => setCharts(cs => { const i = cs.findIndex(c => c.id === chart.id); return [...cs.slice(0, i + 1), { id: nextChartId++, ...DEFAULT_CHART }, ...cs.slice(i + 1)]; }),
+      onRemove: () => setCharts(cs => cs.filter(c => c.id !== chart.id)),
+    })));
+}
+
+function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal }) {
+  React.useSyncExternalStore(subscribeFilter, getFilterVersion);
+  const [combining, setCombining] = React.useState(false);
+  const sections = [...filter.sections.values()];
+  const loading = sections.filter(s => s.status === 'loading').length;
+  const missing = sections.filter(s => s.status === 'none');
+  const ready = readySections();
+  return e('section', { className: 'qc-filter', 'aria-label': 'Filter cells' },
+    e('div', { className: 'qc-filter-head' },
+      e('h2', null, 'Filter cells'),
+      e('button', {
+        type: 'button', disabled: !ready.length || loading > 0, onClick: () => setCombining(true),
+        title: 'Make a new metric from several metrics, e.g. the mean of the SpoQC scores',
+      }, 'Combine metrics…')),
+    combining && e(CombinePanel, { onClose: () => setCombining(false) }),
+    loading > 0 && e('p', { className: 'qc-hint' }, `Opening cell tables: ${sections.length - loading}/${sections.length} sections`),
+    missing.length > 0 && e('p', { className: 'qc-hint', title: missing.map(s => `${s.sid}: ${s.reason}`).join('\n') },
+      `${missing.length} section${missing.length === 1 ? '' : 's'} without a cell table (hover for details)`),
+    filter.hists.map((h, i) => e(HistBox, { key: h.id, hist: h, index: i, canRemove: filter.hists.length > 1 })),
+    ready.length > 0 && e(SectionsCharts, { sections: ready, groupColumn, groupColumns, rowsBySid, onReveal }));
+}
+
+// " · excluded n/N" after a section's title.
+function SectionCount({ sid }) {
+  React.useSyncExternalStore(subscribeFilter, getFilterVersion);
+  const s = filter.sections.get(sid);
+  if (!s || s.status === 'loading') return null;
+  if (s.status === 'none') return e('span', { className: 'qc-muted' }, ' · no cell table');
+  return e('span', { className: s.nExcluded ? 'qc-excl' : 'qc-muted' }, ` · excluded ${count(s.nExcluded)}/${count(s.n)}`);
 }
 
 // ---- Group by -------------------------------------------------------------------------------------------------
@@ -809,7 +2084,8 @@ function App({ prepared, datasetRows }) {
 
   const pluginViewTypes = React.useMemo(
     () => [new PluginViewType(SYNC_VIEW, LayerSync, valueTypes(prepared.layers)),
-           new PluginViewType(CAMERA_VIEW, CameraReport, CAMERA_TYPES)], [prepared]);
+           new PluginViewType(CAMERA_VIEW, CameraReport, CAMERA_TYPES),
+           new PluginViewType(FILTER_SYNC_VIEW, FilterSync, FILTER_TYPES)], [prepared]);
 
   // Shared layer settings. Value changes (visibility, colors, contrast, opacity) are copied into the running viewers
   // by LayerSync; changes to the layer structure remount the panels.
@@ -878,6 +2154,31 @@ function App({ prepared, datasetRows }) {
     }));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ordered, grouping]);
+  // Bubble chart click: open the section's group(s), then scroll its panel into view (which loads it) and flash it.
+  const [reveal, setReveal] = React.useState(null);
+  const rowsBySid = React.useMemo(() => new Map(rows.map(r => [r.uid, r])), [rows]);
+  const revealSection = React.useCallback(sid => {
+    const sec = sections.find(x => x.sid === sid);
+    if (sec && grouping.first) {
+      const key = v => (v === undefined || v === '' ? MISSING : v);
+      const first = key(rowOf(sec)[grouping.first]);
+      setCollapsed(prev => {
+        const next = new Set(prev);
+        next.delete(first);
+        if (grouping.second) next.delete(`${first}\u0000${key(rowOf(sec)[grouping.second])}`);
+        return next.size === prev.size ? prev : next;
+      });
+    }
+    setReveal({ sid });
+  }, [sections, grouping]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => {
+    const el = reveal && document.getElementById(`qc-section-${reveal.sid}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.remove('qc-flash');
+    void el.offsetWidth; // restart the animation
+    el.classList.add('qc-flash');
+  }, [reveal]);
   const expandAll = open => setCollapsed(open || !groups ? new Set()
     : new Set(groups.flatMap(g => [g.key, ...(g.sub || []).map(s => `${g.key}\u0000${s.key}`)])));
 
@@ -909,6 +2210,7 @@ function App({ prepared, datasetRows }) {
         content),
       e('div', { className: 'qc-side' },
         e(SortPanel),
+        sections[0]?.filtering && e(FilterPanel, { groupColumn: grouping.first, groupColumns: columns, rowsBySid, onReveal: revealSection }),
         e(Controller, { base, controller, layers: layers.value, onLayersChange }))),
     e(CustomScorePanel, { rows: [...datasetRows.values()] }));
 }
@@ -928,7 +2230,9 @@ try {
   const ranking = parseCsv(csv);
   METRICS = metricsFor(ranking);
   const datasetRows = rowsByDataset(config, ranking);
-  root.render(e(App, { prepared: prepare(config), datasetRows }));
+  const prepared = prepare(config);
+  if (prepared.sections[0]?.filtering) startFilter(prepared.sections.map(s => s.sid));
+  root.render(e(App, { prepared, datasetRows }));
 } catch (err) {
   root.render(e('div', { id: 'msg' }, `Could not load the viewer: ${err.message}`));
 }
