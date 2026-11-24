@@ -16,7 +16,7 @@
                 display: flex; flex-direction: column; gap: 8px; overflow: auto; overscroll-behavior: contain; }
   .qc-sidebar.qc-right { gap: 0; overflow: hidden; }
   .qc-right-area { box-sizing: border-box; min-height: 48px; overflow: auto; overscroll-behavior: contain; }
-  .qc-right-top { flex: 0 0 auto; }
+  .qc-right-top { flex: 0 1 auto; }
   .qc-right-bottom { flex: 1 1 0; }
   .qc-split { position: relative; flex: none; height: 9px; cursor: row-resize; touch-action: none; }
   .qc-split::after { content: ''; position: absolute; left: 0; right: 0; top: 4px; height: 1px; background: #2c2c2c; }
@@ -26,7 +26,6 @@
   .qc-split:hover::before, .qc-split.qc-dragging::before { background: #6a8fb8; }
   .qc-split:focus-visible { outline: none; }
   .qc-sidebar[hidden] { display: none; }
-  .qc-left .qc-controller { flex: 1; }
   .qc-resize { position: relative; z-index: 56; flex: none; width: 8px; height: 100%; margin: 0 -6px;
                cursor: col-resize; touch-action: none; }
   .qc-resize::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; border-radius: 1px; background: #2c2c2c; }
@@ -119,7 +118,6 @@
   .qc-group-head .qc-col { color: #999; font-weight: 400; }
   .qc-group-head .qc-count { margin-left: 18px; color: #888; font-weight: 400; font-size: 12px; }
   .qc-grid { min-width: 0; display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
-  .qc-controller { flex: 1; min-height: 0; overflow: auto; border-radius: 4px; }
   .qc-cell { min-width: 0; }
   /* LayerSync and CameraReport views have nothing to show; hide their grid items so they don't cover the image. */
   .react-grid-item:has(.qc-hidden-view) { display: none !important; pointer-events: none !important; }
@@ -135,12 +133,10 @@
   /* Vitessce's channel name legend in each image: also only on hover. */
   .qc-panel [class*="channelNamesLegendContainer"] { opacity: 0; transition: opacity .12s; }
   .qc-cell:hover .qc-panel [class*="channelNamesLegendContainer"] { opacity: 1; }
-  .qc-panel-hover { position: absolute; z-index: 5; top: 8px; right: 8px; max-width: calc(100% - 132px); display: flex; flex-direction: column;
-                    padding: 4px 8px; color: #eee; background: rgba(24, 24, 24, .88); border: 1px solid #3a3a3a; border-radius: 8px;
-                    font: 12px system-ui, sans-serif; white-space: nowrap; box-sizing: border-box; pointer-events: none;
-                    opacity: 0; transition: opacity .12s; }
-  .qc-cell:hover .qc-panel-hover { opacity: 1; }
-  .qc-panel-hover > span { overflow: hidden; text-overflow: ellipsis; }
+  .qc-tip.qc-panel-hover { display: flex; flex-direction: column; max-width: min(420px, calc(100vw - 12px)); padding: 4px 8px;
+                           color: #eee; background: rgba(24, 24, 24, .92); border-color: #3a3a3a; border-radius: 8px;
+                           font-size: 12px; overflow-wrap: anywhere; }
+  .qc-info-mode .qc-panel, .qc-info-mode .qc-panel canvas { cursor: help !important; }
   .qc-panel { aspect-ratio: 4 / 3; overflow: hidden; background: #111; border-radius: 4px; }
   .qc-panel-idle { display: flex; height: 100%; padding: 0 10px; box-sizing: border-box; align-items: center;
                    justify-content: center; text-align: center; color: #666;
@@ -233,10 +229,65 @@
   .qc-key:first-child { margin-left: 0; }
   .qc-legend-item { white-space: nowrap; margin-right: 6px; }
   .qc-legend-item .qc-key { margin-left: 0; }
-  .qc-sections-tip { position: absolute; z-index: 30; bottom: calc(100% + 4px); width: 250px; box-sizing: border-box;
-                     padding: 6px 8px; color: #ddd; background: #2b2b2b; border: 1px solid #555; border-radius: 4px;
-                     box-shadow: 0 4px 12px rgba(0, 0, 0, .5); font-size: 11px; pointer-events: none; }
+  /* Tooltips live in a top layer (portal into <body>, fixed), so panes and panels never cut them off. */
+  .qc-tip { position: fixed; z-index: 2000; box-sizing: border-box; max-width: min(380px, calc(100vw - 12px)); padding: 6px 8px;
+            color: #ddd; background: #2b2b2b; border: 1px solid #555; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, .5);
+            font: 11px system-ui, sans-serif; pointer-events: none; }
+  .qc-sections-tip { width: 250px; }
+  .qc-hist-tip { white-space: nowrap; }
   .qc-tip-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* Layer panel: one card for cells, one for images. */
+  .qc-layers { display: flex; flex-direction: column; gap: 8px; color: #ddd; font: 13px system-ui, sans-serif; }
+  .qc-layer-card { padding: 8px 10px; background: #222; border-radius: 4px; }
+  .qc-layer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 5px 0; border-top: 1px solid #2c2c2c; }
+  .qc-layer-name { display: flex; flex: 1 1 130px; gap: 6px; align-items: center; min-width: 0; }
+  .qc-layer-name > span, .qc-layer-name > b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .qc-layer-name input[type="checkbox"] { margin: 0; accent-color: #9ec5fe; }
+  .qc-layer-colour { flex: none; width: 18px; height: 18px; padding: 0; background: none; border: 1px solid #555; border-radius: 4px; }
+  .qc-slider { display: flex; gap: 4px; align-items: center; color: #999; font-size: 11px; }
+  .qc-slider input { width: 72px; accent-color: #9ec5fe; }
+  .qc-layer-opt { color: #aaa; font-size: 12px; }
+  .qc-layer-note, .qc-metric-controls, .qc-window { box-sizing: border-box; }
+  .qc-layer-note { flex-basis: 100%; padding-left: 22px; color: #999; font-size: 11px; }
+  .qc-metric-controls { display: flex; flex-direction: column; flex-basis: 100%; gap: 5px; padding-left: 22px; }
+  .qc-metric-controls > label { display: grid; grid-template-columns: 4.2em minmax(0, 1fr); align-items: center; color: #aaa; font-size: 12px; }
+  .qc-layers select { min-width: 0; padding: 3px 4px; color: #eee; background: #333; border: 1px solid #555; border-radius: 6px; font: inherit; font-size: 12px; }
+  .qc-metric-range { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: #aaa; font-size: 12px; }
+  .qc-metric-range .qc-num input { width: 5.2em; }
+  .qc-metric-legend { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; color: #bbb; font-size: 11px; font-variant-numeric: tabular-nums; }
+  .qc-gradient-wide { width: 96px; height: 10px; }
+  .qc-floating-legend { position: sticky; z-index: 40; bottom: 4px; width: max-content; max-width: calc(100% - 16px); margin: 8px 0 0 4px;
+                        padding: 5px 10px; background: rgba(24, 24, 24, .92); border: 1px solid #3a3a3a; border-radius: 999px;
+                        pointer-events: none; font: 12px system-ui, sans-serif; }
+  .qc-legend-name { margin-right: 4px; color: #eee; font-weight: 600; }
+  .qc-image-group { margin-top: 2px; padding-top: 4px; border-top: 1px solid #2c2c2c; }
+  .qc-image-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 2px 0; }
+  .qc-image-group .qc-layer-row { padding-left: 14px; border-top: 0; }
+  .qc-channel-pick { min-width: 0; max-width: 100%; flex: 1; }
+  .qc-window { display: flex; flex-basis: 100%; gap: 4px; align-items: center; padding-left: 22px; color: #999; font-size: 11px; }
+  .qc-window { min-width: 0; }
+  .qc-window input { flex: 1; width: 0; min-width: 0; accent-color: #9ec5fe; }
+  /* Section info pane, below Control biological signal. */
+  .qc-info-pane { display: flex; flex-direction: column; flex: none; min-height: 0; border-top: 1px solid #2c2c2c; }
+  .qc-info-pane.qc-open { flex: 0 0 38%; min-height: 120px; }
+  .qc-info-head { display: flex; gap: 6px; align-items: center; width: 100%; padding: 4px 0; color: #ddd; background: none; border: 0;
+                  font: inherit; text-align: left; cursor: pointer; }
+  .qc-info-head .qc-side-heading { margin: 0; white-space: nowrap; }
+  .qc-info-head .qc-caret { display: flex; color: #999; transition: transform .12s; }
+  .qc-info-head[aria-expanded="true"] .qc-caret { transform: rotate(90deg); }
+  .qc-info-which { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
+  .qc-info-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; font-size: 12px; }
+  .qc-info-body h3 { margin: 8px 0 2px; color: #ccc; font-size: 12px; font-weight: 600; }
+  .qc-info-list { margin: 0; padding: 0; list-style: none; }
+  .qc-info-list > li { padding: 2px 0; }
+  .qc-info-chips { margin: 1px 0 0 10px; line-height: 1.7; }
+  .qc-info-chips code { display: inline-block; margin: 0 3px 0 0; padding: 0 5px; color: #cfcfcf; background: #2e2e2e; border-radius: 4px;
+                        font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.5; }
+  .qc-info-path { margin: 2px 0 4px; color: #888; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  .qc-info-raw { margin-top: 8px; }
+  .qc-info-raw summary { color: #aaa; cursor: pointer; }
+  .qc-info-raw pre { margin: 4px 0 0; padding: 6px; overflow-x: auto; color: #ccc; background: #1b1b1b; border-radius: 4px;
+                     font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -254,6 +305,7 @@
 <script type="module">
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { createPortal } from 'react-dom';
 import { Vitessce, PluginViewType, PluginFileType, useCoordination, z } from 'vitessce';
 import * as zarr from 'zarrita';
 
@@ -353,7 +405,7 @@ function rowsByDataset(config, ranking) {
 const OWN_TYPES = ['dataset', 'spatialTargetX', 'spatialTargetY', 'spatialZoom'];
 const layerPart = cs => Object.fromEntries(Object.entries(cs).filter(([type]) => !OWN_TYPES.includes(type)));
 
-// Splits the built config into one small config per section plus one for the layer controller.
+// Splits the built config into one small config per section; the shared layer settings go to the layer panel.
 // sid: the section's file prefix (<sid>_img.ome.tif), also the name of its SpatialData link sdata/<sid>.
 const sidOf = dataset => dataset.files[0].url.match(/([^/]+)_img\.ome\.tiff?$/)?.[1];
 
@@ -364,7 +416,9 @@ function prepare(original) {
   if (filtering) {
     for (const dataset of config.datasets) {
       dataset.files.push({ fileType: FILTER_SETS_FILE, url: `qcfilter://${sidOf(dataset)}`,
-                           options: { uids: [sidOf(dataset)] }, coordinationValues: { obsType: 'Cells' } });
+                           options: { uids: [sidOf(dataset)] }, coordinationValues: { obsType: 'Cells' } },
+                         { fileType: METRIC_FILE, url: `qcmetric://${sidOf(dataset)}`, options: { uids: [sidOf(dataset)] },
+                           coordinationValues: { obsType: 'Cells', featureType: METRIC_FEATURE_TYPE, featureValueType: 'value' } });
     }
   }
   const sections = config.layout.filter(v => v.component === 'spatialBeta').map(view => {
@@ -386,14 +440,14 @@ function prepare(original) {
 
 // ---- Live layer settings --------------------------------------------------------------------------------------
 // Vitessce only reads a config when it mounts, so changing a section's config would reload its images. Instead,
-// every section viewer gets small invisible plugin views (LayerSync) that copy the controller's settings into that
+// every section viewer gets small invisible plugin views (LayerSync) that copy the layer panel's settings into that
 // viewer's own state, so a change is only redrawn. A plugin view can be linked to one scope per setting, so there is
 // one LayerSync view per scope name (A, B, C, ...). Changes to the structure of the layers, such as an added channel,
 // still remount the viewers.
 const SYNC_VIEW = 'qcLayerSync';
 const STRUCTURE_TYPES = ['imageLayer', 'imageChannel', 'segmentationLayer', 'segmentationChannel',
                          'metaCoordinationScopes', 'metaCoordinationScopesBy'];
-// The filter's cell sets differ per section, so they are never copied from the controller.
+// The filter's cell sets differ per section, so they are never copied from the layer panel.
 const valueTypes = layers => Object.keys(layers).filter(type => !STRUCTURE_TYPES.includes(type) && !FILTER_TYPES.includes(type));
 const structureOf = layers => JSON.stringify([
   STRUCTURE_TYPES.map(type => layers[type]),
@@ -496,8 +550,26 @@ function requestVitessceResize() {
   resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; window.dispatchEvent(new Event('resize')); });
 }
 
-function SectionPanel({ base, section, title, layers, layerRevision, live, capped, cameras, onVisible, pluginViewTypes, cols }) {
+// The section's name, "excluded n/N" and failed thresholds, shown while the section is hovered: in the top-right corner
+// of the panel, drawn in the top layer so long text isn't cut off by the panel or the grid; follows the panel on scroll.
+function SectionTip({ panelRef, title, sid }) {
+  const [, setTick] = React.useState(0);
+  React.useEffect(() => {
+    const again = () => setTick(t => t + 1);
+    window.addEventListener('scroll', again, true); window.addEventListener('resize', again);
+    return () => { window.removeEventListener('scroll', again, true); window.removeEventListener('resize', again); };
+  }, []);
+  const r = panelRef.current?.getBoundingClientRect();
+  if (!r) return null;
+  return e(FloatingTip, { x: r.right - 8, y: r.top, dx: 'left', dy: 'below', className: 'qc-panel-hover' },
+    e('span', { className: 'qc-title-text' }, title), e(SectionCount, { sid, bare: true }), e(FailText, { sid }));
+}
+
+function SectionPanel({ base, section, title, layers, layerRevision, live, capped, cameras, onVisible, pluginViewTypes, cols, onSectionClick }) {
   const ref = React.useRef(null);
+  const [hovered, setHovered] = React.useState(false);
+  const cellRef = React.useRef(null);
+  useStillClick(cellRef, () => onSectionClick?.(section.sid));
   const [width, setWidth] = React.useState(0);
   // After the new size is rendered, let Vitessce re-measure its width.
   React.useEffect(() => { if (width) requestVitessceResize(); }, [width]);
@@ -531,10 +603,10 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, cappe
     return () => cameraListeners.delete(section.uid);
   }, [section, cameras]);
   // No header: the grid shows just the images. The section's name and "excluded n/N" appear on hover.
-  return e('div', { className: 'qc-cell', id: `qc-section-${section.sid}`, 'aria-label': title },
+  return e('div', { className: 'qc-cell', id: `qc-section-${section.sid}`, 'aria-label': title, 'data-title': title,
+                    ref: cellRef, onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false) },
     e('div', { className: 'qc-panel', ref },
-      e('div', { className: 'qc-panel-hover', 'aria-hidden': true }, e('span', { className: 'qc-title-text' }, title), e(SectionCount, { sid: section.sid, bare: true }),
-        e(FailText, { sid: section.sid })),
+      hovered && e(SectionTip, { panelRef: ref, title, sid: section.sid }),
       e(FailFrame, { sid: section.sid }),
       // The panel stays mounted when its size changes (sidebar shown/hidden or resized, window): Vitessce copies a
       // rowHeight prop into its state only once, but recomputes the row height whenever the height prop changes, so
@@ -545,22 +617,234 @@ function SectionPanel({ base, section, title, layers, layerRevision, live, cappe
           : 'Scroll here to load')));
 }
 
-function Controller({ base, controller, layers, onLayersChange }) {
-  const config = React.useMemo(() => ({
-    ...base, name: 'Layers', uid: 'layer-controller', datasets: [controller.dataset],
-    coordinationSpace: { ...layers, dataset: controller.datasetScope }, layout: [controller.view],
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), []);
-  const ref = React.useRef(null);
-  const [height, setHeight] = React.useState(400);
+// ---- Layer panel ------------------------------------------------------------------------------------------------
+// Vitessce's layer controller shows one card per file and per segmentation layer, so the morphology image and the
+// SpoQC quality maps were two image cards, and the filter highlight was a second, unnamed "Cells" card. This small
+// panel replaces it with two cards: Cells (outlines, filter highlight, colour by metric) and Images (every channel of
+// every image file, grouped by file). It edits the same shared layer settings the controller did; LayerSync copies
+// them into every section, so a change is only redrawn. The layer structure (number of layers and channels) is fixed.
+
+// One coordination value of a layer or channel: { type, scope } in the shared settings, found through the meta scopes.
+function layerModel(layers) {
+  const [metaName] = Object.keys(layers.metaCoordinationScopes || {});
+  const meta = layers.metaCoordinationScopes?.[metaName] || {}, by = layers.metaCoordinationScopesBy?.[metaName] || {};
+  const at = (level, ent) => type => ({ type, scope: by[level]?.[type]?.[ent] });
+  const image = (meta.imageLayer || []).map(L => ({
+    L, ref: at('imageLayer', L), channels: (by.imageLayer?.imageChannel?.[L] || []).map(C => ({ C, ref: at('imageChannel', C) })) }));
+  const segmentation = (meta.segmentationLayer || []).map(L => ({
+    L, ref: at('segmentationLayer', L),
+    channels: (by.segmentationLayer?.segmentationChannel?.[L] || []).map(C => ({ C, ref: at('segmentationChannel', C) })) }));
+  return { image, segmentation };
+}
+const getLayerValue = (layers, r) => (r.scope === undefined ? undefined : layers[r.type]?.[r.scope]);
+const setLayerValue = (layers, r, v) => (r.scope === undefined ? layers : { ...layers, [r.type]: { ...layers[r.type], [r.scope]: v } });
+const rgbToHex = c => `#${(c || [255, 255, 255]).slice(0, 3).map(v => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+
+// Channel names and pixel type of an OME-TIFF, from the OME-XML in its first IFD (TIFF or BigTIFF), read with range
+// requests of a few kB. If the server ignores Range requests, nothing more is read and the names are "channel i".
+const omeCache = new Map();
+function omeInfo(url) {
+  if (!omeCache.has(url)) omeCache.set(url, (async () => {
+    const read = async (start, length) => {
+      const ctrl = new AbortController();
+      const res = await fetch(url, { headers: { Range: `bytes=${start}-${start + length - 1}` }, signal: ctrl.signal });
+      if (res.status !== 206) { ctrl.abort(); throw new Error('no range requests'); }
+      return new DataView(await res.arrayBuffer());
+    };
+    const head = await read(0, 16);
+    const le = head.getUint16(0) === 0x4949, big = head.getUint16(2, le) === 43;
+    const ifd = big ? Number(head.getBigUint64(8, le)) : head.getUint32(4, le);
+    const nView = await read(ifd, 8), n = big ? Number(nView.getBigUint64(0, le)) : nView.getUint16(0, le);
+    const size = big ? 20 : 12, first = ifd + (big ? 8 : 2);
+    const entries = await read(first, n * size);
+    for (let i = 0; i < n; i++) {
+      const o = i * size;
+      if (entries.getUint16(o, le) !== 270) continue; // ImageDescription
+      const count = big ? Number(entries.getBigUint64(o + 4, le)) : entries.getUint32(o + 4, le);
+      const where = big ? Number(entries.getBigUint64(o + 12, le)) : entries.getUint32(o + 8, le);
+      const inline = count <= (big ? 8 : 4);
+      const bytes = inline ? new Uint8Array(entries.buffer, entries.byteOffset + o + (big ? 12 : 8), count)
+        : new Uint8Array((await read(where, count)).buffer);
+      const xml = new TextDecoder().decode(bytes);
+      const names = [...xml.matchAll(/<Channel\b[^>]*?\bName="([^"]*)"/g)].map(m => m[1]);
+      const type = xml.match(/<Pixels\b[^>]*?\bType="([^"]+)"/)?.[1] || '';
+      return { names, max: { uint8: 255, uint16: 65535, uint32: 4294967295, int8: 127, int16: 32767 }[type] || null };
+    }
+    return { names: [], max: null };
+  })().catch(() => ({ names: [], max: null })));
+  return omeCache.get(url);
+}
+const FILE_LABELS = { image: 'Morphology', qc: 'SpoQC quality maps', markers: 'Marker genes' };
+const channelLabel = (names, c) => { const n = names?.[c]; return n === undefined || /^\d+$/.test(n) ? `channel ${n ?? c}` : n; };
+
+// Colour bars for the colour maps Vitessce's label shader offers (approximate stops).
+const COLORMAP_STOPS = {
+  viridis: ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'],
+  plasma: ['#0d0887', '#7e03a8', '#cc4778', '#f89540', '#f0f921'],
+  jet: ['#00008f', '#0000ff', '#00ffff', '#ffff00', '#ff0000', '#800000'],
+  greys: ['#000000', '#ffffff'],
+};
+const colormapCss = name => `linear-gradient(to right, ${(COLORMAP_STOPS[name] || COLORMAP_STOPS.viridis).join(',')})`;
+
+// The metric colouring as the shared settings hold it: metric name, colour map, range in metric units.
+function metricColouring(layers) {
+  const layer = layerModel(layers).segmentation.find(l => l.L === METRIC_SCOPE);
+  if (!layer?.channels[0]) return null;
+  const ref = layer.channels[0].ref, layerRef = layer.ref;
+  const name = getLayerValue(layers, ref('featureSelection'))?.[0] || null;
+  const m = name ? filter.metrics.get(name) : null;
+  const [f0, f1] = getLayerValue(layers, ref('featureValueColormapRange')) || [0, 1];
+  const unitOf = f => { if (!colourable(m)) return NaN; const { lo, hi } = metricSpan(m); return lo + Math.min(1, Math.max(0, (f * 255 - 1) / 254)) * (hi - lo); };
+  return { on: Boolean(getLayerValue(layers, layerRef('spatialLayerVisible'))), name, m, ready: colourable(m),
+           colormap: getLayerValue(layers, ref('featureValueColormap')) || 'viridis', lo: unitOf(f0), hi: unitOf(f1), ref, layerRef };
+}
+
+function Slider({ label, value, min = 0, max = 1, step = 0.01, onChange }) {
+  return e('label', { className: 'qc-slider', title: `${label}: ${Math.round(value * 100)}%` },
+    e('span', null, label),
+    e('input', { type: 'range', min, max, step, value, 'aria-label': label, onChange: ev => onChange(Number(ev.target.value)) }));
+}
+
+function LayerRow({ label, visible, onVisible, colour, onColour, name, children }) {
+  return e('div', { className: 'qc-layer-row' },
+    e('label', { className: 'qc-layer-name' },
+      e('input', { type: 'checkbox', checked: Boolean(visible), 'aria-label': `Show ${label}`, onChange: ev => onVisible(ev.target.checked) }),
+      onColour && e('input', { type: 'color', className: 'qc-layer-colour', value: rgbToHex(colour), 'aria-label': `Colour of ${label}`,
+                               onChange: ev => onColour(hexToRgb(ev.target.value)) }),
+      name || e('span', { title: label }, label)),
+    children);
+}
+
+function LayersPanel({ initial, onLayersChange, imageFiles }) {
+  React.useSyncExternalStore(subscribeFilter, getFilterVersion);
+  const [layers, setLayers] = React.useState(initial);
+  const lastMetric = React.useRef(null);
+  const update = fn => setLayers(prev => { const next = fn(prev); if (next !== prev) onLayersChange(next); return next; });
+  const set = (r, v) => update(prev => setLayerValue(prev, r, v));
+  const model = React.useMemo(() => layerModel(layers), [layers]);
+  const [ome, setOme] = React.useState({});
   React.useEffect(() => {
-    const ro = new ResizeObserver(([entry]) => setHeight(Math.max(300, entry.contentRect.height)));
-    ro.observe(ref.current);
-    return () => ro.disconnect();
-  }, []);
-  const onConfigChange = React.useCallback(c => onLayersChange(layerPart(c.coordinationSpace)), [onLayersChange]);
-  return e('div', { className: 'qc-controller', ref },
-    e(Vitessce, { config, height, theme: 'dark', onConfigChange, pluginFileTypes: filterFileTypes }));
+    imageFiles.forEach(f => omeInfo(f.url).then(info => setOme(prev => ({ ...prev, [f.fileUid]: info }))));
+  }, [imageFiles]);
+  const v = r => getLayerValue(layers, r);
+
+  // Cells
+  const base = model.segmentation.find(l => l.L !== METRIC_SCOPE && l.L !== FILTER_SCOPE);
+  const hasFilter = model.segmentation.some(l => l.L === FILTER_SCOPE);
+  const flt = model.segmentation.find(l => l.L === FILTER_SCOPE);
+  const mc = metricColouring(layers);
+  const metrics = filter.order.map(n => filter.metrics.get(n)).filter(m => m && m.kind !== 'skip' && (m.numeric || m.combined));
+  const setMetric = (name, keepRange) => update(prev => {
+    const c = metricColouring(prev), m = filter.metrics.get(name);
+    let next = setLayerValue(prev, c.ref('featureSelection'), name ? [name] : null);
+    if (!keepRange) next = setLayerValue(next, c.ref('featureValueColormapRange'), [colourable(m) ? metricFraction(m, metricSpan(m).lo) : 0, 1]);
+    return next;
+  });
+  // A metric picked before its values were loaded gets its full range once they are.
+  React.useEffect(() => {
+    if (mc?.name && mc.ready) {
+      const r = v(mc.ref('featureValueColormapRange'));
+      if (!r || (r[0] === 0 && r[1] === 1)) setMetric(mc.name);
+    }
+  }, [mc?.name, mc?.ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setRange = (lo, hi) => {
+    if (!mc?.ready) return;
+    set(mc.ref('featureValueColormapRange'), [metricFraction(mc.m, Math.min(lo, hi)), metricFraction(mc.m, Math.max(lo, hi))]);
+  };
+  const turnMetric = on => update(prev => {
+    const c = metricColouring(prev);
+    let next = setLayerValue(prev, c.layerRef('spatialLayerVisible'), on);
+    // Values are sent to the sections only while the layer is on: off clears the selection (the colour map and range
+    // are kept); on brings back the metric shown before, or the first time the metric of the histogram used last.
+    if (!on) { lastMetric.current = c.name; return setLayerValue(next, c.ref('featureSelection'), null); }
+    const focused = filter.hists.find(h => h.id === filter.focus)?.metric;
+    const name = lastMetric.current || focused || metrics.find(m => m.name === DEFAULT_METRIC)?.name || metrics[0]?.name;
+    if (!name) return next;
+    next = setLayerValue(next, c.ref('featureSelection'), [name]);
+    const m = filter.metrics.get(name);
+    if (name !== lastMetric.current && colourable(m)) next = setLayerValue(next, c.ref('featureValueColormapRange'), [metricFraction(m, metricSpan(m).lo), 1]);
+    ensureMetric(name);
+    return next;
+  });
+
+  const cellsCard = base && e('section', { className: 'qc-layer-card', 'aria-label': 'Cells' },
+    e('h2', { className: 'qc-side-heading' }, 'Cells'),
+    e(LayerRow, {
+      label: 'Outlines', visible: v(base.ref('spatialLayerVisible')) && v(base.channels[0].ref('spatialChannelVisible')),
+      onVisible: on => update(prev => setLayerValue(setLayerValue(prev, base.ref('spatialLayerVisible'), on), base.channels[0].ref('spatialChannelVisible'), on)),
+      colour: v(base.channels[0].ref('spatialChannelColor')), onColour: c => set(base.channels[0].ref('spatialChannelColor'), c),
+    },
+      e(Slider, { label: 'opacity', value: v(base.ref('spatialLayerOpacity')) ?? 1, onChange: x => set(base.ref('spatialLayerOpacity'), x) }),
+      e('label', { className: 'qc-check qc-layer-opt' },
+        e('input', { type: 'checkbox', checked: Boolean(v(base.channels[0].ref('spatialSegmentationFilled'))),
+                     onChange: ev => set(base.channels[0].ref('spatialSegmentationFilled'), ev.target.checked) }), 'filled')),
+    hasFilter && e(LayerRow, {
+      label: 'Filter highlight', visible: v(flt.ref('spatialLayerVisible')),
+      onVisible: on => set(flt.ref('spatialLayerVisible'), on),
+    },
+      e(Slider, { label: 'opacity', value: v(flt.channels[0].ref('spatialChannelOpacity')) ?? 0.6, onChange: x => set(flt.channels[0].ref('spatialChannelOpacity'), x) }),
+      e('div', { className: 'qc-layer-note' }, filter.hists.length
+        ? filter.hists.map(h => e('span', { key: h.id, className: 'qc-legend-item' }, e('span', { className: 'qc-key', style: { background: h.color } }), h.metric))
+        : 'Excluded cells, in the colour of the histogram that excludes them.')),
+    mc && e(LayerRow, { label: 'Colour by metric', visible: mc.on, onVisible: turnMetric },
+      e(Slider, { label: 'opacity', value: v(mc.layerRef('spatialLayerOpacity')) ?? 0.85, onChange: x => set(mc.layerRef('spatialLayerOpacity'), x) }),
+      mc.on && e('div', { className: 'qc-metric-controls' },
+        e('label', null, e('span', null, 'metric'),
+          e('select', { value: mc.name || '', 'aria-label': 'Metric to colour cells by',
+                        onChange: ev => { ensureMetric(ev.target.value); setMetric(ev.target.value); } },
+            metrics.map(m => e('option', { key: m.name, value: m.name }, m.combined ? `${m.name} (combined)` : m.name)))),
+        e('label', null, e('span', null, 'colours'),
+          e('select', { value: mc.colormap, 'aria-label': 'Colour map', onChange: ev => set(mc.ref('featureValueColormap'), ev.target.value) },
+            METRIC_COLORMAPS.map(c => e('option', { key: c, value: c }, c)))),
+        mc.ready ? e('div', { className: 'qc-metric-range' },
+          e(NumberInput, { label: 'from', value: Number(mc.lo.toPrecision(4)), onCommit: x => setRange(x, mc.hi) }),
+          e(NumberInput, { label: 'to', value: Number(mc.hi.toPrecision(4)), onCommit: x => setRange(mc.lo, x) }),
+          e('button', { type: 'button', className: 'qc-flip', title: 'Full range of this metric over all cells', onClick: () => setRange(metricSpan(mc.m).lo, metricSpan(mc.m).hi) }, 'full'))
+          : e('p', { className: 'qc-hint' }, mc.name ? `Loading ${mc.name}…` : 'Pick a metric.'),
+        mc.ready && e(MetricLegend, { mc }))));
+
+  // Images: every channel of every image file in one card, grouped by file.
+  const imagesCard = model.image.length > 0 && e('section', { className: 'qc-layer-card', 'aria-label': 'Images' },
+    e('h2', { className: 'qc-side-heading' }, 'Images'),
+    model.image.map(layer => {
+      const fileUid = v(layer.ref('fileUid')), info = ome[fileUid], label = FILE_LABELS[fileUid] || fileUid;
+      return e('div', { key: layer.L, className: 'qc-image-group' },
+        e('div', { className: 'qc-image-head' },
+          e('label', { className: 'qc-layer-name' },
+            e('input', { type: 'checkbox', checked: Boolean(v(layer.ref('spatialLayerVisible'))), 'aria-label': `Show ${label}`,
+                         onChange: ev => set(layer.ref('spatialLayerVisible'), ev.target.checked) }),
+            e('b', null, label)),
+          e(Slider, { label: 'opacity', value: v(layer.ref('spatialLayerOpacity')) ?? 1, onChange: x => set(layer.ref('spatialLayerOpacity'), x) })),
+        layer.channels.map(ch => {
+          const c = v(ch.ref('spatialTargetC')), win = v(ch.ref('spatialChannelWindow')) || [0, 1];
+          const top = info?.max || Math.max(win[1] * 2, 1);
+          const name = channelLabel(info?.names, c);
+          return e(LayerRow, {
+            key: ch.C, label: name, visible: v(ch.ref('spatialChannelVisible')), onVisible: on => set(ch.ref('spatialChannelVisible'), on),
+            colour: v(ch.ref('spatialChannelColor')), onColour: col => set(ch.ref('spatialChannelColor'), col),
+            // With several channels in the file, the name is a dropdown to show another channel in this slot.
+            name: info?.names?.length > 1 && e('select', { className: 'qc-channel-pick', value: c, 'aria-label': `Channel shown as ${name}`,
+                                                          onChange: ev => set(ch.ref('spatialTargetC'), Number(ev.target.value)) },
+              info.names.map((_, i) => e('option', { key: i, value: i }, channelLabel(info.names, i)))),
+          },
+            e('div', { className: 'qc-window', title: `Contrast: ${fmt(win[0])} – ${fmt(win[1])}` },
+              e('span', null, 'contrast'),
+              e('input', { type: 'range', min: 0, max: top, step: top > 1000 ? 1 : top / 1000, value: win[0], 'aria-label': `${name} contrast low`,
+                           onChange: ev => set(ch.ref('spatialChannelWindow'), [Math.min(Number(ev.target.value), win[1]), win[1]]) }),
+              e('input', { type: 'range', min: 0, max: top, step: top > 1000 ? 1 : top / 1000, value: win[1], 'aria-label': `${name} contrast high`,
+                           onChange: ev => set(ch.ref('spatialChannelWindow'), [win[0], Math.max(Number(ev.target.value), win[0])]) })));
+        }));
+    }));
+  return e('div', { className: 'qc-layers' }, cellsCard, imagesCard);
+}
+
+function MetricLegend({ mc, floating }) {
+  return e('div', { className: floating ? 'qc-metric-legend qc-floating-legend' : 'qc-metric-legend', 'aria-label': `Cells coloured by ${mc.name}` },
+    floating && e('span', { className: 'qc-legend-name' }, mc.name),
+    e('span', null, fmt(mc.lo)),
+    e('span', { className: 'qc-gradient qc-gradient-wide', style: { background: colormapCss(mc.colormap) } }),
+    e('span', null, fmt(mc.hi)),
+    !floating && e('span', { className: 'qc-muted' }, ' · no value: not drawn'));
 }
 
 // ---- Filter cells: data ---------------------------------------------------------------------------------------
@@ -1084,31 +1368,96 @@ function FilterSync({ coordinationScopes, sectionUid }) {
 // comes from additionalObsSets), only an index 1..max label id so that set colours line up with the label image.
 class FilterSetsSource {}
 const obsIndexCache = new Map();
+const indexUpTo = n => {
+  if (!obsIndexCache.has(n)) obsIndexCache.set(n, Array.from({ length: n }, (_, i) => String(i + 1)));
+  return obsIndexCache.get(n);
+};
 class FilterSetsLoader {
   constructor(source, file) { this.sids = file.options?.uids || []; }
   async load() {
     const maxIds = await Promise.all(this.sids.map(sid => filter.sections.get(sid)?.idsReady ?? 0));
     const max = Math.max(1, ...maxIds);
-    if (!obsIndexCache.has(max)) obsIndexCache.set(max, Array.from({ length: max }, (_, i) => String(i + 1)));
-    return { data: { obsSets: { version: '0.1.3', datatype: 'obs', tree: [] }, obsIndex: obsIndexCache.get(max) },
+    return { data: { obsSets: { version: '0.1.3', datatype: 'obs', tree: [] }, obsIndex: indexUpTo(max) },
              url: null, coordinationValues: {} };
   }
 }
-const filterFileTypes = [new PluginFileType(FILTER_SETS_FILE, 'obsSets', FilterSetsLoader, FilterSetsSource,
-  z.object({ uids: z.array(z.string()) }))];
+
+// ---- Per-cell metric as a spatial layer -------------------------------------------------------------------------
+// A third segmentation layer on the same label image (scope QCM) colours every cell by one per-cell metric with
+// Vitessce's own colour map mode. Its values come from this loader, which reads them from the obs columns the filter
+// has already loaded (combined metrics too); nothing extra is fetched. Only the chosen metric is sent, and only
+// while the layer is on (featureSelection is null otherwise).
+// Vitessce scales each section's values to its own min..max and keeps 8 bits per cell. So that colours mean the same
+// in every section, the loader stores codes instead of raw values: 0 = no value (drawn transparent, see the shader
+// patch), 1..255 = the value over the metric's range across all sections (the histogram's range, [lo, hi]), plus two
+// padding ids with 0 and 255, so every section's min..max is 0..255. The colour range control then sets
+// featureValueColormapRange in these units (metricFraction), which only changes shader uniforms: no reload.
+const METRIC_SCOPE = 'QCM';
+const METRIC_FILE = 'qcMetric.obsFeatureMatrix';
+const METRIC_FEATURE_TYPE = 'qcMetric';
+const METRIC_COLORMAPS = ['viridis', 'plasma', 'jet', 'greys']; // the colour maps of Vitessce's label shader
+const isFlag = m => m?.kind === 'cat' && m.cats.join() === '0,1';
+const colourable = m => m?.kind === 'num' || isFlag(m);
+const metricSpan = m => (isFlag(m) ? { lo: 0, hi: 1 } : { lo: m.lo, hi: m.hi });
+function metricFraction(m, v) {
+  const { lo, hi } = metricSpan(m);
+  return (1 + 254 * Math.min(1, Math.max(0, (v - lo) / (hi - lo || 1)))) / 255;
+}
+class MetricLoader {
+  constructor(source, file) { this.sid = file.options?.uids?.[0]; }
+  async index() {
+    const max = (await filter.sections.get(this.sid)?.idsReady) ?? 0;
+    return { max, obsIndex: indexUpTo(max + 2) };
+  }
+  async loadAttrs() {
+    const { obsIndex } = await this.index();
+    return { data: { rows: obsIndex, cols: [...filter.order] }, url: null };
+  }
+  async load() {
+    const { obsIndex } = await this.index();
+    return { data: { obsIndex, featureIndex: [], obsFeatureMatrix: { data: new Float32Array(0) } }, url: null };
+  }
+  async loadGeneSelection({ selection }) {
+    const name = selection[0];
+    const { max } = await this.index();
+    if (filter.metrics.has(name)) await ensureMetric(name);
+    const out = new Float32Array(max + 2); // label id k -> out[k - 1]; zeros = no value
+    out[max + 1] = 255;
+    const s = filter.sections.get(this.sid), m = filter.metrics.get(name), col = s?.data.get(name);
+    if (col && colourable(m)) {
+      const { lo, hi } = metricSpan(m), scale = 254 / (hi - lo || 1), flag = isFlag(m);
+      for (let i = 0; i < col.length; i++) {
+        const v = col[i], id = s.ids[i];
+        if ((flag && v < 0) || Number.isNaN(v) || id < 1 || id > max) continue;
+        out[id - 1] = 1 + Math.round(Math.min(254, Math.max(0, (v - lo) * scale)));
+      }
+    }
+    return { data: [out], url: null };
+  }
+}
+const filterFileTypes = [
+  new PluginFileType(FILTER_SETS_FILE, 'obsSets', FilterSetsLoader, FilterSetsSource, z.object({ uids: z.array(z.string()) })),
+  new PluginFileType(METRIC_FILE, 'obsFeatureMatrix', MetricLoader, FilterSetsSource, z.object({ uids: z.array(z.string()) })),
+];
 
 // Vitessce draws cells that are in no selected set in grey. The filter layer must show only the excluded cells, so
 // the bitmask shader is patched as it is compiled: in cell set mode, cells without a set colour stay transparent.
 // If Vitessce's shader changes and the snippet isn't found, nothing is patched (kept cells then show in grey).
 const SHADER_SET_INDEX = 'float setColorIndex = texture(valueTex, setIndicesTexCoord).r;';
 const SHADER_RETURN = 'return clampedSampledDataAndIsOn * isEdge * sampledColor;';
+// The same for the per-cell metric layer (colour map mode): a stored value of 0 means "no value" (see MetricLoader),
+// and those cells stay transparent instead of taking the lowest colour.
+const SHADER_VALUE = 'float expressionValue = texture(valueTex, colorTexCoord).r / 255.;';
 for (const Context of [window.WebGL2RenderingContext, window.WebGLRenderingContext].filter(Boolean)) {
   const shaderSource = Context.prototype.shaderSource;
   Context.prototype.shaderSource = function (shader, source) {
     if (typeof source === 'string' && source.includes(SHADER_SET_INDEX) && source.includes(SHADER_RETURN)) {
+      const valueMode = source.includes(SHADER_VALUE);
       source = source
         .replace(SHADER_SET_INDEX, `${SHADER_SET_INDEX}\n  float qcNoSet = float(setColorIndex == 0.);`)
-        .replace(SHADER_RETURN, 'return clampedSampledDataAndIsOn * isEdge * sampledColor * (1. - float(isSetColorMode) * qcNoSet);');
+        .replace(SHADER_VALUE, `${SHADER_VALUE}\n  float qcNoValue = float(expressionValue == 0.);`)
+        .replace(SHADER_RETURN, `return clampedSampledDataAndIsOn * isEdge * sampledColor * (1. - float(isSetColorMode) * qcNoSet)${
+          valueMode ? ' * (1. - (1. - float(isStaticColorMode) - float(isSetColorMode)) * qcNoValue)' : ''};`);
     }
     return shaderSource.call(this, shader, source);
   };
@@ -1116,19 +1465,28 @@ for (const Context of [window.WebGL2RenderingContext, window.WebGLRenderingConte
 
 // Adds the "excluded cells" segmentation layer (filled, magenta, cell set colours) on the same label image.
 function addFilterLayer(cs) {
-  const [metaName] = Object.keys(cs.metaCoordinationScopes || {});
-  const meta = cs.metaCoordinationScopes?.[metaName], by = cs.metaCoordinationScopesBy?.[metaName];
-  const segLayer = meta?.segmentationLayer?.[0];
-  if (!segLayer || !by.segmentationLayer || !by.segmentationChannel) return false;
-  const S = FILTER_SCOPE;
-  const values = {
+  // The metric layer goes first, so the excluded cells are drawn on top of it.
+  return addSegmentationLayer(cs, METRIC_SCOPE, {
+    obsType: 'Cells', featureType: METRIC_FEATURE_TYPE, featureValueType: 'value', spatialTargetC: 0,
+    spatialChannelColor: [255, 255, 255], spatialChannelVisible: true, spatialChannelOpacity: 1,
+    spatialSegmentationFilled: true, spatialSegmentationStrokeWidth: 1, obsColorEncoding: 'geneSelection',
+    featureSelection: null, featureValueColormap: 'viridis', featureValueColormapRange: [0, 1], legendVisible: false,
+    tooltipsVisible: false, // the outline layer already shows the hovered cell's id
+  }, { spatialLayerVisible: false, spatialLayerOpacity: 0.85 }) && addSegmentationLayer(cs, FILTER_SCOPE, {
     obsType: 'Cells', spatialTargetC: 0, spatialChannelColor: EXCLUDED_COLOR, spatialChannelVisible: true,
     spatialChannelOpacity: 0.6, spatialSegmentationFilled: true, spatialSegmentationStrokeWidth: 1,
     obsColorEncoding: 'cellSetSelection', additionalObsSets: null, obsSetSelection: [],
     obsSetColor: [{ path: EXCLUDED_PATH, color: EXCLUDED_COLOR }],
     legendVisible: false, // one "QC filter / excluded" legend per section would cover part of every panel
-  };
-  const layerValues = { spatialLayerVisible: true, spatialLayerOpacity: 1 };
+    tooltipsVisible: false,
+  }, { spatialLayerVisible: true, spatialLayerOpacity: 1 });
+}
+
+function addSegmentationLayer(cs, S, values, layerValues) {
+  const [metaName] = Object.keys(cs.metaCoordinationScopes || {});
+  const meta = cs.metaCoordinationScopes?.[metaName], by = cs.metaCoordinationScopesBy?.[metaName];
+  const segLayer = meta?.segmentationLayer?.[0];
+  if (!segLayer || !by.segmentationLayer || !by.segmentationChannel) return false;
   for (const [type, value] of Object.entries({ ...values, ...layerValues, segmentationLayer: '__dummy__', segmentationChannel: '__dummy__' })) {
     cs[type] = { ...(cs[type] || {}), [S]: value };
   }
@@ -1365,7 +1723,23 @@ function Histogram({ m, rule, color, height, onRule, onFocus }) {
   };
   const xOf = ev => ev.clientX - canvasRef.current.getBoundingClientRect().left;
   const drag = React.useRef(null);
-  return e('canvas', {
+  // Hover: the bin under the mouse (value range, cells, and whether the threshold excludes it), in a floating tooltip.
+  const [hover, setHover] = React.useState(null);
+  const hoverAt = ev => {
+    const r = canvasRef.current.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    const b = Math.floor((x - HIST_PAD.left) / plotW * HIST_BINS);
+    setHover(b >= 0 && b < HIST_BINS && y >= HIST_PAD.top && y <= height - HIST_PAD.bottom ? { b, x: ev.clientX, y: r.top + HIST_PAD.top } : null);
+  };
+  const tip = hover && !drag.current && (() => {
+    const lo = m.lo + hover.b * (m.hi - m.lo) / HIST_BINS, hi = m.lo + (hover.b + 1) * (m.hi - m.lo) / HIST_BINS;
+    const out = (rule.dir !== 'above' && hi <= rule.min) || (rule.dir !== 'below' && lo >= rule.max && rule.max < m.max);
+    const last = hover.b === HIST_BINS - 1 && m.clipped;
+    return e(FloatingTip, { x: hover.x, y: hover.y, className: 'qc-hist-tip' },
+      e('div', null, `${m.name}: ${fmt(lo)} – ${last ? `${fmt(m.max)} (max)` : fmt(hi)}`),
+      e('div', null, `${count(m.counts[hover.b])} cells (${pct(m.counts[hover.b], m.n)}%)`),
+      out && e('div', { style: { color } }, 'excluded by the threshold'));
+  })();
+  return e(React.Fragment, null, tip, e('canvas', {
     ref: canvasRef, className: 'qc-hist', tabIndex: 0, style: { height },
     'aria-label': `Histogram of ${m.name}. Click or drag to set the threshold, or use the arrow keys.`,
     onPointerDown: ev => {
@@ -1375,8 +1749,9 @@ function Histogram({ m, rule, color, height, onRule, onFocus }) {
       drag.current = line; lastLine.current = line;
       onRule({ [line]: toValue(xOf(ev)) }, false);
     },
-    onPointerMove: ev => { if (drag.current) onRule({ [drag.current]: toValue(xOf(ev)) }, false); },
-    onPointerUp: ev => { if (drag.current) { onRule({ [drag.current]: toValue(xOf(ev)) }, true); drag.current = null; } },
+    onPointerMove: ev => { if (drag.current) onRule({ [drag.current]: toValue(xOf(ev)) }, false); else hoverAt(ev); },
+    onPointerLeave: () => setHover(null),
+    onPointerUp: ev => { if (drag.current) { onRule({ [drag.current]: toValue(xOf(ev)) }, true); drag.current = null; } hoverAt(ev); },
     onKeyDown: ev => {
       if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
       ev.preventDefault();
@@ -1385,7 +1760,7 @@ function Histogram({ m, rule, color, height, onRule, onFocus }) {
       if (m.integer) step = Math.max(1, Math.round(step));
       onRule({ [line]: rule[line] + (ev.key === 'ArrowRight' ? step : -step) }, true);
     },
-  });
+  }));
 }
 
 function HistBox({ hist, index, canRemove, missing, onCombine }) {
@@ -1813,11 +2188,64 @@ function setChartFails(id, fails) {
 }
 const useFails = sid => React.useSyncExternalStore(subscribeFails, () => (failStore.bySid.get(sid) || []).join('\n'));
 function FailFrame({ sid }) {
-  return useFails(sid) ? e('div', { className: 'qc-fail-frame', 'aria-hidden': true }) : null;
+  const text = useFails(sid);
+  return text ? e('div', { className: 'qc-fail-frame', 'aria-hidden': true, 'data-fails': text }) : null;
 }
 function FailText({ sid }) {
   const text = useFails(sid);
   return text ? e('span', { className: 'qc-fail-text' }, text.split('\n').map(t => e('span', { key: t }, `fails ${t}`))) : null;
+}
+
+// Tooltips are drawn in a layer on top of the page (a portal into <body>, position: fixed), so no sidebar, chart
+// card or section panel cuts them off. They are placed at (x, y) in window coordinates: horizontally centred on it,
+// ending at it ('left') or starting at it ('right'); above or below it. Near a window edge they flip to the other
+// side and are then kept inside the window.
+const TIP_GAP = 8, TIP_MARGIN = 6;
+function FloatingTip({ x, y, dx = 'center', dy = 'above', className = '', children }) {
+  const ref = React.useRef(null);
+  const [pos, setPos] = React.useState(null);
+  React.useLayoutEffect(() => {
+    const { width: w, height: h } = ref.current.getBoundingClientRect();
+    const W = window.innerWidth, H = window.innerHeight;
+    let left = dx === 'center' ? x - w / 2 : dx === 'left' ? x - w : x;
+    if (dx === 'right' && left + w > W - TIP_MARGIN) left = x - w;
+    if (dx === 'left' && left < TIP_MARGIN) left = x;
+    left = Math.max(TIP_MARGIN, Math.min(left, W - w - TIP_MARGIN));
+    const above = y - h - TIP_GAP, below = y + TIP_GAP;
+    let top = dy === 'above' ? (above >= TIP_MARGIN ? above : below) : (below + h <= H - TIP_MARGIN ? below : above);
+    top = Math.max(TIP_MARGIN, Math.min(top, H - h - TIP_MARGIN));
+    setPos(p => (p && p.left === left && p.top === top ? p : { left, top }));
+  });
+  return createPortal(e('div', { ref, className: `qc-tip ${className}`, role: 'tooltip',
+                                 style: pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' } }, children),
+                      document.body);
+}
+
+// Click on a section in the grid -> its bubble pulses in every chart for PULSE_MS (the reverse of "click a bubble to
+// show its section"). Only a click without a drag counts, so panning inside a section is unaffected.
+const PULSE_MS = 1500, CLICK_SLOP = 4, CLICK_MS = 600;
+const pulse = { sid: null, at: 0 };
+const pulseListeners = new Set();
+const subscribePulse = fn => { pulseListeners.add(fn); return () => pulseListeners.delete(fn); };
+const getPulseAt = () => pulse.at;
+function pulseSection(sid) { pulse.sid = sid; pulse.at = performance.now(); pulseListeners.forEach(fn => fn()); }
+// Calls onClick for a press and release on the element `ref` within CLICK_SLOP px and CLICK_MS, not on a button.
+// Native capture listeners on the element: they see every press, also one that comes right as the pointer enters.
+function useStillClick(ref, onClick) {
+  const latest = React.useRef(onClick);
+  latest.current = onClick;
+  React.useEffect(() => {
+    const el = ref.current;
+    let down = null;
+    // Times from the events themselves: a busy page (many WebGL panels) may handle the two events far apart.
+    const onDown = ev => { down = ev.button === 0 && !ev.target.closest?.('button') ? { x: ev.clientX, y: ev.clientY, t: ev.timeStamp } : null; };
+    const onUp = ev => {
+      const d = down; down = null;
+      if (d && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) <= CLICK_SLOP && ev.timeStamp - d.t <= CLICK_MS) latest.current();
+    };
+    el.addEventListener('pointerdown', onDown, true); el.addEventListener('pointerup', onUp, true);
+    return () => { el.removeEventListener('pointerdown', onDown, true); el.removeEventListener('pointerup', onUp, true); };
+  }, [ref]);
 }
 
 function SectionsChart({ chart, index, sections, groupColumn, rowsBySid, onReveal, onChange, onAdd, onRemove, canRemove }) {
@@ -1825,6 +2253,16 @@ function SectionsChart({ chart, index, sections, groupColumn, rowsBySid, onRevea
   const canvasRef = React.useRef(null);
   const [width, setWidth] = React.useState(0);
   const [hover, setHover] = React.useState(null); // { sid, x }
+  // A section clicked in the grid: its bubble pulses (redrawn every frame while the pulse lasts).
+  const pulseAt = React.useSyncExternalStore(subscribePulse, getPulseAt);
+  const [, setFrame] = React.useState(0);
+  React.useEffect(() => {
+    if (!pulseAt) return undefined;
+    let raf = 0;
+    const step = () => { setFrame(f => f + 1); if (performance.now() - pulseAt < PULSE_MS) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [pulseAt]);
   React.useEffect(() => {
     const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     ro.observe(canvasRef.current);
@@ -1957,6 +2395,16 @@ function SectionsChart({ chart, index, sections, groupColumn, rowsBySid, onRevea
         ctx.beginPath(); ctx.arc(b.x, b.y, Math.max(3, b.rAll) + 1.5, 0, 2 * Math.PI); ctx.stroke();
       }
     }
+    // Pulse: two expanding rings around the clicked section's bubble, fading out.
+    const age = performance.now() - pulse.at, pb = age < PULSE_MS && bubbles.find(b => b.s.sid === pulse.sid);
+    if (pb) {
+      const phase = (age % (PULSE_MS / 2)) / (PULSE_MS / 2), r0 = Math.max(4, pb.rAll);
+      ctx.strokeStyle = '#ff7bff'; ctx.lineWidth = 2.5;
+      ctx.globalAlpha = (1 - phase) * (1 - 0.4 * age / PULSE_MS);
+      ctx.beginPath(); ctx.arc(pb.x, pb.y, r0 + 3 + 12 * phase, 0, 2 * Math.PI); ctx.stroke();
+      ctx.globalAlpha = 1; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(pb.x, pb.y, r0 + 2, 0, 2 * Math.PI); ctx.stroke();
+    }
     ctx.globalAlpha = 1;
   });
 
@@ -1975,7 +2423,8 @@ function SectionsChart({ chart, index, sections, groupColumn, rowsBySid, onRevea
     const row = rowsBySid.get(b.s.sid) || {};
     const rules = activeRules().filter(metricName => b.s.ruleCounts.get(metricName));
     const colourLine = C && (C.groups ? `${keyLabel(cKey)}: ${C.groups.get(b.s.sid)}` : `${keyLabel(cKey)}: ${showValue(cKey, C.values.get(b.s.sid))}`);
-    return e('div', { className: 'qc-sections-tip', style: { left: Math.max(0, Math.min(hover.x - 120, width - 250)) } },
+    const r = canvasRef.current.getBoundingClientRect();
+    return e(FloatingTip, { className: 'qc-sections-tip', x: r.left + b.x, y: r.top + b.y - Math.max(4, b.rAll) },
       e('b', null, row.section || b.s.sid),
       groupColumnsList.filter(c => row[c] !== undefined && row[c] !== '').map(c => e('div', { key: c, className: 'qc-muted' }, `${c}: ${row[c]}`)),
       e('div', null, `cells kept ${count(b.kept)}/${count(b.s.n)} (${pct(b.s.nExcluded, b.s.n)}% excluded)`),
@@ -2083,7 +2532,7 @@ function SectionsCharts({ sections, groupColumn, groupColumns, rowsBySid, onReve
     })));
 }
 
-function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal }) {
+function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal, info }) {
   React.useSyncExternalStore(subscribeFilter, getFilterVersion);
   const [combining, setCombining] = React.useState(false);
   const sections = [...filter.sections.values()];
@@ -2093,7 +2542,9 @@ function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal }) {
   const [split, setSplit] = React.useState(loadSplit);
   React.useEffect(() => { try { localStorage.setItem(SPLIT_KEY, String(split)); } catch { /* kept until reload */ } }, [split]);
   // Two areas, each scrolling on its own, with a draggable divider: Filter cells (top) and Control biological signal.
-  return e(React.Fragment, null, e('section', { className: 'qc-filter qc-right-area qc-right-top', style: { flexBasis: `${(split * 100).toFixed(1)}%` }, 'aria-label': 'Filter cells' },
+  // An open Section info pane takes INFO_SHARE of the height; the two areas above keep their split of the rest.
+  const above = info?.open ? 1 - INFO_SHARE : 1;
+  return e(React.Fragment, null, e('section', { className: 'qc-filter qc-right-area qc-right-top', style: { flexBasis: `${(split * above * 100).toFixed(1)}%` }, 'aria-label': 'Filter cells' },
     combining && e(CombinePanel, { onClose: () => setCombining(false) }),
     // Only while the tables are being opened.
     e('h2', { className: 'qc-side-heading' }, 'Filter cells'),
@@ -2102,21 +2553,94 @@ function FilterPanel({ groupColumn, groupColumns, rowsBySid, onReveal }) {
       key: h.id, hist: h, index: i, canRemove: filter.hists.length > 1, missing,
       onCombine: ready.length && !loading ? () => setCombining(true) : null,
     }))),
-    e(SplitHandle, { split, onSplit: setSplit }),
+    e(SplitHandle, { split, onSplit: setSplit, share: above }),
     e('section', { className: 'qc-filter qc-right-area qc-right-bottom', 'aria-label': 'Control biological signal' },
       ready.length > 0 ? e(SectionsCharts, { sections: ready, groupColumn, groupColumns, rowsBySid, onReveal })
-        : e('h2', { className: 'qc-side-heading' }, 'Control biological signal')));
+        : e('h2', { className: 'qc-side-heading' }, 'Control biological signal')),
+    info && e(InfoPane, info));
+}
+
+// ---- Section info: the SpatialData object of one section ------------------------------------------------------
+// scripts/link_spatialdata.py writes sdata/<uid>.repr.json next to each section's link (read-only: it opens the
+// SpatialData with spatialdata.read_zarr and writes only that JSON): print(sdata), the elements with their shapes,
+// columns and coordinate systems. The pane shows it for the section clicked while the (i) pill is on.
+const reprCache = new Map();
+function loadRepr(sid) {
+  if (!reprCache.has(sid)) {
+    reprCache.set(sid, fetch(`sdata/${encodeURIComponent(sid)}.repr.json`)
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }));
+  }
+  return reprCache.get(sid);
+}
+const shapeText = shape => (shape || []).map(n => (n == null ? '?' : count(n))).join(' × ');
+const ELEMENT_KINDS = [['images', 'Images'], ['labels', 'Labels'], ['points', 'Points'], ['shapes', 'Shapes'], ['tables', 'Tables']];
+
+function Chips({ items, label }) {
+  if (!items?.length) return null;
+  return e('div', { className: 'qc-info-chips' }, e('span', { className: 'qc-muted' }, `${label} (${items.length}): `),
+    items.map(c => e('code', { key: c }, c)));
+}
+
+function ElementInfo({ kind, name, el }) {
+  const cs = el.coordinate_systems?.length ? ` · ${el.coordinate_systems.join(', ')}` : '';
+  let line = '';
+  if (kind === 'images' || kind === 'labels') {
+    line = `${(el.dims || []).join(', ')} · ${shapeText(el.shape)} · ${el.dtype || ''}${el.scales > 1 ? ` · ${el.scales} scales` : ''}`;
+  } else if (kind === 'points') line = `${el.n == null ? '?' : count(el.n)} points`;
+  else if (kind === 'shapes') line = `${count(el.n)} × ${el.geometry || 'shape'}${el.radius ? ' (circles)' : ''}`;
+  else if (kind === 'tables') line = `${count(el.n_obs)} obs × ${count(el.n_vars)} vars${el.region ? ` · annotates ${[].concat(el.region).join(', ')}` : ''}`;
+  return e('li', null,
+    e('div', null, e('b', null, name), e('span', { className: 'qc-muted' }, ` ${line}${cs}`)),
+    kind === 'points' && e(Chips, { items: el.columns, label: 'columns' }),
+    kind === 'shapes' && e(Chips, { items: el.columns, label: 'columns' }),
+    kind === 'tables' && e(React.Fragment, null,
+      e(Chips, { items: el.obs, label: 'obs' }), e(Chips, { items: el.obsm, label: 'obsm' }),
+      e(Chips, { items: el.layers, label: 'layers' }), e(Chips, { items: el.uns, label: 'uns' })));
+}
+
+function InfoPane({ sid, title, open, onToggle, active }) {
+  const [state, setState] = React.useState({ sid: null });
+  React.useEffect(() => {
+    if (!sid) return undefined;
+    let alive = true;
+    setState({ sid, loading: true });
+    loadRepr(sid).then(data => alive && setState({ sid, data }), err => alive && setState({ sid, error: err.message }));
+    return () => { alive = false; };
+  }, [sid]);
+  const d = state.data;
+  return e('section', { className: `qc-filter qc-info-pane${open ? ' qc-open' : ''}`, 'aria-label': 'Section info' },
+    e('button', { type: 'button', className: 'qc-info-head', 'aria-expanded': open, onClick: onToggle },
+      e('span', { className: 'qc-caret' }, e(LineIcon, { name: 'chevronRight', size: 14 })),
+      e('span', { className: 'qc-side-heading' }, 'Section info'),
+      title && e('span', { className: 'qc-muted qc-info-which' }, title)),
+    open && e('div', { className: 'qc-info-body' },
+      !sid ? e('p', { className: 'qc-hint' }, active ? 'Click a section to see its SpatialData object.' : 'Turn on (i) in the toolbar, then click a section.')
+        : state.loading ? e('p', { className: 'qc-hint' }, 'Loading…')
+        : state.error ? e('p', { className: 'qc-hint' }, `No description for this section (${state.error}). scripts/link_spatialdata.py writes sdata/<uid>.repr.json.`)
+        : d && e(React.Fragment, null,
+          e('p', { className: 'qc-info-path', title: d.path }, d.path),
+          ELEMENT_KINDS.map(([kind, label]) => {
+            const els = Object.entries(d.elements?.[kind] || {});
+            return els.length > 0 && e('div', { key: kind },
+              e('h3', null, `${label} (${els.length})`),
+              e('ul', { className: 'qc-info-list' }, els.map(([name, el]) => e(ElementInfo, { key: name, kind, name, el }))));
+          }),
+          Object.keys(d.coordinate_systems || {}).length > 0 && e('div', null,
+            e('h3', null, 'Coordinate systems'),
+            e('ul', { className: 'qc-info-list' }, Object.entries(d.coordinate_systems).map(([cs, els]) => e('li', { key: cs },
+              e('b', null, cs), e('span', { className: 'qc-muted' }, ` ${els.join(', ')}`))))),
+          e('details', { className: 'qc-info-raw' }, e('summary', null, 'print(sdata)'), e('pre', null, d.repr)))));
 }
 
 // Share of the right sidebar's height for Filter cells (the rest is Control biological signal), remembered.
-const SPLIT_KEY = 'qc-viewer-right-split', SPLIT_MIN = 0.12, SPLIT_MAX = 0.88;
+const SPLIT_KEY = 'qc-viewer-right-split', SPLIT_MIN = 0.12, SPLIT_MAX = 0.88, INFO_SHARE = 0.38;
 const clampSplit = f => Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, f));
 function loadSplit() {
   try { const v = Number(localStorage.getItem(SPLIT_KEY)); return v > 0 ? clampSplit(v) : 0.5; } catch { return 0.5; }
 }
-function SplitHandle({ split, onSplit }) {
+function SplitHandle({ split, onSplit, share = 1 }) {
   const [dragging, setDragging] = React.useState(false);
-  const at = ev => { const r = ev.currentTarget.parentElement.getBoundingClientRect(); return clampSplit((ev.clientY - r.top) / r.height); };
+  const at = ev => { const r = ev.currentTarget.parentElement.getBoundingClientRect(); return clampSplit((ev.clientY - r.top) / (r.height * share)); };
   return e('div', {
     className: `qc-split${dragging ? ' qc-dragging' : ''}`, role: 'separator', tabIndex: 0, 'aria-orientation': 'horizontal',
     'aria-label': 'Height of Filter cells versus Control biological signal', 'aria-valuenow': Math.round(split * 100),
@@ -2226,6 +2750,7 @@ const LINE_ICONS = { // Lucide-style outline icons (24 x 24, stroke only)
   close: ['M18 6 6 18', 'm6 6 12 12'],
   panelLeft: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M9 3v18'],
   panelRight: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M15 3v18'],
+  info: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z', 'M12 16v-4', 'M12 8h.01'],
   settings: ['M20 7h-9', 'M14 17H5', 'M14 7a3 3 0 1 0 -6 0a3 3 0 1 0 6 0', 'M20 17a3 3 0 1 0 -6 0a3 3 0 1 0 6 0'],
 };
 function LineIcon({ name, size = 16 }) {
@@ -2309,7 +2834,7 @@ function SortPanel() {
     keyFollowsFilter(current.key) && e('p', { className: 'qc-hint' }, 'Follows the thresholds: re-sorted when you stop adjusting them.'));
 }
 
-function Toolbar({ columns, grouping, onChange, onExpandAll, sidebars, onToggleSidebar }) {
+function Toolbar({ columns, grouping, onChange, onExpandAll, sidebars, onToggleSidebar, infoMode, onToggleInfo }) {
   const current = React.useSyncExternalStore(subscribe, getSort);
   const { levels, cols } = grouping;
   const setLevels = next => onChange({ ...grouping, levels: next });
@@ -2350,7 +2875,10 @@ function Toolbar({ columns, grouping, onChange, onExpandAll, sidebars, onToggleS
           e('span', { className: 'qc-split-divider', 'aria-hidden': true }),
           e('button', { type: 'button', disabled: cols >= MAX_COLUMNS, title: `Smaller sections: ${cols + 1} per row`,
                         'aria-label': `Smaller sections, one more per row (now ${cols})`, onClick: () => onChange({ ...grouping, cols: cols + 1 }) },
-            e(LineIcon, { name: 'minus' }))))),
+            e(LineIcon, { name: 'minus' })))),
+      // Section info: while on, clicking a section shows its SpatialData description in the right sidebar.
+      onToggleInfo && e(IconPill, { icon: 'info', label: infoMode ? 'Section info: on (click a section)' : 'Section info: click to turn on, then click a section',
+                                    pressed: infoMode, onClick: onToggleInfo })),
     e('div', { className: 'qc-toolbar-end' },
       sidebars.right.available && e(IconPill, { icon: 'panelRight', label: sidebars.right.open ? 'Hide filter cells' : 'Show filter cells',
                                                 pressed: sidebars.right.open, onClick: () => onToggleSidebar('right') })));
@@ -2451,9 +2979,9 @@ function App({ prepared, datasetRows }) {
 
   // Shared layer settings. Value changes (visibility, colors, contrast, opacity) are copied into the running viewers
   // by LayerSync; changes to the layer structure remount the panels.
-  // While the layer controller starts up it reports its settings several times with defaults filled in; panels are
-  // drawn only after it has been quiet for SETTLE_MS, so they aren't remounted (and their contexts wasted) at load.
-  const SETTLE_MS = 1500;
+  // Panels are drawn only after the layer settings have been quiet for SETTLE_MS, so a change made right at load
+  // doesn't remount them (and waste their contexts).
+  const SETTLE_MS = 300;
   const [layers, setLayers] = React.useState({ value: prepared.layers, revision: 0 });
   const [ready, setReady] = React.useState(false);
   const readyRef = React.useRef(false);
@@ -2548,6 +3076,14 @@ function App({ prepared, datasetRows }) {
     void el.offsetWidth; // restart the animation
     el.classList.add('qc-flash');
   }, [reveal]);
+  // Click on a section: its bubble pulses in the charts; with the (i) pill on, the section info pane shows it.
+  const [info, setInfo] = React.useState({ mode: false, sid: null, open: true });
+  const onSectionClick = React.useCallback(sid => {
+    pulseSection(sid);
+    setInfo(prev => (prev.mode ? { ...prev, sid, open: true } : prev));
+  }, []);
+  const imageFiles = React.useMemo(() => controller.dataset.files.filter(f => f.fileType === 'image.ome-tiff')
+    .map(f => ({ fileUid: f.coordinationValues?.fileUid, url: f.url })), [controller]);
   const expandAll = open => setCollapsed(open || !groups ? new Set() : new Set(allGroupKeys(groups)));
 
   const visibleItems = gs => gs.flatMap(g => (collapsed.has(g.key) ? [] : g.sub ? visibleItems(g.sub) : g.items));
@@ -2555,7 +3091,7 @@ function App({ prepared, datasetRows }) {
   const live = new Set(ready ? shown.filter(sec => visible.has(sec.uid)).slice(0, MAX_LIVE).map(sec => sec.uid) : []);
   const rank = new Map(ordered.map((sec, i) => [sec.uid, i + 1])); // rank over all sections, also when grouped
 
-  // Sidebars. A hidden sidebar stays mounted (display: none), so the layer controller isn't restarted.
+  // Sidebars. A hidden sidebar stays mounted (display: none), so its state (layer cards, graphs) is kept.
   const filtering = Boolean(sections[0]?.filtering);
   const sidebarKey = `qc-viewer-sidebars:${sections.map(sec => sec.sid).join(',')}`;
   const [sidebars, setSidebars] = React.useState(() => loadSidebars(sidebarKey));
@@ -2575,7 +3111,7 @@ function App({ prepared, datasetRows }) {
         key: sec.uid, base, section: sec, title: `#${rank.get(sec.uid)} ${row.section} · ${keyLabel(sortKey)} ${sortText(sec)}`,
         layers: layers.value, layerRevision: layers.revision, live: live.has(sec.uid),
         capped: ready && visible.has(sec.uid) && !live.has(sec.uid), cameras, onVisible, pluginViewTypes,
-        cols: grouping.cols,
+        cols: grouping.cols, onSectionClick,
       });
     }));
   const renderGroups = gs => gs.map(g => e('section', { key: g.key, className: 'qc-group' },
@@ -2584,20 +3120,39 @@ function App({ prepared, datasetRows }) {
   const content = !groups ? grid(ordered) : renderGroups(groups);
 
   return e(React.Fragment, null,
-    e('div', { className: 'qc-page' },
+    e('div', { className: `qc-page${info.mode ? ' qc-info-mode' : ''}` },
       e('aside', { className: 'qc-sidebar qc-left', 'aria-label': 'Layers', hidden: !sidebars.left.open, style: { width: sidebars.left.width } },
-        e(Controller, { base, controller, layers: layers.value, onLayersChange })),
+        e(LayersPanel, { initial: prepared.layers, onLayersChange, imageFiles })),
       sidebars.left.open && e(ResizeHandle, { side: 'left', width: sidebars.left.width, onWidth: width => setSide('left', { width }) }),
       e('div', { className: 'qc-main' },
         e(Toolbar, {
           columns, grouping, onChange: setGrouping, onExpandAll: expandAll,
           sidebars: { left: sidebars.left, right: { ...sidebars.right, available: filtering } },
           onToggleSidebar: name => setSide(name, { open: !sidebars[name].open }),
+          infoMode: info.mode,
+          onToggleInfo: filtering ? () => {
+            if (!info.mode && !sidebars.right.open) setSide('right', { open: true });
+            setInfo(prev => ({ ...prev, mode: !prev.mode, open: true }));
+          } : null,
         }),
-        content),
+        content,
+        e(GridLegend, { layers: layers.value })),
       filtering && sidebars.right.open && e(ResizeHandle, { side: 'right', width: sidebars.right.width, onWidth: width => setSide('right', { width }) }),
       filtering && e('aside', { className: 'qc-sidebar qc-right', 'aria-label': 'Filter cells', hidden: !sidebars.right.open, style: { width: sidebars.right.width } },
-        e(FilterPanel, { groupColumn: grouping.levels[0] || '', groupColumns: columns, rowsBySid, onReveal: revealSection }))));
+        e(FilterPanel, {
+          groupColumn: grouping.levels[0] || '', groupColumns: columns, rowsBySid, onReveal: revealSection,
+          info: (info.mode || info.sid) ? {
+            sid: info.sid, active: info.mode, open: info.open, onToggle: () => setInfo(prev => ({ ...prev, open: !prev.open })),
+            title: info.sid ? rowsBySid.get(info.sid)?.section || info.sid : '',
+          } : null,
+        }))));
+}
+
+// While cells are coloured by a metric: its colour key at the bottom left of the grid (stays in view while scrolling).
+function GridLegend({ layers }) {
+  React.useSyncExternalStore(subscribeFilter, getFilterVersion);
+  const mc = metricColouring(layers);
+  return mc?.on && mc.ready ? e(MetricLegend, { mc, floating: true }) : null;
 }
 
 async function fetchOk(url) {
