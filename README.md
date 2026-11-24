@@ -6,13 +6,12 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 
 *36 Xenium sections sorted worst first, showing the SpoQC pixel quality map. The layer controller switches every panel to the transcript quality map at once.*
 
-- **One panel per section** in a 3-column grid, titled with its rank and metric value
+- **One panel per section** in a 3-column grid; hover a section for its rank and sort value
 - **Any number of sections**: the grid scrolls, and only the panels on screen are drawn, so browsers don't run out of WebGL contexts
-- **Controls always in reach**: a transparent toolbar of pill buttons (**Sort**, **Group**, **Per row**) stays at the top; the layer controller sits in a left sidebar and Filter cells in a right sidebar, both collapsible and resizable
-- **Sort**: choose any QC metric and ascending or descending order, and the sections rearrange
+- **Controls always in reach**: a transparent toolbar of icon buttons (**Sort**, **Group**, section size **+ | −**) stays at the top; the layer controller sits in a left sidebar and Filter cells in a right sidebar, both collapsible and resizable
+- **Sort**: by one metric, either a per-section value (e.g. the section score, cells kept, a `section_ranking.csv` column) or a per-cell metric aggregated per section (median, mean, min or max), ascending or descending
+- **Section score**: an automatic per-section score from the share of cells kept and the per-cell metrics being filtered, updated live with the thresholds
 - **Group by**: group sections by one or two sample metadata columns, such as tissue, then treatment, under collapsible headers
-- **Custom QC score**: combine several metrics with your own weights, preview the ranking, then apply it to the grid
-- **Saved score versions**: name scores, switch between them, and compare two rankings side by side with arrows
 - **One shared layer controller** for channels, contrast and segmentation overlays across all panels
 - **Independent pan and zoom**: only the panel under the pointer moves
 - **Same contrast everywhere**: channel windows are pooled over all sections, so panels are directly comparable
@@ -27,7 +26,7 @@ It was built for [SegTraQ](https://github.com/LazDaria/SegTraQ) QC of 1 mm centr
 ## Repository layout
 
 ```
-├── viewer/viewer.html              the viewer page: Vitessce plus the sort panel
+├── viewer/viewer.html              the viewer page: Vitessce plus the toolbar, sidebars and Filter cells
 ├── scripts/
 │   ├── export_vitessce.py          SpatialData zarr → image, marker gene and segmentation OME-TIFFs
 │   ├── slurm/export_array.sbatch   runs the export for every section on a SLURM cluster
@@ -171,8 +170,9 @@ The local and remote port numbers in `-L local:host:remote` can differ, for exam
 The page shows only what is needed; details are one click away (progressive disclosure).
 
 - **Toolbar** (top, transparent, stays in place while scrolling): icon-only buttons centred above the sections; hover
-  one for its name and current value. **Sort** and **Group** open small popovers; the **+ | −** pill adds or removes
-  one section per row (1–8). The panel icons at the left and right edges hide or show the sidebars.
+  one for its name and current value. **Sort** and **Group** open small popovers. The **+ | −** pill works like a
+  zoom for the grid: **+** makes the sections bigger (one fewer per row), **−** smaller (one more per row), 1–8 per
+  row. The panel icons at the left and right edges hide or show the sidebars.
 - **Sections are just the images.** No title line and no Vitessce title bar or footer. Hover a section to see its
   name, rank and sort value, and `excluded n/N`, together with Vitessce's pan / lasso / recenter tools and the channel
   legend.
@@ -198,14 +198,14 @@ The page shows only what is needed; details are one click away (progressive disc
 
 ## Grouping sections
 
-The toolbar above the sections stays at the top while you scroll. It has no bar of its own: only the pill buttons float over the sections, and clicks between them reach the panels underneath. Each control is a pill button showing its current value (for example `Group: study → tissue`); click it to open a small popover with the controls, and click outside or press Esc to close it. **Sort** holds the metric, the order and **Custom score…**; **Group** has two dropdowns, **Group by** *column* **→ then by** *column*, plus **Expand all** / **Collapse all**; **Per row** has the sections-per-row slider. The Group dropdowns list the sample metadata columns of `section_ranking.csv`. These are text columns, plus numeric columns with at most 12 different values that aren't QC metrics, such as a treatment code.
+The toolbar above the sections stays at the top while you scroll. It has no bar of its own: only the buttons float over the sections, and clicks between them reach the panels underneath. Hover a button for its current value (for example `Group by: study → tissue`); click it to open a small popover, and click outside or press Esc to close it. **Sort** holds the metric and the order (see [Sorting and the section score](#sorting-and-the-section-score)); **Group** has one dropdown per level plus **Expand all** / **Collapse all**. The Group dropdowns list the sample metadata columns of `section_ranking.csv`. These are text columns, plus numeric columns with at most 12 different values that aren't QC metrics, such as a treatment code.
 
 - **none** (the default) shows one flat grid.
 - With a first column, sections appear under a collapsible header for each value, with the number of sections in that group. A second column adds sub-headers inside each group. The second dropdown leaves out the first column, and a second column equal to the first is ignored.
 - Groups are ordered by value, numbers in numeric order. Sections with an empty value go into a `(missing)` group at the end.
 - Inside each group, sections keep the current sort order. The `#` rank in each title is the rank over all sections, so it doesn't change when you group.
 - Click a header to collapse or expand it, or use **Expand all** and **Collapse all**. Collapsed groups don't draw their panels, so they cost no memory or WebGL contexts.
-- **Sections per row** (the **Per row** pill, 1–8, default 3) sets how many sections fit in a row, within each group when grouping is on. Changing it fits every section to its new panel size, so zoom is reset.
+- **Sections per row** (the **+ | −** pill: + = bigger sections, fewer per row; − = smaller, more per row; 1–8, default 3) sets how many sections fit in a row, within each group when grouping is on. Changing it fits every section to its new panel size, so zoom is reset.
 - The grouping and sections per row are stored in the page URL, for example `viewer.html?group=tissue&then=treatment&cols=5`, so they survive a reload and you can send someone a link to the same view. Collapsed groups aren't stored.
 
 Panels, zoom, channels and colors are the same with or without grouping.
@@ -264,17 +264,18 @@ Without any link the panel is hidden.
   is not part of this version yet.
 - **Sections charts** (under the histograms): bubble charts with one bubble per section. **+ / −** add or remove
   charts; each has its own **x**, **y** and **colour**:
-  - x and y: **cells kept**, **% excluded**, the **median** or **mean** of any per-cell metric over the section's kept
-    cells (combined metrics included), or a per-section value from `section_ranking.csv`. Default: x = cells kept
-    (log scale), y = median of the metric of the histogram used last.
-  - colour: a sample metadata column as categories (default: the current **Group by**), or any of the numeric values
-    above as a colour scale, or none.
+  - x and y: picked from the same two-level list as the sort. **Per section**: the **section score**, **cells**,
+    **cells kept**, **% excluded** and the columns of `section_ranking.csv`. **Per cell (aggregate)**: any per-cell
+    metric (combined metrics included) with an aggregation over the section's kept cells: **median**, **mean**,
+    **min** or **max**. Default: x = cells kept (log scale), y = median of the metric of the histogram used last.
+  - colour: any of the values above as a colour scale (default: the **section score**, scaled over the scores that
+    occur), a sample metadata column as categories, or none.
   - Size is always the number of cells: a grey ring with the area of the section's original cell count and a coloured
     bubble inside it with the area of the kept cells (same scale), so sections that lose many cells get a thick ring.
   - Axis and colour ranges are fixed (from the original counts, 0–100 %, the 1st–99th percentile of all cells, or the
     range over sections), so bubbles move only because of the rules, live while you drag.
-  - Hover a bubble for the section, its group values, cells kept n/N (x% excluded), its x, y and colour values and
-    how many cells each active rule removes in that section. Click it to scroll to the section's panel (its group is
+  - Hover a bubble for the section, its group values, cells kept n/N (x% excluded), its x, y and colour values, the
+    section score with R and Q, and how many cells each active rule removes in that section. Click it to scroll to the section's panel (its group is
     opened, and the panel loads and flashes).
   - Bubbles are small and slightly transparent and get smaller with more sections. Counts are redrawn every frame;
     medians and means are shared by all charts and recomputed at most every 150 ms (each section's cells are sorted
@@ -297,39 +298,46 @@ are drawn (at most 14, because browsers allow about 16 WebGL contexts per page);
 for every section, drawn or not. It writes after React has run all effects of the current commit (a microtask), because
 Vitessce puts the config into its store in an effect of its grid that runs after the effects of the views inside it.
 
-## Custom QC score
+## Sorting and the section score
 
-Press **Custom score…** in the **Sort** popover. It starts with one metric:
+**Sort** (toolbar) has one metric picker and a direction, nothing else. The picker has two levels, the same as in
+the bubble charts:
 
-1. Choose the metric from the dropdown.
-2. Enter a weight. Weights can be any numbers of 0 or more. Each metric's share of the total is shown next to its weight, so weights of 1 and 1 give 50% and 50%.
-3. Choose whether **High** or **Low** is good. Known metrics start with the usual direction, which you can change. Others, such as cell count or your own columns, must be set by hand.
-4. Press **+** under the last metric to add another, or the bin icon to remove one. Each metric can be used once.
+- **Per section**: values that exist once per section and are used as they are: the **section score**, **cells**,
+  **cells kept**, **% excluded**, and every numeric column of `section_ranking.csv` (e.g. `qc_score_mean_rank`).
+- **Per cell (aggregate)**: any per-cell metric of the cell tables, including combined metrics, reduced to one value
+  per section over its kept cells. Picking one shows a second dropdown for the aggregation: **median** (default),
+  **mean**, **min** or **max**. *metric used last* follows the histogram you adjusted last.
 
-Each metric is min-max normalized across sections, so the best section gets 1 and the worst gets 0:
+The direction buttons are **↓ Ascending** and **↑ Descending**. Sections without a value go last. A sort that
+depends on the thresholds (cells kept, % excluded, section score, aggregations) re-sorts once you stop adjusting
+them (after 0.4 s), so panels don't jump while you drag. The default is `qc_score_mean_rank`, descending.
+
+### Section score
+
+Every section gets a score, always available as a sort key and in the bubble charts, and updated with the thresholds:
 
 ```
-high is good:  scaled = (value - min) / (max - min)
-low is good:   scaled = (max - value) / (max - min)
+score = ½ · R + ½ · Q
 
-share = weight / sum of all weights
-score = sum over selected metrics of (share × scaled)
+R = cells kept / all cells of the section                                   (0..1)
+Q = mean over the one-directional histograms of
+      mean over ALL cells of the section of the normalised value (NaN ignored)
+normalised value (over all cells of all sections):
+  exclude below → (v − min) / (max − min)     higher is better
+  exclude above → (max − v) / (max − min)     lower is better
 ```
 
-The score runs from 0 to 1 and **higher is better**, which is the opposite of `qc_score_mean_rank`. A metric with the same value in every section contributes 0. A section missing a selected metric gets `n/a` and is ranked last.
-
-The ranking list updates as you edit, and the grid doesn't change until you press **Apply order to panels**. The score is then available as `Custom QC score` in the metric dropdown until the page is reloaded.
-
-Because the scaling is relative to the sections in the table, a score is only comparable within one set of sections.
-
-### Saving and comparing scores
-
-Next to the **+** are two more buttons:
-
-- **Save** asks for a name and stores the score in your browser, so it's still there after a reload. Saved scores belong to this browser and this set of sections, and aren't shared with other people. Saving a changed score under a new name keeps the original as a separate version.
-- **Compare** lets you pick two scores: any saved score, or the current one, which doesn't have to be saved. The two rankings appear side by side, with an arrow from each section on the left to its place on the right. The arrows are green for sections that move up, red for down, and grey for no change. If you compare the current score, the rankings and arrows update as you edit it.
-
-`< name >` next to the heading switches between versions. A `.` after the name, as in `< name . >`, means the version has changes that aren't saved. Each version keeps its unsaved changes while you switch.
+- Only histograms with **exclude below** or **exclude above** count; **both** and tick boxes don't, because they
+  don't say which end is better. A metric shown in two histograms counts once.
+- Q uses **all** cells of the section, not only the kept ones: R already accounts for the removed cells, and Q then
+  doesn't change while a threshold moves, only when a histogram is added, removed or changes direction.
+- Without a one-directional histogram (or when a section has no values for them) Q is undefined and **score = R**;
+  the tooltip says so.
+- min and max are the plain minimum and maximum over all cells, so a few extreme cells squeeze the other values
+  together (e.g. `transcript_counts` runs to 7708, so a typical section has Q ≈ 0.1). Compare scores within one set
+  of sections and one set of histograms.
+- Hover a bubble for R, Q (with each metric's part) and the score.
 
 ## Marker gene layer
 
@@ -353,7 +361,7 @@ One row per section. See [`examples/section_ranking.csv`](examples/section_ranki
 | `uid` | yes | File prefix of the section's OME-TIFFs |
 | `qc_score_mean_rank` | yes | Composite score, where higher is worse. Sets the initial worst-to-best order |
 | `pct_cells_flagged` | no | Percentage of failing cells, available as a sort metric |
-| any other numeric column | no | Appears in the sort panel automatically |
+| any other numeric column | no | Appears in the Sort and chart pickers automatically |
 | any text column, e.g. `tissue`, `treatment`, `date` | no | Sample metadata, offered under **Group by** |
 
 Values must not contain commas, because the viewer uses a simple CSV parser.

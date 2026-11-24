@@ -77,7 +77,6 @@
   .qc-pill .qc-line-icon { flex: none; color: #cfcfcf; }
   .qc-popover { position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; min-width: 260px; padding: 4px;
                 background: #262626; border: 1px solid #4a4a4a; border-radius: 12px; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
-  .qc-popover .qc-sort { background: none; }
   .qc-popover-body { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; color: #ddd; }
   .qc-popover-body label { color: #aaa; font-size: 12px; }
   .qc-popover-body select { padding: 4px; color: #eee; background: #333; border: 1px solid #555; border-radius: 6px; font: inherit; }
@@ -124,11 +123,6 @@
                    justify-content: center; text-align: center; color: #666;
                    font: 12px system-ui, sans-serif; }
   #msg { color: #ddd; font: 14px system-ui, sans-serif; padding: 24px; }
-  .qc-sort { box-sizing: border-box; height: 100%; overflow: auto; padding: 10px 12px; color: #ddd;
-             background: #222; border-radius: 4px; font: 13px system-ui, sans-serif; }
-  .qc-sort label { display: block; margin-bottom: 3px; color: #aaa; font-size: 12px; }
-  .qc-sort select { width: 100%; padding: 4px; margin-bottom: 8px; color: #eee; background: #333;
-                    border: 1px solid #555; border-radius: 3px; font: inherit; }
   .qc-order { display: flex; gap: 4px; }
   .qc-order button { flex: 1; padding: 4px; color: #ccc; background: #333; border: 1px solid #555;
                      border-radius: 3px; font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
@@ -141,18 +135,8 @@
   .qc-custom header { display: flex; gap: 10px; align-items: center; padding: 10px 12px 0; }
   .qc-custom h2 { margin: 0; font-size: 15px; font-weight: 600; }
   .qc-close { margin-left: auto; padding: 0 6px; color: #ccc; background: none; border: 0; font-size: 18px; cursor: pointer; }
-  .qc-version { display: flex; gap: 2px; align-items: center; min-width: 0; }
-  .qc-version button { padding: 0 6px; color: #ccc; background: none; border: 0; font: inherit; font-size: 15px; cursor: pointer; }
-  .qc-version button:disabled { opacity: .3; cursor: default; }
-  .qc-version-name { overflow: hidden; max-width: 200px; white-space: nowrap; text-overflow: ellipsis; }
-  .qc-unsaved { font-size: 18px; font-weight: 700; line-height: 1; }
   .qc-custom-body { overflow: auto; padding: 8px 12px; }
   .qc-custom-body > p { margin: 0 0 8px; color: #aaa; font-size: 12px; }
-  .qc-row { display: grid; grid-template-columns: minmax(0, 1fr) 60px 52px 92px 26px; gap: 6px; align-items: center; padding: 2px 0; }
-  .qc-row-head { color: #aaa; font-size: 12px; }
-  .qc-row select, .qc-row input[type="number"] { box-sizing: border-box; width: 100%; padding: 2px 4px; color: #eee; background: #333;
-                                                 border: 1px solid #555; border-radius: 3px; font: inherit; }
-  .qc-share { text-align: right; font-variant-numeric: tabular-nums; }
   .qc-remove { display: flex; justify-content: center; padding: 3px; color: #ccc; background: none; border: 0; cursor: pointer; }
   .qc-remove:disabled { opacity: .3; cursor: default; }
   .qc-tools { display: flex; gap: 4px; margin-top: 4px; }
@@ -167,18 +151,6 @@
                          font: inherit; cursor: pointer; }
   .qc-save-form button[type="submit"] { color: #111; background: #9ec5fe; border-color: #9ec5fe; }
   .qc-save-form button:disabled { color: #888; background: #444; border-color: #555; cursor: default; }
-  .qc-compare-pick { display: flex; gap: 6px; align-items: center; margin-top: 12px; }
-  .qc-compare-pick select { flex: 1; min-width: 0; padding: 2px 4px; color: #eee; background: #333; border: 1px solid #555;
-                            border-radius: 3px; font: inherit; }
-  .qc-compare { display: grid; grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1fr); margin-top: 8px; }
-  .qc-compare h3 { overflow: hidden; margin: 0 0 4px; white-space: nowrap; text-overflow: ellipsis; }
-  .qc-compare .qc-rank li { box-sizing: border-box; align-items: center; height: 20px; padding: 0; }
-  .qc-arrows { display: block; }
-  .qc-delta { width: 2em; color: #aaa; text-align: right; }
-  .qc-direction { display: flex; gap: 2px; }
-  .qc-direction button { flex: 1; padding: 2px; color: #ccc; background: #333; border: 1px solid #555;
-                         border-radius: 3px; font: inherit; cursor: pointer; }
-  .qc-direction button[aria-pressed="true"] { color: #111; background: #9ec5fe; border-color: #9ec5fe; }
   .qc-custom h3 { margin: 12px 0 4px; font-size: 13px; font-weight: 600; }
   .qc-status { margin: 8px 0 0; color: #f4b183; font-size: 12px; }
   .qc-rank { margin: 0; padding: 0; list-style: none; }
@@ -221,9 +193,15 @@
   .qc-bubbles { position: relative; margin-top: 6px; }
   .qc-bubbles canvas { display: block; width: 100%; }
   .qc-bubbles { margin-bottom: 8px; padding: 6px 6px 0; background: #1b1b1b; border-radius: 3px; }
-  .qc-chart-key { display: flex; gap: 3px; align-items: center; min-width: 0; }
-  .qc-chart-key select { flex: 1; min-width: 0; padding: 1px 2px; color: #eee; background: #333; border: 1px solid #555;
-                         border-radius: 3px; font: inherit; }
+  /* Metric picker (sort, chart axes and colour): metric, then the aggregation for per-cell metrics. */
+  .qc-key-picker { display: flex; gap: 4px; align-items: center; min-width: 0; }
+  .qc-key-label { flex: 0 0 3.6em; color: #aaa; }
+  .qc-key-picker select { flex: 1; min-width: 0; padding: 3px 4px; color: #eee; background: #333; border: 1px solid #555;
+                          border-radius: 3px; font: inherit; }
+  .qc-key-picker select.qc-agg { flex: 0 0 auto; width: 5.6em; }
+  .qc-sort-pop { min-width: 300px; gap: 8px; }
+  .qc-order button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+  .qc-tip-score { margin-top: 2px; padding-top: 2px; border-top: 1px solid #444; }
   .qc-gradient { display: inline-block; width: 60px; height: 8px; vertical-align: -1px; border-radius: 2px; }
   .qc-cell.qc-flash .qc-panel { animation: qc-flash 1.6s ease-out; }
   @keyframes qc-flash { 0%, 40% { box-shadow: 0 0 0 3px #ff7bff; } 100% { box-shadow: 0 0 0 3px transparent; } }
@@ -289,149 +267,22 @@ function metricsFor(ranking) {
   return [...known, ...extra];
 }
 
-// The sort choice lives outside Vitessce so it survives the remount on every re-sort.
-// revision changes when custom scores are re-applied, because the metric and direction may then stay the same.
-let sort = { metric: 'qc_score_mean_rank', dir: 'desc', revision: 0 };
+// The sort choice lives outside Vitessce so it survives the remount on every re-sort. `key` uses the same keys as the
+// bubble charts (see keyLabel): a per-section value ('col:<ranking column>', 'kept', 'score', ...) or a per-cell
+// metric with its aggregation ('median:<metric>', ...).
+let sort = { key: 'col:qc_score_mean_rank', dir: 'desc' };
 // Browsers keep only ~16 WebGL contexts and every section panel needs one, so only panels on screen are drawn.
 const MAX_LIVE = 14;
-// Sections per row, set with the slider above the sections (per group when grouping is on).
+// Sections per row, set with the + | − pill above the sections (per group when grouping is on).
 const MIN_COLUMNS = 1, MAX_COLUMNS = 8, DEFAULT_COLUMNS = 3;
-let builderOpen = false;
 const listeners = new Set();
 const subscribe = fn => { listeners.add(fn); return () => listeners.delete(fn); };
 const notify = () => listeners.forEach(fn => fn());
 const getSort = () => sort;
 const setSort = patch => { sort = { ...sort, ...patch }; notify(); };
-const getBuilderOpen = () => builderOpen;
-const setBuilderOpen = open => { builderOpen = open; notify(); };
-
-function hint({ metric, dir }) {
-  const { better } = metricOf(metric);
-  const end = dir === 'asc' ? 'Lowest' : 'Highest';
-  if (!better) return `${end} value first`;
-  const bestFirst = (better === 'low') === (dir === 'asc');
-  return `${end} value first (${bestFirst ? 'best' : 'worst'} sections first)`;
-}
-
-function SortPanel() {
-  const current = React.useSyncExternalStore(subscribe, getSort);
-  const orderButton = (dir, text) => e('button', {
-    type: 'button', 'aria-pressed': current.dir === dir, onClick: () => setSort({ dir }),
-  }, text);
-  return e('div', { className: 'qc-sort' },
-    e('label', { htmlFor: 'qc-metric' }, 'Sort sections by QC metric'),
-    e('select', { id: 'qc-metric', value: current.metric, onChange: ev => setSort({ metric: ev.target.value }) },
-      METRICS.map(m => e('option', { key: m.key, value: m.key }, m.label))),
-    e('div', { className: 'qc-order' },
-      orderButton('asc', 'Ascending'), orderButton('desc', 'Descending'),
-      e('button', { type: 'button', onClick: () => setBuilderOpen(true) }, 'Custom score…')),
-    e('p', { className: 'qc-hint' }, hint(current)));
-}
-
-
-
-const CUSTOM_METRIC = { key: '__custom_qc_score', label: 'Custom QC score', digits: 3, better: 'high' };
-
-let nextRowId = 0;
-const newFormRow = metric => ({ id: nextRowId++, metric: metric.key, weight: '1', direction: metric.better });
-
-// Each weight as a fraction of all weights, or null while a weight is unusable.
-function weightShares(formRows) {
-  const weights = formRows.map(r => (r.weight.trim() === '' ? NaN : Number(r.weight)));
-  const total = weights.reduce((sum, w) => sum + w, 0);
-  return weights.every(w => Number.isFinite(w) && w >= 0) && total > 0 ? weights.map(w => w / total) : null;
-}
-
-function formProblem(formRows, shares) {
-  if (!shares) return 'Enter a weight of 0 or more for every metric, with at least one above 0.';
-  const undecided = formRows.filter(r => !r.direction).map(r => metricOf(r.metric).label);
-  return undecided.length ? `Choose whether high or low is good for: ${undecided.join(', ')}.` : null;
-}
-
-// Scales each metric to 0-1 across sections (1 = best section) and sums the weighted values.
-// A section missing a selected metric gets NaN. A metric with the same value everywhere contributes 0.
-function customScores(rows, items) {
-  const ranges = items.map(({ key }) => {
-    const values = rows.map(r => value(r, key)).filter(v => !Number.isNaN(v));
-    return { min: Math.min(...values), max: Math.max(...values) };
-  });
-  const scaled = (v, { min, max }, direction) => {
-    if (max === min) return Number.isNaN(v) ? NaN : 0;
-    return direction === 'high' ? (v - min) / (max - min) : (max - v) / (max - min);
-  };
-  return new Map(rows.map(row => [row, items.reduce(
-    (score, item, i) => score + item.weight * scaled(value(row, item.key), ranges[i], item.direction), 0)]));
-}
-
-function applyCustomScores(scores) {
-  scores.forEach((score, row) => { row[CUSTOM_METRIC.key] = score; });
-  if (!metricOf(CUSTOM_METRIC.key)) METRICS = [...METRICS, CUSTOM_METRIC];
-  builderOpen = false;
-  setSort({ metric: CUSTOM_METRIC.key, dir: 'desc', revision: sort.revision + 1 });
-}
-
-// Returns { scores, ranked } with the best section first, or { problem } if the score can't be computed yet.
-function rankRows(rows, formRows) {
-  const shares = weightShares(formRows);
-  const problem = formProblem(formRows, shares);
-  if (problem) return { problem };
-  const items = formRows.map((r, i) => ({ key: r.metric, direction: r.direction, weight: shares[i] }));
-  const scores = customScores(rows, items);
-  return { scores, ranked: [...rows].sort((a, b) => compareValues(scores.get(a), scores.get(b), 'desc')) };
-}
-
-const formatScore = score => (Number.isNaN(score) ? 'n/a' : score.toFixed(CUSTOM_METRIC.digits));
-
-// A version holds its working rows and, once named, the rows last saved. Each keeps its own unsaved edits.
-let nextVersionId = 0;
-const plainRows = formRows => formRows.map(({ metric, weight, direction }) => ({ metric, weight, direction }));
-const toFormRows = saved => saved.map(r => ({ ...r, id: nextRowId++ }));
-const isUnsaved = v => !v.savedRows || JSON.stringify(plainRows(v.rows)) !== JSON.stringify(v.savedRows);
-
-// Scoped to this set of sections, so different datasets served from one address keep separate scores.
-const savedScoresKey = rows => `qc-viewer-custom-scores:${rows.map(r => r.uid).join(',')}`;
-
-function loadSavedScores(key) {
-  try {
-    return JSON.parse(localStorage.getItem(key) || '[]')
-      .filter(s => typeof s.name === 'string' && s.rows.length && s.rows.every(r => metricOf(r.metric)));
-  } catch {
-    return [];
-  }
-}
-
-function storeSavedScores(key, versions) {
-  const saved = versions.filter(v => v.savedRows).map(v => ({ name: v.name, rows: v.savedRows }));
-  try {
-    localStorage.setItem(key, JSON.stringify(saved));
-  } catch {
-    // Without browser storage, saved scores last until the page is reloaded.
-  }
-}
-
-function initialVersions(key) {
-  const saved = loadSavedScores(key).map(s => ({ id: nextVersionId++, name: s.name, savedRows: s.rows, rows: toFormRows(s.rows) }));
-  const draft = { id: nextVersionId++, name: null, savedRows: null, rows: [newFormRow(METRICS[0])] };
-  return { versions: [...saved, draft], activeId: draft.id };
-}
-
-// Saving under a new name leaves the version it started from as it was last saved.
-function saveVersion({ versions, activeId }, name) {
-  const active = versions.find(v => v.id === activeId);
-  const target = versions.find(v => v.name === name) || (active.name === null ? active : null);
-  const result = { ...(target || { id: nextVersionId++ }), name, savedRows: plainRows(active.rows), rows: active.rows };
-  const others = versions.flatMap(v => {
-    if (v === target) return [result];
-    if (v !== active) return [v];
-    return v.name === null ? [] : [{ ...v, rows: toFormRows(v.savedRows) }];
-  });
-  return { versions: target ? others : [...others, result], activeId: result.id };
-}
 
 const ICON_PATHS = {
   trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6',
-  save: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2zM17 21v-8H7v8M7 3v5h8',
-  compare: 'M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5',
 };
 
 function Icon({ name }) {
@@ -439,204 +290,6 @@ function Icon({ name }) {
     viewBox: '0 0 24 24', width: 16, height: 16, fill: 'none', stroke: 'currentColor',
     strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
   }, e('path', { d: ICON_PATHS[name] }));
-}
-
-function MetricRow({ row, options, share, canRemove, onChange, onRemove }) {
-  const { label } = metricOf(row.metric);
-  const directionButton = (dir, text) => e('button', {
-    type: 'button', 'aria-pressed': row.direction === dir,
-    'aria-label': `${text} is good: ${label}`, onClick: () => onChange({ direction: dir }),
-  }, text);
-  return e('div', { className: 'qc-row' },
-    e('select', {
-      value: row.metric, 'aria-label': 'Metric',
-      onChange: ev => onChange({ metric: ev.target.value, direction: metricOf(ev.target.value).better }),
-    }, options.map(m => e('option', { key: m.key, value: m.key }, m.label))),
-    e('input', {
-      type: 'number', min: 0, step: 'any', value: row.weight,
-      'aria-label': `Weight of ${label}`, onChange: ev => onChange({ weight: ev.target.value }),
-    }),
-    e('span', { className: 'qc-share', 'aria-label': `Share of ${label}` },
-      share === null ? '–' : `${Number((share * 100).toFixed(1))}%`),
-    e('div', { className: 'qc-direction' }, directionButton('high', 'High'), directionButton('low', 'Low')),
-    e('button', {
-      type: 'button', className: 'qc-remove', disabled: !canRemove, title: 'Remove metric',
-      'aria-label': `Remove ${label}`, onClick: onRemove,
-    }, e(Icon, { name: 'trash' })));
-}
-
-function RankingList({ scores, ranked }) {
-  return e('ol', { className: 'qc-rank' }, ranked.map((row, i) => e('li', { key: row.uid },
-    e('span', { className: 'qc-pos' }, i + 1),
-    e('span', null, row.section),
-    e('span', { className: 'qc-score' }, formatScore(scores.get(row))))));
-}
-
-function SaveNameForm({ currentName, existingNames, onSave, onCancel }) {
-  const [text, setText] = React.useState(currentName || '');
-  const name = text.trim();
-  const replaces = name !== currentName && existingNames.includes(name);
-  return e('form', {
-    className: 'qc-save-form',
-    onSubmit: ev => { ev.preventDefault(); if (name) onSave(name); },
-    onKeyDown: ev => { if (ev.key === 'Escape') onCancel(); },
-  },
-    e('input', {
-      autoFocus: true, value: text, maxLength: 40, placeholder: 'Score name', 'aria-label': 'Score name',
-      onChange: ev => setText(ev.target.value),
-    }),
-    e('button', { type: 'submit', disabled: !name }, replaces ? 'Replace' : 'Save'),
-    e('button', { type: 'button', onClick: onCancel }, 'Cancel'));
-}
-
-const ROW_HEIGHT = 20;
-const ARROW_WIDTH = 110;
-const ARROW_COLORS = { up: '#7fd17f', down: '#ff8a80', same: '#8a8a8a' };
-
-function RankArrows({ left, right }) {
-  const center = i => (i + 0.5) * ROW_HEIGHT;
-  const rightIndex = new Map(right.map((row, i) => [row.uid, i]));
-  const [startX, middleX, endX] = [4, ARROW_WIDTH / 2, ARROW_WIDTH - 6];
-  const kind = (from, to) => (to < from ? 'up' : to > from ? 'down' : 'same');
-  return e('svg', {
-    className: 'qc-arrows', width: ARROW_WIDTH, height: left.length * ROW_HEIGHT, role: 'img',
-    'aria-label': 'Arrows from each section in the left ranking to its place in the right ranking',
-  },
-    e('defs', null, Object.entries(ARROW_COLORS).map(([name, color]) => e('marker', {
-      key: name, id: `qc-arrow-${name}`, viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 6, markerHeight: 6, orient: 'auto',
-    }, e('path', { d: 'M0 0L8 4L0 8z', fill: color })))),
-    left.map((row, from) => {
-      const to = rightIndex.get(row.uid);
-      return e('path', {
-        key: row.uid, 'data-section': row.section, fill: 'none', stroke: ARROW_COLORS[kind(from, to)], strokeWidth: 1.5,
-        markerEnd: `url(#qc-arrow-${kind(from, to)})`,
-        d: `M${startX} ${center(from)} C${middleX} ${center(from)} ${middleX} ${center(to)} ${endX} ${center(to)}`,
-      });
-    }));
-}
-
-function CompareList({ ranking, moves }) {
-  return e('ol', { className: 'qc-rank' }, ranking.ranked.map((row, i) => {
-    const move = moves && moves.get(row.uid);
-    return e('li', { key: row.uid },
-      e('span', { className: 'qc-pos' }, i + 1),
-      e('span', null, row.section),
-      e('span', { className: 'qc-score' }, formatScore(ranking.scores.get(row))),
-      moves && e('span', { className: 'qc-delta' }, move > 0 ? `+${move}` : move < 0 ? `−${-move}` : '='));
-  }));
-}
-
-function ComparePanel({ rows, versions, currentRows, selection, onSelect }) {
-  const saved = versions.filter(v => v.savedRows);
-  const options = [...saved.map(v => ({ value: `saved:${v.name}`, label: v.name, rows: v.savedRows })),
-                   { value: 'current', label: 'Current score', rows: currentRows }];
-  const picker = (side, ariaLabel) => e('select', {
-    value: selection[side], 'aria-label': ariaLabel, onChange: ev => onSelect({ [side]: ev.target.value }),
-  }, e('option', { value: '' }, 'Choose a score…'),
-    options.map(o => e('option', { key: o.value, value: o.value }, o.label)));
-
-  const left = options.find(o => o.value === selection.left);
-  const right = options.find(o => o.value === selection.right);
-  const leftRanking = left && rankRows(rows, left.rows);
-  const rightRanking = right && rankRows(rows, right.rows);
-  const ready = leftRanking && rightRanking && !leftRanking.problem && !rightRanking.problem;
-  const leftIndex = ready && new Map(leftRanking.ranked.map((row, i) => [row.uid, i]));
-  const moves = ready && new Map(rightRanking.ranked.map((row, i) => [row.uid, leftIndex.get(row.uid) - i]));
-
-  return e(React.Fragment, null,
-    e('div', { className: 'qc-compare-pick' },
-      e('span', null, 'Compare'), picker('left', 'Left score'), e('span', null, 'with'), picker('right', 'Right score')),
-    left && right && !ready && e('p', { className: 'qc-status' }, 'Complete the current score to compare it.'),
-    ready && e('div', { className: 'qc-compare' },
-      e('h3', { title: left.label }, left.label), e('span'), e('h3', { title: right.label }, right.label),
-      e(CompareList, { ranking: leftRanking }),
-      e(RankArrows, { left: leftRanking.ranked, right: rightRanking.ranked }),
-      e(CompareList, { ranking: rightRanking, moves })));
-}
-
-function CustomScorePanel({ rows }) {
-  const open = React.useSyncExternalStore(subscribe, getBuilderOpen);
-  const storageKey = savedScoresKey(rows);
-  const [state, setState] = React.useState(() => initialVersions(storageKey));
-  const [saving, setSaving] = React.useState(false);
-  const [comparing, setComparing] = React.useState(false);
-  const [selection, setSelection] = React.useState({ left: '', right: '' });
-  React.useEffect(() => storeSavedScores(storageKey, state.versions), [storageKey, state.versions]);
-  if (!open) return null;
-
-  const { versions, activeId } = state;
-  const active = versions.find(v => v.id === activeId);
-  const formRows = active.rows;
-  const setFormRows = change => setState(s => ({
-    ...s, versions: s.versions.map(v => (v.id === s.activeId ? { ...v, rows: change(v.rows) } : v)),
-  }));
-  const stepVersion = delta => {
-    setSaving(false);
-    setState(s => {
-      const index = s.versions.findIndex(v => v.id === s.activeId);
-      return { ...s, activeId: s.versions[(index + delta + s.versions.length) % s.versions.length].id };
-    });
-  };
-
-  const inputs = METRICS.filter(m => m.key !== CUSTOM_METRIC.key);
-  const used = new Set(formRows.map(r => r.metric));
-  const unused = inputs.filter(m => !used.has(m.key));
-  const update = (id, patch) => setFormRows(current => current.map(r => (r.id === id ? { ...r, ...patch } : r)));
-  const shares = weightShares(formRows);
-  const { problem, scores, ranked } = rankRows(rows, formRows);
-  const versionButton = (delta, text, label) => e('button', {
-    type: 'button', disabled: versions.length < 2, 'aria-label': label, onClick: () => stepVersion(delta),
-  }, text);
-
-  return e('section', { className: 'qc-custom', 'aria-label': 'Custom QC score' },
-    e('header', null,
-      e('h2', null, 'Custom QC score'),
-      e('div', { className: 'qc-version' },
-        versionButton(-1, '<', 'Previous score'),
-        e('span', { className: 'qc-version-name', title: active.name || 'Untitled' }, active.name || 'Untitled'),
-        isUnsaved(active) && e('span', { className: 'qc-unsaved', title: 'Not saved' }, '.'),
-        versionButton(1, '>', 'Next score')),
-      e('button', { type: 'button', className: 'qc-close', 'aria-label': 'Close', onClick: () => setBuilderOpen(false) }, '×')),
-    e('div', { className: 'qc-custom-body' },
-      e('p', null, 'Each metric is min-max scaled across sections so that 1 is the best section and 0 the worst. '
-        + 'The score is the sum of share × scaled value, so a higher score is better.'),
-      e('div', { className: 'qc-row qc-row-head' },
-        e('span', null, 'Metric'), e('span', null, 'Weight'), e('span', { className: 'qc-share' }, 'Share'),
-        e('span', null, 'Good when'), e('span')),
-      formRows.map((r, i) => e(MetricRow, {
-        key: r.id, row: r, share: shares ? shares[i] : null, canRemove: formRows.length > 1,
-        options: inputs.filter(m => m.key === r.metric || !used.has(m.key)),
-        onChange: patch => update(r.id, patch),
-        onRemove: () => setFormRows(current => current.filter(x => x.id !== r.id)),
-      })),
-      e('div', { className: 'qc-tools' },
-        e('button', {
-          type: 'button', className: 'qc-tool', disabled: !unused.length, title: 'Add metric', 'aria-label': 'Add metric',
-          onClick: () => setFormRows(current => [...current, newFormRow(unused[0])]),
-        }, '+'),
-        e('button', {
-          type: 'button', className: 'qc-tool', disabled: Boolean(problem), title: 'Save score', 'aria-label': 'Save score',
-          onClick: () => setSaving(true),
-        }, e(Icon, { name: 'save' })),
-        e('button', {
-          type: 'button', className: 'qc-tool', 'aria-pressed': comparing, title: 'Compare scores', 'aria-label': 'Compare scores',
-          onClick: () => setComparing(c => !c),
-        }, e(Icon, { name: 'compare' }))),
-      saving && e(SaveNameForm, {
-        key: active.id, currentName: active.name, existingNames: versions.map(v => v.name).filter(Boolean),
-        onCancel: () => setSaving(false),
-        onSave: name => { setState(s => saveVersion(s, name)); setSaving(false); },
-      }),
-      problem && e('p', { className: 'qc-status', role: 'status' }, problem),
-      comparing && e(ComparePanel, {
-        rows, versions, currentRows: formRows, selection,
-        onSelect: patch => setSelection(s => ({ ...s, ...patch })),
-      }),
-      !comparing && scores && e('h3', null, 'Ranking (best first)'),
-      !comparing && scores && e(RankingList, { scores, ranked })),
-    e('footer', null,
-      e('button', { type: 'button', className: 'qc-apply', disabled: !scores, onClick: () => applyCustomScores(scores) },
-        'Apply order to panels')));
 }
 
 function parseCsv(text) {
@@ -1877,11 +1530,19 @@ function ruleText(metric) {
 const activeRules = () => filter.hists.map(h => h.metric)
   .filter(metric => !ruleExcludesNobody(filter.metrics.get(metric), filter.rules.get(metric)));
 
-// Median or mean of a numeric metric over a section's kept cells; null without values.
+// Median, mean, min or max of a numeric metric over a section's kept cells; null without values.
 function sectionAggregate(s, metric, how) {
   const values = s.data.get(metric);
   if (!(values instanceof Float32Array)) return null;
   const ex = s.excluded;
+  if (how === 'min' || how === 'max') {
+    let best = null;
+    for (let i = 0; i < values.length; i++) {
+      const v = values[i];
+      if (!ex[i] && !Number.isNaN(v) && (best === null || (how === 'min' ? v < best : v > best))) best = v;
+    }
+    return best;
+  }
   if (how === 'mean') {
     let sum = 0, k = 0;
     for (let i = 0; i < values.length; i++) if (!ex[i] && !Number.isNaN(values[i])) { sum += values[i]; k++; }
@@ -1939,29 +1600,99 @@ const lastUsedMetric = () => {
   if (ok(last)) return last;
   return filter.hists.map(h => h.metric).find(ok) || (filter.metrics.has(DEFAULT_METRIC) ? DEFAULT_METRIC : null);
 };
+// ---- Section score -------------------------------------------------------------------------------------------
+// score = ½·R + ½·Q, per section, always available and updated with the thresholds.
+//   R = cells kept / all cells of the section.
+//   Q = mean over the one-directional histograms (exclude below / exclude above; "both" and tick boxes don't count)
+//       of the section's mean normalised value over ALL its cells. A value is normalised over all cells of all
+//       sections: best cell = 1, worst = 0 (exclude below: higher is better; exclude above: lower is better).
+//       All cells, not only the kept ones, because R already accounts for the removal.
+// Without a one-directional histogram (or without any of their values in a section) Q is undefined and score = R.
+const scoreMetrics = () => [...new Set(filter.hists.map(h => h.metric))].filter(name => {
+  const m = filter.metrics.get(name), dir = filter.rules.get(name)?.dir;
+  return m?.kind === 'num' && m.max > m.min && (dir === 'below' || dir === 'above');
+});
+// Mean over all cells of a section (NaN ignored), cached per column; null without values.
+function sectionMean(s, name) {
+  const values = s.data.get(name);
+  if (!(values instanceof Float32Array)) return null;
+  s.means ||= new Map();
+  let c = s.means.get(name);
+  if (!c || c.values !== values) {
+    let sum = 0, k = 0;
+    for (let i = 0; i < values.length; i++) if (!Number.isNaN(values[i])) { sum += values[i]; k++; }
+    c = { values, mean: k ? sum / k : null };
+    s.means.set(name, c);
+  }
+  return c.mean;
+}
+// { r, q, parts: [{ name, dir, value }], score }; q is null when undefined.
+function sectionScore(s) {
+  if (!s.n) return { r: null, q: null, parts: [], score: null };
+  const r = (s.n - s.nExcluded) / s.n;
+  const parts = scoreMetrics().flatMap(name => {
+    const m = filter.metrics.get(name), dir = filter.rules.get(name).dir, mean = sectionMean(s, name);
+    if (mean === null) return [];
+    const t = (mean - m.min) / (m.max - m.min);
+    return [{ name, dir, value: dir === 'above' ? 1 - t : t }];
+  });
+  const q = parts.length ? parts.reduce((a, p) => a + p.value, 0) / parts.length : null;
+  return { r, q, parts, score: q === null ? r : 0.5 * r + 0.5 * q };
+}
+function scoreText(s) {
+  const { r, q, parts, score } = sectionScore(s);
+  if (score === null) return ['section score: no cells'];
+  if (q === null) {
+    return [`section score ${score.toFixed(3)} = R`, `R (cells kept) ${r.toFixed(3)}`,
+            scoreMetrics().length ? 'Q undefined: no values for the exclude-below/above histograms' : 'Q undefined: no exclude-below/above histogram'];
+  }
+  return [`section score ${score.toFixed(3)} = ½·R + ½·Q`, `R (cells kept) ${r.toFixed(3)}`,
+          `Q ${q.toFixed(3)} = mean of ${parts.map(p => `${p.name}${p.dir === 'above' ? ' (low good)' : ''} ${p.value.toFixed(2)}`).join(', ')}`];
+}
+
+// ---- Keys: what a chart axis, a chart colour or the sort uses ----------------------------------------------------
+// Per section, used directly:  'score', 'n' (cells), 'kept', 'pct' (% excluded), 'col:<section_ranking.csv column>'.
+// Per cell, aggregated over a section's kept cells:  '<how>:<metric>' with how = median | mean | min | max;
+//   '<how>:@last' follows the histogram used last.
+// Colour only: 'group:<column>', 'group:@current' (the current Group by) and '' (none).
+const AGGS = ['median', 'mean', 'min', 'max'];
+const PER_CELL = /^(median|mean|min|max):(.*)$/;
 // Replaces the "follow" keys with what they follow now.
 function resolveKey(key, groupColumn) {
-  if (key === 'median:@last') { const m = lastUsedMetric(); return m ? `median:${m}` : ''; }
+  const cell = key.match(PER_CELL);
+  if (cell && cell[2] === '@last') { const m = lastUsedMetric(); return m ? `${cell[1]}:${m}` : ''; }
   if (key === 'group:@current') return groupColumn ? `group:${groupColumn}` : '';
   return key;
 }
+const SECTION_KEYS = { score: 'section score', n: 'cells', kept: 'cells kept', pct: '% excluded' };
 function keyLabel(key) {
-  if (key === 'kept') return 'cells kept';
-  if (key === 'pct') return '% excluded';
-  const [kind, name] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
-  if (kind === 'median' || kind === 'mean') return `${kind} ${name}`;
-  if (kind === 'col') return metricOf(name)?.label || name;
+  if (!key) return '';
+  if (SECTION_KEYS[key]) return SECTION_KEYS[key];
+  const cell = key.match(PER_CELL);
+  if (cell) return `${cell[1]} ${cell[2]}`;
+  const name = key.slice(key.indexOf(':') + 1);
+  if (key.startsWith('col:')) return metricOf(name)?.label || name;
   return name;
 }
+// Keys whose values change with the thresholds.
+const keyFollowsFilter = key => Boolean(key) && !key.startsWith('col:') && !key.startsWith('group:');
 
 // A value per section and a scale for one key. Numeric: { values, lo, hi, log }; groups: { groups, categories }.
 function keyData(key, sections, rowsBySid) {
   if (!key) return null;
-  if (key === 'kept' || key === 'pct') {
-    const values = new Map(sections.map(s => [s.sid, key === 'kept' ? s.n - s.nExcluded : 100 * s.nExcluded / (s.n || 1)]));
-    if (key === 'pct') return { values, lo: 0, hi: 100 };
+  if (key === 'n' || key === 'kept') {
+    const values = new Map(sections.map(s => [s.sid, key === 'n' ? s.n : s.n - s.nExcluded]));
     const maxN = Math.max(10, ...sections.map(s => s.n)), minN = Math.max(1, Math.min(...sections.map(s => s.n)));
     return { values, lo: 10 ** (Math.floor(Math.log10(minN)) - 1), hi: 10 ** Math.ceil(Math.log10(maxN + 1)), log: true };
+  }
+  if (key === 'pct') return { values: new Map(sections.map(s => [s.sid, 100 * s.nExcluded / (s.n || 1)])), lo: 0, hi: 100 };
+  if (key === 'score') {
+    // The scale spans the scores that occur (rounded out to 0.05), so differences stay visible in colour.
+    const values = new Map(sections.map(s => [s.sid, sectionScore(s).score]));
+    const finite = [...values.values()].filter(Number.isFinite);
+    let lo = Math.floor(Math.min(...finite) * 20) / 20, hi = Math.ceil(Math.max(...finite) * 20) / 20;
+    if (!(hi > lo)) { lo = 0; hi = 1; }
+    return { values, lo: Math.max(0, lo), hi: Math.min(1, hi) };
   }
   const kind = key.slice(0, key.indexOf(':')), name = key.slice(key.indexOf(':') + 1);
   if (kind === 'group') {
@@ -1986,20 +1717,34 @@ function keyData(key, sections, rowsBySid) {
   if (!(hi > lo)) { lo = m.min; hi = m.max; }
   return { values, lo, hi };
 }
+const showValue = (key, v) => (v == null || Number.isNaN(v) ? 'no value' : key === 'n' || key === 'kept' ? count(v)
+  : key === 'pct' ? `${v.toFixed(1)}%` : key === 'score' ? v.toFixed(3) : fmt(v));
 
-function KeySelect({ value, onChange, label, colour }) {
-  const metrics = filter.order.filter(n => { const k = filter.metrics.get(n); return k.kind === 'num' || (k.numeric && k.kind !== 'skip' && k.kind !== 'cat'); });
+// The metric picker used by the sort and the charts, grouped in two levels:
+//   Per section — values that exist once per section and are used as they are;
+//   Per cell (aggregate) — cell metrics, incl. combined ones, reduced to one value per section by a chosen aggregation.
+function KeyPicker({ value: key, onChange, label, colour }) {
+  React.useSyncExternalStore(subscribeFilter, getFilterVersion);
+  const cell = key.match(PER_CELL);
+  const how = cell?.[1], target = cell ? `cell:${cell[2]}` : key;
+  const filtering = filter.sections.size > 0;
+  const cellMetrics = filter.order.filter(n => { const k = filter.metrics.get(n); return k.kind === 'num' || (k.numeric && k.kind !== 'skip' && k.kind !== 'cat'); });
   const opt = (v, text) => e('option', { key: v, value: v }, text);
-  const sectionCols = METRICS.filter(m => m.key !== CUSTOM_METRIC.key);
-  return e('label', { className: 'qc-chart-key' }, label,
-    e('select', { value, 'aria-label': label, onChange: ev => onChange(ev.target.value) },
+  const pick = t => onChange(t.startsWith('cell:') ? `${how || 'median'}:${t.slice(5)}` : t);
+  return e('div', { className: 'qc-key-picker' },
+    label && e('span', { className: 'qc-key-label' }, label),
+    e('select', { value: target, 'aria-label': label || 'Metric', onChange: ev => pick(ev.target.value) },
       colour && opt('', 'none'),
       colour && e('optgroup', { label: 'Groups' }, opt('group:@current', 'current Group by'), groupColumnsList.map(c => opt(`group:${c}`, c))),
-      e('optgroup', { label: 'Cells' }, opt('kept', 'cells kept'), opt('pct', '% excluded')),
-      e('optgroup', { label: 'Median over kept cells' }, opt('median:@last', `metric used last (${lastUsedMetric() || '–'})`),
-        metrics.map(n => opt(`median:${n}`, n))),
-      e('optgroup', { label: 'Mean over kept cells' }, metrics.map(n => opt(`mean:${n}`, n))),
-      sectionCols.length > 0 && e('optgroup', { label: 'Section values' }, sectionCols.map(m => opt(`col:${m.key}`, m.label)))));
+      e('optgroup', { label: 'Per section' },
+        filtering && [opt('score', 'section score'), opt('n', 'cells'), opt('kept', 'cells kept'), opt('pct', '% excluded')],
+        METRICS.map(m => opt(`col:${m.key}`, m.label))),
+      cellMetrics.length > 0 && e('optgroup', { label: 'Per cell (aggregate)' },
+        opt('cell:@last', `metric used last (${lastUsedMetric() || '–'})`), cellMetrics.map(n => opt(`cell:${n}`, n)))),
+    how && e('select', {
+      className: 'qc-agg', value: how, 'aria-label': `${label || 'Metric'}: aggregation over the kept cells`, title: 'Aggregation over each section\'s kept cells',
+      onChange: ev => onChange(`${ev.target.value}:${cell[2]}`),
+    }, AGGS.map(a => opt(a, a))));
 }
 let groupColumnsList = []; // set by FilterPanel: the sample metadata columns that can be used as groups
 
@@ -2092,20 +1837,21 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
     }
     return bestD <= 2 ? { b: best, x } : null;
   };
-  const show = (key, v) => (v == null ? 'no value' : key === 'kept' ? count(v) : key === 'pct' ? `${v.toFixed(1)}%` : fmt(v));
   const tip = hover && (() => {
     const b = bubbles.find(x => x.s.sid === hover.sid);
     if (!b) return null;
     const row = rowsBySid.get(b.s.sid) || {};
     const rules = activeRules().filter(metricName => b.s.ruleCounts.get(metricName));
-    const colourLine = C && (C.groups ? `${keyLabel(cKey)}: ${C.groups.get(b.s.sid)}` : `${keyLabel(cKey)}: ${show(cKey, C.values.get(b.s.sid))}`);
+    const colourLine = C && (C.groups ? `${keyLabel(cKey)}: ${C.groups.get(b.s.sid)}` : `${keyLabel(cKey)}: ${showValue(cKey, C.values.get(b.s.sid))}`);
     return e('div', { className: 'qc-sections-tip', style: { left: Math.max(0, Math.min(hover.x - 120, width - 250)) } },
       e('b', null, row.section || b.s.sid),
       groupColumnsList.filter(c => row[c] !== undefined && row[c] !== '').map(c => e('div', { key: c, className: 'qc-muted' }, `${c}: ${row[c]}`)),
       e('div', null, `cells kept ${count(b.kept)}/${count(b.s.n)} (${pct(b.s.nExcluded, b.s.n)}% excluded)`),
-      xKey !== 'kept' && e('div', null, `x · ${keyLabel(xKey)}: ${show(xKey, b.xv)}`),
-      e('div', null, `y · ${keyLabel(yKey)}: ${show(yKey, b.yv)}`),
+      xKey !== 'kept' && e('div', null, `x · ${keyLabel(xKey)}: ${showValue(xKey, b.xv)}`),
+      e('div', null, `y · ${keyLabel(yKey)}: ${showValue(yKey, b.yv)}`),
       colourLine && e('div', null, `colour · ${colourLine}`),
+      // The section score and its parts, always (also when it is not on an axis).
+      e('div', { className: 'qc-tip-score' }, scoreText(b.s).map(t => e('div', { key: t }, t))),
       rules.map(metricName => e('div', { key: metricName, className: 'qc-tip-line', style: { color: filter.hists.find(h => h.metric === metricName)?.color || '#ff7bff' } },
         `${ruleText(metricName)}: −${count(b.s.ruleCounts.get(metricName))}`)),
       e('div', { className: 'qc-muted' }, 'click: show this section'));
@@ -2120,10 +1866,11 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
       e('span', { key: 'hi' }, ` ${C.log ? shortCount(C.hi) : axisLabel(C.hi)}`)];
   return e('div', { className: 'qc-bubbles qc-card' },
     e(CardSettings, { label: 'Chart settings' }, close => [
-      e(KeySelect, { key: 'x', label: 'x', value: chart.x, onChange: x => onChange({ x }) }),
-      e(KeySelect, { key: 'y', label: 'y', value: chart.y, onChange: y => onChange({ y }) }),
-      e(KeySelect, { key: 'c', label: 'colour', value: chart.color, colour: true, onChange: color => onChange({ color }) }),
+      e(KeyPicker, { key: 'x', label: 'x', value: chart.x, onChange: x => onChange({ x }) }),
+      e(KeyPicker, { key: 'y', label: 'y', value: chart.y, onChange: y => onChange({ y }) }),
+      e(KeyPicker, { key: 'c', label: 'colour', value: chart.color, colour: true, onChange: color => onChange({ color }) }),
       e('p', { key: 's', className: 'qc-hint' }, 'One bubble per section. Size: cells (grey ring: all cells, coloured: kept cells). Click a bubble to show its section.'),
+      e('p', { key: 'q', className: 'qc-hint' }, 'Section score = ½·R + ½·Q. R: share of cells kept. Q: mean over the exclude-below/above histograms of the section\'s mean value over all its cells, scaled over all cells of all sections (best = 1, worst = 0). Without such a histogram, score = R.'),
       e('div', { key: 'b', className: 'qc-popover-row' },
         e('button', { type: 'button', onClick: () => { onAdd(); close(); } }, '+ Add chart'),
         e('button', { type: 'button', disabled: !canRemove, onClick: () => { onRemove(); close(); } }, '− Remove')),
@@ -2144,7 +1891,7 @@ function SectionsChart({ chart, sections, groupColumn, rowsBySid, onReveal, onCh
 }
 
 let nextChartId = 1;
-const DEFAULT_CHART = { x: 'kept', y: 'median:@last', color: 'group:@current' };
+const DEFAULT_CHART = { x: 'kept', y: 'median:@last', color: 'score' };
 
 function SectionsCharts({ sections, groupColumn, groupColumns, rowsBySid, onReveal }) {
   groupColumnsList = groupColumns;
@@ -2268,6 +2015,8 @@ const LINE_ICONS = { // Lucide-style outline icons (24 x 24, stroke only)
   chevronRight: ['m9 18 6-6-6-6'],
   plus: ['M5 12h14', 'M12 5v14'],
   minus: ['M5 12h14'],
+  arrowUp: ['m5 12 7-7 7 7', 'M12 19V5'],
+  arrowDown: ['M12 5v14', 'm19 12-7 7-7-7'],
   close: ['M18 6 6 18', 'm6 6 12 12'],
   panelLeft: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M9 3v18'],
   panelRight: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M15 3v18'],
@@ -2327,9 +2076,20 @@ function Pill({ icon, label, hint, title, children }) {
     open && e('div', { className: 'qc-popover', role: 'dialog', 'aria-label': label }, children));
 }
 
+// Sort: one metric from the two-level picker (per section, or per cell with an aggregation) and a direction.
+function SortPanel() {
+  const current = React.useSyncExternalStore(subscribe, getSort);
+  const dirButton = (dir, icon, text) => e('button', {
+    type: 'button', 'aria-pressed': current.dir === dir, title: text, onClick: () => setSort({ dir }),
+  }, e(LineIcon, { name: icon, size: 14 }), ` ${text}`);
+  return e('div', { className: 'qc-popover-body qc-sort-pop' },
+    e(KeyPicker, { value: current.key, onChange: key => setSort({ key }) }),
+    e('div', { className: 'qc-order' }, dirButton('asc', 'arrowDown', 'Ascending'), dirButton('desc', 'arrowUp', 'Descending')),
+    keyFollowsFilter(current.key) && e('p', { className: 'qc-hint' }, 'Follows the thresholds: re-sorted when you stop adjusting them.'));
+}
+
 function Toolbar({ columns, grouping, onChange, onExpandAll, sidebars, onToggleSidebar }) {
   const current = React.useSyncExternalStore(subscribe, getSort);
-  const sortMetric = metricOf(current.metric);
   const { levels, cols } = grouping;
   const setLevels = next => onChange({ ...grouping, levels: next });
   const unused = columns.filter(c => !levels.includes(c));
@@ -2339,7 +2099,8 @@ function Toolbar({ columns, grouping, onChange, onExpandAll, sidebars, onToggleS
       e(IconPill, { icon: 'panelLeft', label: sidebars.left.open ? 'Hide layers' : 'Show layers', pressed: sidebars.left.open,
                     onClick: () => onToggleSidebar('left') })),
     e('div', { className: 'qc-toolbar-center' },
-      e(Pill, { icon: 'sort', label: 'Sort', title: 'Sort', hint: `${sortMetric?.label || current.metric} ${current.dir === 'asc' ? '↑' : '↓'}` },
+      // Direction arrows as the user reads them: ascending = down arrow, descending = up arrow.
+      e(Pill, { icon: 'sort', label: 'Sort', title: 'Sort', hint: `${keyLabel(current.key) || '–'} ${current.dir === 'asc' ? '↓' : '↑'}` },
         e(SortPanel)),
       columns.length > 0 && e(Pill, { icon: 'group', label: 'Group', title: 'Group by', hint: levels.length ? levels.join(' → ') : 'none' },
         // One dropdown per level, numbered to show the hierarchy; + adds a level, × removes one.
@@ -2361,13 +2122,13 @@ function Toolbar({ columns, grouping, onChange, onExpandAll, sidebars, onToggleS
             e('button', { type: 'button', onClick: () => onExpandAll(false) }, 'Collapse all')))),
       // Sections per row: one split pill, + | −, no popover.
       e('div', { className: 'qc-pill-wrap' },
-        e('div', { className: 'qc-pill qc-split-pill', role: 'group', 'aria-label': `Sections per row: ${cols}`, title: `Sections per row: ${cols}` },
-          e('button', { type: 'button', disabled: cols >= MAX_COLUMNS, title: `Sections per row: ${cols} – one more`,
-                        'aria-label': `One more section per row (now ${cols})`, onClick: () => onChange({ ...grouping, cols: cols + 1 }) },
+        e('div', { className: 'qc-pill qc-split-pill', role: 'group', 'aria-label': `Section size (${cols} per row)`, title: `Section size: ${cols} per row` },
+          e('button', { type: 'button', disabled: cols <= MIN_COLUMNS, title: `Bigger sections: ${cols - 1} per row`,
+                        'aria-label': `Bigger sections, one fewer per row (now ${cols})`, onClick: () => onChange({ ...grouping, cols: cols - 1 }) },
             e(LineIcon, { name: 'plus' })),
           e('span', { className: 'qc-split-divider', 'aria-hidden': true }),
-          e('button', { type: 'button', disabled: cols <= MIN_COLUMNS, title: `Sections per row: ${cols} – one fewer`,
-                        'aria-label': `One fewer section per row (now ${cols})`, onClick: () => onChange({ ...grouping, cols: cols - 1 }) },
+          e('button', { type: 'button', disabled: cols >= MAX_COLUMNS, title: `Smaller sections: ${cols + 1} per row`,
+                        'aria-label': `Smaller sections, one more per row (now ${cols})`, onClick: () => onChange({ ...grouping, cols: cols + 1 }) },
             e(LineIcon, { name: 'minus' }))))),
     e('div', { className: 'qc-toolbar-end' },
       sidebars.right.available && e(IconPill, { icon: 'panelRight', label: sidebars.right.open ? 'Hide filter cells' : 'Show filter cells',
@@ -2435,10 +2196,24 @@ function GroupHeader({ column, value, count, open, onToggle }) {
     e('span', { className: 'qc-count' }, `${count} ${count === 1 ? 'section' : 'sections'}`));
 }
 
+// A counter that changes SORT_SETTLE_MS after the last threshold change (while `active`), so a sort that follows the
+// thresholds re-sorts once adjusting stops instead of reshuffling the panels while a threshold is dragged.
+const SORT_SETTLE_MS = 400;
+function useSettledFilter(active) {
+  const [tick, setTick] = React.useState(0);
+  React.useEffect(() => {
+    if (!active) return undefined;
+    let timer = 0;
+    const later = () => { clearTimeout(timer); timer = setTimeout(() => setTick(t => t + 1), SORT_SETTLE_MS); };
+    const offFilter = subscribeFilter(later), offAgg = subscribeAgg(later);
+    return () => { clearTimeout(timer); offFilter(); offAgg(); };
+  }, [active]);
+  return tick;
+}
+
 function App({ prepared, datasetRows }) {
   const { sections, controller, base } = prepared;
   const current = React.useSyncExternalStore(subscribe, getSort);
-  const m = metricOf(current.metric);
   const cameras = React.useRef(new Map()).current;
 
   const pluginViewTypes = React.useMemo(
@@ -2485,12 +2260,25 @@ function App({ prepared, datasetRows }) {
     return next;
   }), []);
 
-  const ordered = React.useMemo(() => {
-    const metricValue = sec => value(datasetRows.get(sec.uid), current.metric);
-    return [...sections].sort((a, b) => compareValues(metricValue(a), metricValue(b), current.dir));
-  }, [sections, datasetRows, current]);
-  // Grouping. Collapsed groups don't render their panels, so they don't use WebGL contexts either.
+  // Sort values per section. Keys that follow the thresholds are re-read once the thresholds have settled.
   const rows = React.useMemo(() => [...datasetRows.values()], [datasetRows]);
+  const rowsBySid = React.useMemo(() => new Map(rows.map(r => [r.uid, r])), [rows]);
+  const filterTick = useSettledFilter(keyFollowsFilter(current.key));
+  const sortKey = resolveKey(current.key, '');
+  const sortValues = React.useMemo(() => {
+    if (sortKey.startsWith('col:')) return new Map(sections.map(sec => [sec.uid, value(datasetRows.get(sec.uid), sortKey.slice(4))]));
+    const d = keyData(sortKey, readySections(), rowsBySid);
+    return new Map(sections.map(sec => { const v = d?.values?.get(sec.sid); return [sec.uid, v == null ? NaN : v]; }));
+  }, [sections, datasetRows, rowsBySid, sortKey, filterTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ordered = React.useMemo(
+    () => [...sections].sort((a, b) => compareValues(sortValues.get(a.uid), sortValues.get(b.uid), current.dir)),
+    [sections, sortValues, current.dir]);
+  const sortText = sec => {
+    const v = sortValues.get(sec.uid);
+    if (sortKey.startsWith('col:')) { const m = metricOf(sortKey.slice(4)); return m ? format(datasetRows.get(sec.uid), m) : showValue(sortKey, v); }
+    return showValue(sortKey, v);
+  };
+  // Grouping. Collapsed groups don't render their panels, so they don't use WebGL contexts either.
   const columns = React.useMemo(() => groupColumns(rows), [rows]);
   const [grouping, setGroupingState] = React.useState(() => readGrouping(columns));
   const setGrouping = next => {
@@ -2511,7 +2299,6 @@ function App({ prepared, datasetRows }) {
     [ordered, grouping]);
   // Bubble chart click: open the section's group(s), then scroll its panel into view (which loads it) and flash it.
   const [reveal, setReveal] = React.useState(null);
-  const rowsBySid = React.useMemo(() => new Map(rows.map(r => [r.uid, r])), [rows]);
   const revealSection = React.useCallback(sid => {
     const sec = sections.find(x => x.sid === sid);
     if (sec && grouping.levels.length) {
@@ -2557,7 +2344,7 @@ function App({ prepared, datasetRows }) {
     items.map(sec => {
       const row = datasetRows.get(sec.uid);
       return e(SectionPanel, {
-        key: sec.uid, base, section: sec, title: `#${rank.get(sec.uid)} ${row.section} · ${m.label} ${format(row, m)}`,
+        key: sec.uid, base, section: sec, title: `#${rank.get(sec.uid)} ${row.section} · ${keyLabel(sortKey)} ${sortText(sec)}`,
         layers: layers.value, layerRevision: layers.revision, live: live.has(sec.uid),
         capped: ready && visible.has(sec.uid) && !live.has(sec.uid), cameras, onVisible, pluginViewTypes,
         cols: grouping.cols,
@@ -2582,8 +2369,7 @@ function App({ prepared, datasetRows }) {
         content),
       filtering && sidebars.right.open && e(ResizeHandle, { side: 'right', width: sidebars.right.width, onWidth: width => setSide('right', { width }) }),
       filtering && e('aside', { className: 'qc-sidebar qc-right', 'aria-label': 'Filter cells', hidden: !sidebars.right.open, style: { width: sidebars.right.width } },
-        e(FilterPanel, { groupColumn: grouping.levels[0] || '', groupColumns: columns, rowsBySid, onReveal: revealSection }))),
-    e(CustomScorePanel, { rows: [...datasetRows.values()] }));
+        e(FilterPanel, { groupColumn: grouping.levels[0] || '', groupColumns: columns, rowsBySid, onReveal: revealSection }))));
 }
 
 async function fetchOk(url) {
@@ -2600,6 +2386,7 @@ try {
   ]);
   const ranking = parseCsv(csv);
   METRICS = metricsFor(ranking);
+  if (!metricOf('qc_score_mean_rank')) sort = { key: METRICS[0] ? `col:${METRICS[0].key}` : 'score', dir: 'desc' };
   const datasetRows = rowsByDataset(config, ranking);
   const prepared = prepare(config);
   if (prepared.sections[0]?.filtering) startFilter(prepared.sections.map(s => s.sid));
