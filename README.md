@@ -272,6 +272,16 @@ Without any link the panel is hidden.
   boxes if it is only 0/1, and the combined exclusion. A cell missing any input (no value, or the column is missing
   in its section) gets no value and is never excluded by the combined metric. Combined metrics are stored in this
   browser (local storage) and come back after a reload; delete them in the same dialog.
+- **Default view**: the first histogram is the predefined combined metric `mean(hqcr, hqtr, hqpr)` (mean of
+  `spoqc_hqcr_mean`, `spoqc_hqtr_mean` and `spoqc_hqpr_mean`), excluding nobody until you move its threshold. It is
+  defined in `config.json` under `qc_viewer` (written by `build_vitessce.py`; the viewer has the same defaults built
+  in for configs without it), not in local storage. If no section has these columns, the first histogram is
+  `transcript_counts`.
+- **Sections without values**: a section that has no values at all for a shown histogram's metric (for example
+  SpoQC columns not yet written into its SpatialData) is not tested by that histogram. Its **cells kept**, **% kept**,
+  **% excluded** and **section score** are then *no value* rather than "nothing excluded": `excluded –/N (no …)` on
+  hover, left out of charts that use them (listed under the chart as **No value, not shown**, click to select), and
+  sorted last.
 - **Colours**: every histogram has its own colour (a colour-blind friendly palette by default; change it in the
   histogram's settings with the swatches or the colour picker). Its excluded bars are filled with that colour, and
   the cells it excludes are drawn in the same colour in every section. A cell excluded by several histograms takes the
@@ -285,7 +295,9 @@ Without any link the panel is hidden.
   - x and y: picked from the same two-level list as the sort. **Per section**: the **section score**, **cells**,
     **cells kept**, **% excluded** and the columns of `section_ranking.csv`. **Per cell (aggregate)**: any per-cell
     metric (combined metrics included) with an aggregation over the section's kept cells: **median**, **mean**,
-    **min** or **max**. Default: x = cells kept (log scale), y = median of the metric of the histogram used last.
+    **min** or **max**. Default first chart: x = **% excluded**, y = median of `mean(hqcr, hqtr, hqpr)` over the kept
+    cells (from `config.json` `qc_viewer.charts`); **+** adds x = cells kept (log scale), y = median of the metric of
+    the histogram used last. A section with no value on x or y is not drawn; it is listed under the chart.
   - colour: any of the values above as a colour scale (default: the **section score**, scaled over the scores that
     occur), a sample metadata column as categories, or none.
   - Size is always the number of cells: a grey ring with the area of the section's original cell count and a coloured
@@ -508,6 +520,7 @@ Values must not contain commas, because the viewer uses a simple CSV parser.
 | Panels per row | the slider in the viewer; range and default in `MIN_COLUMNS`, `MAX_COLUMNS`, `DEFAULT_COLUMNS` in `viewer/viewer.html` |
 | Panels drawn at the same time | `MAX_LIVE` in `viewer/viewer.html` |
 | Metric labels, decimals, default good direction | `KNOWN_METRICS` in `viewer/viewer.html` |
+| First histograms, predefined combined metrics, first charts | `qc_viewer` in `config.json` (`cfg["qc_viewer"]` in `build_vitessce.py`; built-in fallback `VIEW_DEFAULTS` in `viewer/viewer.html`) |
 
 `export_vitessce.py` assumes Xenium data with an H&E image. View units are micrometres because the OME-TIFFs set their physical pixel size, so a target of 500/500 centres a 1 mm crop. If you change the crop size, update `CAMERA` to match.
 

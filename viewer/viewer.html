@@ -224,6 +224,11 @@
   .qc-cell.qc-flash .qc-panel { animation: qc-flash 1.6s ease-out; }
   @keyframes qc-flash { 0%, 40% { box-shadow: 0 0 0 3px #ff7bff; } 100% { box-shadow: 0 0 0 3px transparent; } }
   .qc-sections-legend { color: #999; font-size: 11px; }
+  /* Sections without a value on the chart's x or y: listed under it instead of drawn. */
+  .qc-nodata { color: #999; font-size: 11px; margin-top: 3px; line-height: 1.5; }
+  .qc-nodata button { background: none; border: 0; padding: 0 6px 0 0; font: inherit; color: #bbb; cursor: pointer;
+                      text-decoration: underline dotted; }
+  .qc-nodata button:hover, .qc-nodata button.qc-selected { color: #ff7bff; }
   .qc-key { display: inline-block; width: 9px; height: 9px; margin: 0 3px 0 6px; vertical-align: -1px; border-radius: 2px; }
   .qc-key:first-child { margin-left: 0; }
   .qc-legend-item { white-space: nowrap; margin-right: 6px; }
@@ -1019,6 +1024,17 @@ const ID_COLUMN_NAMES = ['cell_labels', 'label', 'labels', 'label_id'];
 const NOT_A_METRIC = /^(_index|region|z_level|cell_labels|cell_id|x|y|z)$|centroid|(^|_)[xyz]_location$/i;
 const ABOVE_BY_DEFAULT = /control|unassigned|elongation|eccentricity|compactness|_score$/i;
 const DEFAULT_METRIC = 'transcript_counts';
+// The default view: the combined SpoQC score per cell as the first histogram, and a first chart of it (median over the
+// kept cells) against the % excluded. config.json can replace each part under "qc_viewer" (combined_metrics,
+// histograms, charts); scripts/build_vitessce.py writes these same defaults there. A histogram whose metric (or one
+// of its inputs) no section has is left out; without any, the first histogram is DEFAULT_METRIC.
+const SPOQC_MEAN = 'mean(hqcr, hqtr, hqpr)';
+const VIEW_DEFAULTS = {
+  combined_metrics: [{ name: SPOQC_MEAN, op: 'mean', inputs: ['spoqc_hqcr_mean', 'spoqc_hqtr_mean', 'spoqc_hqpr_mean'] }],
+  histograms: [SPOQC_MEAN],
+  charts: [{ x: 'pct', y: `median:${SPOQC_MEAN}`, color: 'score' }],
+};
+let viewDefaults = VIEW_DEFAULTS;
 
 const filter = {
   sections: new Map(), // sid (file prefix) -> section state
@@ -1027,6 +1043,7 @@ const filter = {
   rules: new Map(),    // metric -> { dir, min, max } or { excluded: Set of category indices }
   hists: [],           // [{ id, metric }], the histograms shown; only their metrics' rules are applied
   focus: null,         // id of the histogram picked last
+  settled: false,      // every table opened and the default histograms added
   version: 0,
   ready: null,         // resolves when every section's table is opened
 };
@@ -1140,9 +1157,15 @@ function startFilter(sids) {
     filter.sections.set(sid, s);
   }
   filter.ready = Promise.all([...filter.sections.values()].map(startSection)).then(() => {
+    // The predefined combined metrics first: one of this browser's own with the same name is then left out.
+    (viewDefaults.combined_metrics || []).forEach(def => registerCombined({ ...def, preset: true }));
     loadCombined().forEach(def => registerCombined(def));
-    const first = filter.metrics.has(DEFAULT_METRIC) ? DEFAULT_METRIC : filter.order[0];
-    if (first && !filter.hists.length) addHist(null, first);
+    const known = name => { const m = filter.metrics.get(name); return m && (!m.combined || m.combined.inputs.every(n => filter.metrics.has(n))); };
+    const wanted = (viewDefaults.histograms || []).filter(known);
+    if (!wanted.length) wanted.push(...[filter.metrics.has(DEFAULT_METRIC) ? DEFAULT_METRIC : filter.order[0]].filter(Boolean));
+    if (!filter.hists.length) wanted.forEach(name => addHist(null, name));
+    if (filter.hists.length) filter.focus = filter.hists[0].id;
+    filter.settled = true;
     bumpUi();
   });
 }
@@ -1245,7 +1268,8 @@ function finishCategories(m, cats) {
 // ---- Filter cells: combined metrics ----------------------------------------------------------------------------
 // A combined metric is computed per cell from several numeric metrics (mean, median, sum, min or max) and then
 // behaves like any other metric. A cell missing any input (no value, or the column is absent in its section) gets
-// no value, so it is never excluded by that metric. Definitions are kept in this browser's local storage.
+// no value, so it is never excluded by that metric. Definitions are kept in this browser's local storage, except the
+// predefined ones (viewDefaults.combined_metrics), which every page starts with.
 const COMBINE_OPS = {
   mean: v => v.reduce((a, b) => a + b, 0) / v.length,
   median: v => { const w = [...v].sort((a, b) => a - b), k = w.length >> 1; return w.length % 2 ? w[k] : (w[k - 1] + w[k]) / 2; },
@@ -1265,7 +1289,7 @@ function loadCombined() {
 }
 
 function storeCombined() {
-  const defs = filter.order.map(n => filter.metrics.get(n)).filter(m => m.combined)
+  const defs = filter.order.map(n => filter.metrics.get(n)).filter(m => m.combined && !m.preset)
     .map(({ name, combined: { op, inputs } }) => ({ name, op, inputs }));
   try { localStorage.setItem(COMBINED_KEY, JSON.stringify(defs)); } catch { /* kept until the page is reloaded */ }
 }
@@ -1282,9 +1306,9 @@ function combinedName(op, inputs) {
   return `${op}(${(parts.size === inputs.length ? [...parts] : inputs).join(', ')})`;
 }
 
-function registerCombined({ name, op, inputs }) {
-  if (filter.metrics.has(name)) return false;
-  filter.metrics.set(name, { name, kind: 'pending', numeric: true, combined: { op, inputs } });
+function registerCombined({ name, op, inputs, preset = false }) {
+  if (filter.metrics.has(name) || !COMBINE_OPS[op] || !Array.isArray(inputs) || inputs.length < 2) return false;
+  filter.metrics.set(name, { name, kind: 'pending', numeric: true, combined: { op, inputs }, preset });
   filter.order.unshift(name);
   return true;
 }
@@ -1358,6 +1382,33 @@ function defaultRule(m, dir) {
 }
 
 const shownMetrics = () => new Set(filter.hists.map(h => h.metric));
+
+// Whether a section has any value of a loaded metric (none when the column is absent there or all empty).
+function hasValues(s, name) {
+  const values = s.data.get(name);
+  if (!values) return false;
+  s.hasCache ||= new Map();
+  let c = s.hasCache.get(name);
+  if (!c || c.values !== values) {
+    let ok = false;
+    if (values instanceof Int16Array) for (let i = 0; i < values.length && !ok; i++) ok = values[i] >= 0;
+    else for (let i = 0; i < values.length && !ok; i++) ok = !Number.isNaN(values[i]);
+    c = { values, ok };
+    s.hasCache.set(name, c);
+  }
+  return c.ok;
+}
+// The metrics of the shown histograms that a section has no values for (for example SpoQC columns not yet written).
+// Such a section is not tested by those histograms (cells without a value are never excluded), so its cells kept,
+// % kept, % excluded and section score would look like those of a perfect section: they count as no value instead.
+// Such a section is left out of a chart that uses them, and sorted last.
+function lackedMetrics(s) {
+  return [...shownMetrics()].filter(name => {
+    const kind = filter.metrics.get(name)?.kind;
+    return (kind === 'num' || kind === 'cat') && !hasValues(s, name);
+  });
+}
+const lacks = s => lackedMetrics(s).length > 0;
 
 function ruleExcludesNobody(m, rule) {
   if (!rule || !m) return true;
@@ -2154,6 +2205,8 @@ function sectionMean(s, name) {
 // { r, q, parts: [{ name, dir, value }], score }; q is null when undefined.
 function sectionScore(s) {
   if (!s.n) return { r: null, q: null, parts: [], score: null };
+  const lacked = lackedMetrics(s);
+  if (lacked.length) return { r: null, q: null, parts: [], score: null, lacked };
   const r = (s.n - s.nExcluded) / s.n;
   const parts = scoreMetrics().flatMap(name => {
     const m = filter.metrics.get(name), dir = filter.rules.get(name).dir, mean = sectionMean(s, name);
@@ -2165,7 +2218,8 @@ function sectionScore(s) {
   return { r, q, parts, score: q === null ? r : 0.5 * r + 0.5 * q };
 }
 function scoreText(s) {
-  const { r, q, parts, score } = sectionScore(s);
+  const { r, q, parts, score, lacked } = sectionScore(s);
+  if (lacked) return ['section score: no value', `this section has no ${lacked.join(', ')}`];
   if (score === null) return ['section score: no cells'];
   if (q === null) {
     return [`section score ${score.toFixed(3)} = R`, `R (cells kept) ${r.toFixed(3)}`,
@@ -2185,7 +2239,10 @@ const PER_CELL = /^(median|mean|min|max):(.*)$/;
 // Replaces the "follow" keys with what they follow now.
 function resolveKey(key, groupColumn) {
   const cell = key.match(PER_CELL);
-  if (cell && cell[2] === '@last') { const m = lastUsedMetric(); return m ? `${cell[1]}:${m}` : ''; }
+  // A fixed metric that turned out not to exist (or to be unusable) follows the histogram used last instead.
+  const gone = cell && cell[2] !== '@last' && filter.settled
+    && (!filter.metrics.has(cell[2]) || filter.metrics.get(cell[2]).kind === 'skip');
+  if (cell && (cell[2] === '@last' || gone)) { const m = lastUsedMetric(); return m ? `${cell[1]}:${m}` : ''; }
   if (key === 'group:@current') return groupColumn ? `group:${groupColumn}` : '';
   return key;
 }
@@ -2206,12 +2263,12 @@ const keyFollowsFilter = key => Boolean(key) && !key.startsWith('col:') && !key.
 function keyData(key, sections, rowsBySid) {
   if (!key) return null;
   if (key === 'n' || key === 'kept') {
-    const values = new Map(sections.map(s => [s.sid, key === 'n' ? s.n : s.n - s.nExcluded]));
+    const values = new Map(sections.map(s => [s.sid, key === 'n' ? s.n : lacks(s) ? null : s.n - s.nExcluded]));
     const maxN = Math.max(10, ...sections.map(s => s.n)), minN = Math.max(1, Math.min(...sections.map(s => s.n)));
     return { values, lo: 10 ** (Math.floor(Math.log10(minN)) - 1), hi: 10 ** Math.ceil(Math.log10(maxN + 1)), log: true };
   }
-  if (key === 'pct') return { values: new Map(sections.map(s => [s.sid, 100 * s.nExcluded / (s.n || 1)])), lo: 0, hi: 100 };
-  if (key === 'keptPct') return { values: new Map(sections.map(s => [s.sid, 100 * (s.n - s.nExcluded) / (s.n || 1)])), lo: 0, hi: 100 };
+  if (key === 'pct') return { values: new Map(sections.map(s => [s.sid, lacks(s) ? null : 100 * s.nExcluded / (s.n || 1)])), lo: 0, hi: 100 };
+  if (key === 'keptPct') return { values: new Map(sections.map(s => [s.sid, lacks(s) ? null : 100 * (s.n - s.nExcluded) / (s.n || 1)])), lo: 0, hi: 100 };
   if (key === 'score') {
     // The scale spans the scores that occur (rounded out to 0.05), so differences stay visible in colour.
     const values = new Map(sections.map(s => [s.sid, sectionScore(s).score]));
@@ -2456,13 +2513,23 @@ function SectionsChart({ chart, index, sections, groupColumn, rowsBySid, onRevea
   const valueAt = (axis, x, y) => roundThr(keyOf(axis), fromUnit(dataOf(axis), clamp01(axis === 'x' ? (x - pad.left) / plotW : (pad.top + plotH - y) / plotH)));
   const drag = React.useRef(null);
   const [grabbable, setGrabbable] = React.useState(null);
-  const bubbles = sections.map(s => {
+  // A section without a value on x or y is not drawn (a bubble stuck at the axis would look like a real value); it is
+  // listed under the chart instead.
+  const placed = sections.map(s => {
     const xv = X?.values.get(s.sid) ?? null, yv = Y?.values.get(s.sid) ?? null;
-    return { s, kept: s.n - s.nExcluded, xv, yv,
+    return { s, kept: s.n - s.nExcluded, xv, yv, missing: (X && xv == null) || (Y && yv == null),
              x: pad.left + clamp01(xv == null ? 0 : unit(X, xv)) * plotW,
              y: pad.top + plotH - clamp01(yv == null ? 0 : unit(Y, yv)) * plotH,
              rAll: rOf(s.n), rKept: rOf(s.n - s.nExcluded), color: colourOf(s) };
   });
+  const bubbles = placed.filter(b => !b.missing);
+  const noData = X?.loading || Y?.loading ? [] : placed.filter(b => b.missing);
+  const noDataWhy = b => {
+    const lacked = lackedMetrics(b.s);
+    return [['x', xKey, b.xv], ['y', yKey, b.yv]].filter(([, , v]) => v == null)
+      .map(([axis, key]) => `${axis} · ${keyLabel(key)}: no value${lacked.length && keyFollowsFilter(key) && !PER_CELL.test(key) ? ` (no ${lacked.join(', ')} in this section)` : ''}`)
+      .join('\n');
+  };
 
   React.useEffect(() => {
     if (!width) return;
@@ -2648,15 +2715,24 @@ function SectionsChart({ chart, index, sections, groupColumn, rowsBySid, onRevea
     e(HeightHandle, { height, onHeight: setHeight, label: 'Height of the chart' }),
     // Colour key only (axes are labelled in the chart; size is explained in the settings and the tooltip).
     legend && e('div', { className: 'qc-sections-legend' }, legend),
+    noData.length > 0 && e('div', { className: 'qc-nodata', 'data-keeps-selection': true },
+      `No value, not shown (${noData.length}): `,
+      noData.map(b => e('button', {
+        key: b.s.sid, type: 'button', title: `${noDataWhy(b)}\nclick: select this section`,
+        className: selected === b.s.sid ? 'qc-selected' : '',
+        onClick: () => { selectSection(b.s.sid); onReveal?.(b.s.sid); },
+      }, (rowsBySid.get(b.s.sid) || {}).section || b.s.sid))),
     tip);
 }
 
-let nextChartId = 1;
+let nextChartId = 0;
+// "+ Add chart" adds this one; the charts shown at the start come from viewDefaults.charts.
 const DEFAULT_CHART = { x: 'kept', y: 'median:@last', color: 'score' };
 
 function SectionsCharts({ sections, groupColumn, groupColumns, rowsBySid, onReveal }) {
   groupColumnsList = groupColumns;
-  const [charts, setCharts] = React.useState(() => [{ id: 0, ...DEFAULT_CHART }]);
+  const [charts, setCharts] = React.useState(() => (viewDefaults.charts?.length ? viewDefaults.charts : [DEFAULT_CHART])
+    .map(c => ({ ...DEFAULT_CHART, ...c, id: nextChartId++ })));
   return e('div', { className: 'qc-charts' },
     e('h2', { className: 'qc-side-heading' }, 'Control biological signal'),
     charts.map((chart, index) => e(SectionsChart, {
@@ -2770,6 +2846,11 @@ function SectionCount({ sid, bare }) {
   if (!s || s.status === 'loading') return null;
   const sep = bare ? '' : ' · ';
   if (s.status === 'none') return e('span', { className: 'qc-muted' }, `${sep}no cell table`);
+  const lacked = lackedMetrics(s);
+  if (lacked.length) {
+    return e('span', { className: 'qc-muted', title: `This section has no ${lacked.join(', ')}: its cells are not tested by that histogram.` },
+      `${sep}excluded –/${count(s.n)} (no ${lacked.join(', ')})`);
+  }
   return e('span', { className: s.nExcluded ? 'qc-excl' : 'qc-muted' }, `${sep}excluded ${count(s.nExcluded)}/${count(s.n)}`);
 }
 
@@ -3273,6 +3354,7 @@ try {
   METRICS = metricsFor(ranking);
   if (!metricOf('qc_score_mean_rank')) sort = { key: METRICS[0] ? `col:${METRICS[0].key}` : 'score', dir: 'desc' };
   const datasetRows = rowsByDataset(config, ranking);
+  if (config.qc_viewer && typeof config.qc_viewer === 'object') viewDefaults = { ...VIEW_DEFAULTS, ...config.qc_viewer };
   // By default the panels draw the build's exported OME-TIFFs (prepare falls back to them for every section without a
   // description). With ?source=spatialdata they read the images and labels each section's SpatialData has, from its
   // description (sdata/<sid>.repr.json), and the rechunked cache where it has them.
