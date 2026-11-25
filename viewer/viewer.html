@@ -463,7 +463,7 @@ function labelLayerSpec(name) {
   // A label card's eye is its channel's visibility, so the layer itself is always on.
   if (name !== CELL_LABELS) {
     return { fileUid: labelFileUid(name), visible: true, opacity: 1,
-             channels: [{ obsType: labelObsType(name), ...outline, spatialChannelVisible: false }] };
+             channels: [{ obsType: labelObsType(name), ...outline, spatialChannelVisible: false, legendVisible: false }] };
   }
   return { fileUid: labelFileUid(name), visible: true, opacity: 1, channels: [
     { scope: METRIC_SCOPE, obsType: CELLS_OBS_TYPE, ...outline,
@@ -1566,6 +1566,11 @@ const SHADER_RETURN = 'return clampedSampledDataAndIsOn * isEdge * sampledColor;
 // The same for the per-cell metric layer (colour map mode): a stored value of 0 means "no value" (see MetricLoader),
 // and those cells stay transparent instead of taking the lowest colour.
 const SHADER_VALUE = 'float expressionValue = texture(valueTex, colorTexCoord).r / 255.;';
+// Image layers (Viv's XR shader): the SpoQC maps store probability 0..1 as 0..254 and "no data" as 255. A pixel
+// whose raw value is 255 in a channel whose contrast window ends at 254 (the SpoQC maps' default window) is not
+// drawn at all, so no-data areas are transparent instead of taking the brightest colour. Other images (morphology,
+// windows not ending at 254) are unaffected. Moving the SpoQC window's upper end away from 254 turns this off.
+const SHADER_XR = 'xr-layer-fragment-shader', SHADER_GEOMETRY = 'geometry.uv = vTexCoord;', NO_DATA = 255;
 for (const Context of [window.WebGL2RenderingContext, window.WebGLRenderingContext].filter(Boolean)) {
   const shaderSource = Context.prototype.shaderSource;
   Context.prototype.shaderSource = function (shader, source) {
@@ -1576,6 +1581,14 @@ for (const Context of [window.WebGL2RenderingContext, window.WebGLRenderingConte
         .replace(SHADER_VALUE, `${SHADER_VALUE}\n  float qcNoValue = float(expressionValue == 0.);`)
         .replace(SHADER_RETURN, `return clampedSampledDataAndIsOn * isEdge * sampledColor * (1. - float(isSetColorMode) * qcNoSet)${
           valueMode ? ' * (1. - (1. - float(isStaticColorMode) - float(isSetColorMode)) * qcNoValue)' : ''};`);
+    }
+    if (typeof source === 'string' && source.includes(SHADER_XR) && source.includes(SHADER_GEOMETRY)) {
+      for (let i = 0; i < 6; i++) {
+        const read = `float intensity${i} = float(texture(channel${i}, vTexCoord).r);`;
+        source = source.replace(read, `${read}\n  qcNoData += float(intensity${i} == ${NO_DATA}. && contrastLimits[${i}].y == ${NO_DATA - 1}.);`);
+      }
+      source = source.replace('void main() {', 'void main() {\n  float qcNoData = 0.;')
+        .replace(SHADER_GEOMETRY, `if (qcNoData > 0.) discard;\n  ${SHADER_GEOMETRY}`);
     }
     return shaderSource.call(this, shader, source);
   };

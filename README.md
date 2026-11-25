@@ -360,7 +360,9 @@ contrast and opacity still only redraw.
 - **SpoQC quality maps**: the SpatialData image `spoqc_maps` (channels `hqpr_<staining>`, `hqtr`, `hqcr`; uint8,
   0–254 = probability 0–1, 255 = no data) and the masks `spoqc_mask_*` as label cards, once the SpoQC pipeline writes
   them into the SpatialData. Until a section has `spoqc_maps`, the build's export `<uid>_qc.ome.tif` is shown instead,
-  as the card **SpoQC quality maps (export)**. Likewise `<uid>_img.ome.tif` and `<uid>_seg.ome.tif` stand in for
+  as the card **SpoQC quality maps (export)**. No-data pixels (255) of `spoqc_maps` are not drawn (transparent): the
+  image shader skips a pixel whose raw value is 255 in a channel whose contrast window ends at 254, the default
+  window of these maps (moving the window's upper end turns this off). Likewise `<uid>_img.ome.tif` and `<uid>_seg.ome.tif` stand in for
   `morphology_focus` and `cell_labels` only where the SpatialData lacks them or has no description. The exports keep
   every 4th pixel at 0.85 µm; they are scaled by 4/0.85 onto the SpatialData's pixel grid.
 
