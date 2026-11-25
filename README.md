@@ -12,7 +12,7 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 - **Sort**: by one metric, either a per-section value (e.g. the section score, cells kept, a `section_ranking.csv` column) or a per-cell metric aggregated per section (median, mean, min or max), ascending or descending
 - **Section score**: an automatic per-section score from the share of cells kept and the per-cell metrics being filtered, updated live with the thresholds
 - **Group by**: group sections by one or two sample metadata columns, such as tissue, then treatment, under collapsible headers
-- **Layers straight from the SpatialData**: Vitessce's own layer controller, shared by all panels, with one card per image and per label element of the sections' SpatialData (read read-only with Vitessce's SpatialData loaders)
+- **Layers**: Vitessce's own layer controller, shared by all panels: morphology, cells and the SpoQC quality maps from the build's ready-made OME-TIFFs (fast), or, with `?source=spatialdata`, every image and label element of the sections' SpatialData
 - **Cells coloured by a metric**: in the **Cells** card, any per-cell obs metric, combined metrics included, with a colour map, a range and a legend, the same scale in every section
 - **Selection**: click a section or its bubble in a chart; it stays outlined in the grid and ringed in every chart
 - **Section info (i)**: the selected section's SpatialData path and `print(sdata)`, in a resizable pane
@@ -335,19 +335,28 @@ Vitessce puts the config into its store in an effect of its grid that runs after
 The left sidebar is Vitessce's own layer controller (`layerControllerBeta`). Its settings are shared by all sections,
 and changing them only redraws the sections (nothing reloads).
 
-**Read from the SpatialData.** Every **image** and every **label** element of the sections' SpatialData objects gets
-a card, read straight from `data/sdata/<uid>` (the link made by `scripts/link_spatialdata.py`) with Vitessce's
-SpatialData loaders (`image.spatialdata.zarr`, `labels.spatialdata.zarr`), read-only. Which elements a section has
+**From the exports (default).** The panels draw the build's three ready-made OME-TIFFs per section, every 4th pixel
+at 0.85 µm: `<uid>_img.ome.tif` (card `morphology_focus`, channel 0, contrast pooled over all sections by the build),
+`<uid>_seg.ome.tif` (the cells: **Cells** outlines and **Excluded cells**) and `<uid>_qc.ome.tif` (card **SpoQC
+quality maps (export)**: Pixel, Transcript and Cell quality as channels). These are the quickest to load (see
+[Loading speed](#loading-speed)). The per-cell tables (`obs`) for Filter cells and the metric colouring are always read
+from each section's SpatialData.
+
+Visible at start: the morphology and the cells. The SpoQC maps start hidden and are **not loaded** until switched on:
+Vitessce loads every layer of a config, visible or not, so hidden layers are left out of the panels' configs. Switch a
+map on with the card's eye or by ticking one of its channels (Pixel, Transcript or Cell quality): ticking a channel of
+a hidden card switches the card on too. Switching a card on or off reloads the panels once with the new set of layers;
+colours, contrast and opacity only redraw.
+
+**From the SpatialData (`?source=spatialdata`).** With `viewer.html?source=spatialdata` every **image** and every
+**label** element of the sections' SpatialData objects gets a card, read straight from `data/sdata/<uid>` (the link
+made by `scripts/link_spatialdata.py`) with Vitessce's SpatialData loaders (`image.spatialdata.zarr`,
+`labels.spatialdata.zarr`), read-only, or from the rechunked cache where it has them. Which elements a section has
 comes from its description, `data/sdata/<uid>.repr.json` (written by the same script, see
 [Section info](#section-info)); the cards are the union over all sections, and a section without an element just
 doesn't draw it. Image cards are titled by the element name (`morphology_focus`, `morphology_mip`, `he_image`,
-`spoqc_maps`, …); label cards by obs type (`Cells` for `cell_labels`, otherwise the element name). Visible at start:
-only `morphology_focus` (channel 0, contrast pooled over all sections by the build; else the first image) and the
-cells (**Cells** outlines and **Excluded cells**, both on `cell_labels`). The other cards (`morphology_mip`,
-`he_image`, `nucleus_labels`, the SpoQC maps and masks, marker genes) start hidden and are **not loaded** until
-switched on: Vitessce loads every layer of a config, visible or not, so hidden layers are left out of the panels'
-configs. Switching a card's eye on or off therefore reloads the panels once with the new set of layers; colours,
-contrast and opacity still only redraw.
+`spoqc_maps`, …); label cards by obs type (`Cells` for `cell_labels`, otherwise the element name). Only
+`morphology_focus` and the cells start visible. The exports stand in where the SpatialData lacks an element.
 
 - **Cells** (`cell_labels`): the outlines. Its colour encoding (Vitessce's channel menu, or the **Colour by** control
   at the end of the card) switches between a static colour and **colouring every cell by a per-cell metric**, like
@@ -357,19 +366,32 @@ contrast and opacity still only redraw.
   bottom left of the grid. The scale is the same in every section, so colours can be compared between sections.
 - **Excluded cells**: the cells the Filter cells histograms exclude, in each histogram's colour, on the same label
   image. Hide it to see the metric colours unmixed.
-- **SpoQC quality maps**: the SpatialData image `spoqc_maps` (channels `hqpr_<staining>`, `hqtr`, `hqcr`; uint8,
-  0–254 = probability 0–1, 255 = no data) and the masks `spoqc_mask_*` as label cards, once the SpoQC pipeline writes
-  them into the SpatialData. Until a section has `spoqc_maps`, the build's export `<uid>_qc.ome.tif` is shown instead,
-  as the card **SpoQC quality maps (export)**. No-data pixels (255) of `spoqc_maps` are not drawn (transparent): the
-  image shader skips a pixel whose raw value is 255 in a channel whose contrast window ends at 254, the default
-  window of these maps (moving the window's upper end turns this off). Likewise `<uid>_img.ome.tif` and `<uid>_seg.ome.tif` stand in for
-  `morphology_focus` and `cell_labels` only where the SpatialData lacks them or has no description. The exports keep
-  every 4th pixel at 0.85 µm; they are scaled by 4/0.85 onto the SpatialData's pixel grid.
+- **SpoQC quality maps (export)**: `<uid>_qc.ome.tif`, probability 0–1 stored as 0–65535, one channel per map.
+- **With `?source=spatialdata`**, the SpoQC pipeline's own elements once it writes them into the SpatialData: the image
+  `spoqc_maps` (channels `hqpr_<staining>`, `hqtr`, `hqcr`; uint8, 0–254 = probability 0–1, 255 = no data) and the
+  masks `spoqc_mask_*` as label cards. Until a section has `spoqc_maps`, its `<uid>_qc.ome.tif` is shown instead.
+  No-data pixels (255) of `spoqc_maps` are not drawn (transparent): the image shader skips a pixel whose raw value is
+  255 in a channel whose contrast window ends at 254, the default window of these maps (moving the window's upper end
+  turns this off).
 
-Coordinates are SpatialData pixels (the `global` coordinate system). Vitessce's scale bar assumes 1 unit = 1 µm, so
-with Xenium's 0.2125 µm pixels it reads about 4.7× too long.
+Coordinates are SpatialData pixels (the `global` coordinate system); the exports are scaled by 4/0.85 onto that grid.
+Vitessce's scale bar assumes 1 unit = 1 µm, so with Xenium's 0.2125 µm pixels it reads about 4.7× too long.
 
-**Loading speed: the rechunked cache.** Xenium SpatialData stores images and labels in 4096 × 4096 chunks (32 MB raw
+### Loading speed
+
+Measured headless (Chromium on a Mac GPU, data on a cluster through an SSH tunnel, 12 sections in view, then one
+panel zoomed in with 8 Ctrl-wheel steps):
+
+| | overview: images drawn | overview: cell tables loaded | downloaded (images + labels) | one panel zoomed in |
+|---|---|---|---|---|
+| `viewer.html` (exports, default) | 5.8 s | 16.6 s | 12.5 MB | 1.6 s, 4.4 MB |
+| `viewer.html?source=spatialdata` (with the cache) | 16.5–16.8 s | 34.1–34.5 s | 74.9 MB | 2.1–2.3 s, 3.8 MB |
+
+The cell tables (`obs`, 15.7 MB for 44 sections) come on top in both modes; the panels show a spinner until their
+section's table is read. Without the cache, zoomed-in panels in `?source=spatialdata` mode download whole 4096 × 4096
+chunks from the SpatialData (about 4.5 s and 73 MB for the same zoom).
+
+**The rechunked cache (only with `?source=spatialdata`).** Xenium SpatialData stores images and labels in 4096 × 4096 chunks (32 MB raw
 per chunk for uint16 morphology, 64 MB for uint32 labels), so a panel at medium or close zoom downloads tens of MB for
 a small view. `scripts/cache_spatialdata.py` writes, per section, a read-only copy of every image and label element
 with chunks larger than 512 in y/x into `data/cache/<uid>.zarr`, with 512 × 512 chunks and otherwise identical (zarr
@@ -493,7 +515,7 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 
 ## How it works
 
-**Shared controller.** One `layerControllerBeta` view and all spatial views are linked with meta coordination. `viewer.html` rebuilds the datasets and layers from the SpatialData descriptions when it loads: every file gets `coordinationValues.fileUid` set to its element name (`morphology_focus`, `labels/cell_labels`, …), so one layer definition matches every dataset.
+**Shared controller.** One `layerControllerBeta` view and all spatial views are linked with meta coordination. `viewer.html` rebuilds the datasets and layers when it loads (from the exports, or with `?source=spatialdata` from the SpatialData descriptions): every file gets `coordinationValues.fileUid` set to its element name (`morphology_focus`, `labels/cell_labels`, …), so one layer definition matches every dataset.
 
 **Independent cameras.** Each panel gets its own coordination scope for `spatialTargetX`, `spatialTargetY` and `spatialZoom`.
 

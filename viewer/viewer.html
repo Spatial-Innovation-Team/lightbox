@@ -383,17 +383,19 @@ const layerPart = cs => Object.fromEntries(Object.entries(cs).filter(([type]) =>
 // sid: the section's file prefix (<sid>_img.ome.tif), also the name of its SpatialData link sdata/<sid>.
 const sidOf = dataset => dataset.files.map(f => f.url.match(/([^/]+)_(img|qc|seg)\.ome\.tiff?$/)?.[1]).find(Boolean);
 
-// ---- Layers: the Images and Labels of each section's SpatialData ------------------------------------------------
-// The panels read each section's images and labels straight from its SpatialData (the link sdata/<sid>, made by
-// scripts/link_spatialdata.py) with Vitessce's SpatialData loaders (image.spatialdata.zarr, labels.spatialdata.zarr),
-// read-only. Which elements a section has comes from its description, sdata/<sid>.repr.json (same script). Every
-// image and every label element that any section has becomes one layer in the layer controller, shared by all
-// sections; a section without that element just doesn't draw it.
-// The build's exported OME-TIFFs are used only where the SpatialData lacks an element (or a section has no
-// description): <sid>_img.ome.tif for morphology_focus, <sid>_seg.ome.tif for cell_labels, and <sid>_qc.ome.tif (the
-// SpoQC quality maps) for as long as the section's SpatialData has no 'spoqc_maps' image. The exports keep every 4th
-// pixel at 0.85 µm per pixel; they are scaled by 4 / 0.85 onto the SpatialData's pixel grid ('global' of these Xenium
-// sections), so the coordinates everywhere are SpatialData pixels.
+// ---- Layers ---------------------------------------------------------------------------------------------------
+// By default the panels draw the build's exported OME-TIFFs: <sid>_img.ome.tif (morphology), <sid>_seg.ome.tif (cell
+// labels) and <sid>_qc.ome.tif (the SpoQC quality maps). They keep every 4th pixel at 0.85 µm per pixel, which makes
+// them the quickest to load. The per-cell tables (obs) are always read from each section's SpatialData.
+// With ?source=spatialdata the panels instead read each section's images and labels straight from its SpatialData
+// (the link sdata/<sid>, made by scripts/link_spatialdata.py) with Vitessce's SpatialData loaders
+// (image.spatialdata.zarr, labels.spatialdata.zarr), read-only, or from the rechunked cache where it has them. Which
+// elements a section has comes from its description, sdata/<sid>.repr.json (same script). Every image and every label
+// element that any section has becomes one layer in the layer controller, shared by all sections; a section without
+// that element just doesn't draw it. The exports are then used only where the SpatialData lacks an element, and
+// <sid>_qc.ome.tif for as long as the section's SpatialData has no 'spoqc_maps' image.
+// The exports are scaled by 4 / 0.85 onto the SpatialData's pixel grid ('global' of these Xenium sections), so the
+// coordinates are SpatialData pixels in both modes.
 const EXPORT_SCALE = 4 / 0.85, PX_UM = 0.2125;
 const exportOptions = extra => ({ ...extra, coordinateTransformations: [{ type: 'scale', scale: [EXPORT_SCALE, EXPORT_SCALE, 1, 1, 1] }] });
 const EXPORTS = { '_img.ome.tif': 'image', '_qc.ome.tif': 'qc', '_seg.ome.tif': 'segmentation' };
@@ -825,7 +827,8 @@ function Controller({ base, controller, layers, onLayersChange, pluginViewTypes 
     coordinationSpace: { ...layers, dataset: controller.datasetScope },
     layout: [controller.view, ...(METRIC_SCOPE in (layers.obsColorEncoding || {}) ? [{
       component: COLOUR_VIEW, x: 0, y: 1, w: 1, h: 1,
-      coordinationScopes: Object.fromEntries(COLOUR_TYPES.map(type => [type, METRIC_SCOPE])) }] : [])],
+      coordinationScopes: Object.fromEntries(COLOUR_TYPES.map(type => [type, METRIC_SCOPE])) }] : []),
+      ...autoOnViews(layers)],
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), []);
   const ref = React.useRef(null);
@@ -838,6 +841,33 @@ function Controller({ base, controller, layers, onLayersChange, pluginViewTypes 
   const onConfigChange = React.useCallback(c => onLayersChange(ownLayers(layerPart(c.coordinationSpace), layers)), [onLayersChange]); // eslint-disable-line react-hooks/exhaustive-deps
   return e('div', { className: 'qc-controller', ref },
     e(Vitessce, { config, height: gridHeight(config, height - 10), theme: 'dark', onConfigChange, pluginViewTypes, pluginFileTypes: filterFileTypes }));
+}
+
+// Image layers other than the morphology start hidden (their files are not even loaded), but their channel tick boxes
+// keep the build's defaults, e.g. "Pixel quality" ticked on the SpoQC maps card. Ticking a channel of a hidden layer
+// would then show nothing, so a channel that is switched on also switches its layer on. One hidden view per image
+// channel, linked to that channel's and its layer's visibility (a plugin view links one scope per setting).
+const AUTO_ON_VIEW = 'qcLayerAutoOn';
+const AUTO_ON_TYPES = ['spatialLayerVisible', 'spatialChannelVisible'];
+function autoOnViews(layers) {
+  const [metaName] = Object.keys(layers.metaCoordinationScopes || {});
+  const by = layers.metaCoordinationScopesBy?.[metaName] || {};
+  return (layers.metaCoordinationScopes?.[metaName]?.imageLayer || []).flatMap(L => {
+    const layerScope = by.imageLayer?.spatialLayerVisible?.[L];
+    return (by.imageLayer?.imageChannel?.[L] || []).map(C => ({ layerScope, channelScope: by.imageChannel?.spatialChannelVisible?.[C] }));
+  }).filter(v => v.layerScope && v.channelScope).map(({ layerScope, channelScope }, i) => ({
+    component: AUTO_ON_VIEW, x: (i + 1) % 12, y: 1, w: 1, h: 1,
+    coordinationScopes: { spatialLayerVisible: layerScope, spatialChannelVisible: channelScope } }));
+}
+
+function LayerAutoOn({ coordinationScopes }) {
+  const [{ spatialLayerVisible, spatialChannelVisible }, { setSpatialLayerVisible }] = useCoordination(AUTO_ON_TYPES, coordinationScopes);
+  const before = React.useRef(spatialChannelVisible);
+  React.useEffect(() => {
+    if (spatialChannelVisible && before.current === false && spatialLayerVisible === false) setSpatialLayerVisible(true);
+    before.current = spatialChannelVisible;
+  }, [spatialChannelVisible]); // eslint-disable-line react-hooks/exhaustive-deps
+  return e('span', { className: 'qc-hidden-view' });
 }
 
 // As each file's metadata arrives (seconds after load), Vitessce adds layers of its own for the controller's files
@@ -3054,7 +3084,8 @@ function App({ prepared, datasetRows }) {
     () => [new PluginViewType(SYNC_VIEW, LayerSync, valueTypes(prepared.layers)),
            new PluginViewType(CAMERA_VIEW, CameraReport, CAMERA_TYPES),
            new PluginViewType(FILTER_SYNC_VIEW, FilterSync, FILTER_TYPES),
-           new PluginViewType(COLOUR_VIEW, CellsColourView, COLOUR_TYPES)], [prepared]);
+           new PluginViewType(COLOUR_VIEW, CellsColourView, COLOUR_TYPES),
+           new PluginViewType(AUTO_ON_VIEW, LayerAutoOn, AUTO_ON_TYPES)], [prepared]);
 
   // Shared layer settings. Value changes (visibility, colors, contrast, opacity) are copied into the running viewers
   // by LayerSync; changes to the layer structure remount the panels.
@@ -3242,11 +3273,15 @@ try {
   METRICS = metricsFor(ranking);
   if (!metricOf('qc_score_mean_rank')) sort = { key: METRICS[0] ? `col:${METRICS[0].key}` : 'score', dir: 'desc' };
   const datasetRows = rowsByDataset(config, ranking);
-  // Each section's SpatialData description says which images and labels it has (see prepare).
-  const descs = new Map(await Promise.all(config.datasets.map(sidOf).filter(Boolean)
-    .map(sid => loadRepr(sid).then(d => [sid, d], () => [sid, null]))));
+  // By default the panels draw the build's exported OME-TIFFs (prepare falls back to them for every section without a
+  // description). With ?source=spatialdata they read the images and labels each section's SpatialData has, from its
+  // description (sdata/<sid>.repr.json), and the rechunked cache where it has them.
+  const fromSpatialData = new URLSearchParams(window.location.search).get('source') === 'spatialdata';
+  const sids = config.datasets.map(sidOf).filter(Boolean);
+  const descs = new Map(await Promise.all(sids.map(sid => (fromSpatialData ? loadRepr(sid) : Promise.reject())
+    .then(d => [sid, d], () => [sid, null]))));
   // Which images and labels the rechunked cache holds (scripts/cache_spatialdata.py); none without the cache.
-  const caches = new Map(await Promise.all([...descs.keys()].map(sid => fetch(`cache/${encodeURIComponent(sid)}.json`)
+  const caches = new Map(await Promise.all((fromSpatialData ? sids : []).map(sid => fetch(`cache/${encodeURIComponent(sid)}.json`)
     .then(r => (r.ok ? r.json() : null)).catch(() => null).then(m => [sid, m]))));
   const prepared = prepare(config, descs, caches);
   if (prepared.sections[0]?.filtering) startFilter(prepared.sections.map(s => s.sid));
