@@ -119,6 +119,14 @@ vc.link_views_by_dict(views + [lc], {**image_layer, **segmentation_layer}, meta=
 
 vc.layout(hconcat(*views, lc))
 cfg = vc.to_dict(base_url=base)
+# The viewer's default Filter cells view (viewer.html has the same values built in for configs without it):
+# the combined SpoQC score as the first histogram and a chart of it against the % excluded.
+SPOQC_MEAN = "mean(hqcr, hqtr, hqpr)"
+cfg["qc_viewer"] = {
+    "combined_metrics": [{"name": SPOQC_MEAN, "op": "mean", "inputs": ["spoqc_hqcr_mean", "spoqc_hqtr_mean", "spoqc_hqpr_mean"]}],
+    "histograms": [SPOQC_MEAN],
+    "charts": [{"x": "pct", "y": f"median:{SPOQC_MEAN}", "color": "score"}],
+}
 
 # Explicit grid positions, so any number of sections gets equally sized panels
 panel_width = GRID_WIDTH // COLUMNS

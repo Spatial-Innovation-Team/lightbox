@@ -4,16 +4,18 @@ An interactive [Vitessce](https://vitessce.io) view for comparing the segmentati
 
 ![Xenium sections in a scrolling three-column grid, each showing its SpoQC pixel quality map, with the sort panel and layer controller fixed on the right](docs/viewer.png)
 
-*36 Xenium sections sorted worst first, showing the SpoQC pixel quality map. The layer controller switches every panel to the transcript quality map at once.*
+*36 Xenium sections sorted worst first, showing the SpoQC pixel quality map. One switch in the layer controller changes every panel to the transcript quality map at once.*
 
-- **One panel per section** in a 3-column grid, titled with its rank and metric value
+- **One panel per section** in a 3-column grid; hover a section for its rank and sort value
 - **Any number of sections**: the grid scrolls, and only the panels on screen are drawn, so browsers don't run out of WebGL contexts
-- **Controls always in reach**: the sort panel and layer controller stay fixed on the right while you scroll
-- **Sort panel**: choose any QC metric and ascending or descending order, and the sections rearrange
+- **Controls always in reach**: a transparent toolbar of icon buttons (**Sort**, **Group**, section size **+ | −**, section info **(i)**) stays at the top; the layers sit in a left sidebar and Filter cells in a right sidebar, both collapsible and resizable
+- **Sort**: by one metric, either a per-section value (e.g. the section score, cells kept, a `section_ranking.csv` column) or a per-cell metric aggregated per section (median, mean, min or max), ascending or descending
+- **Section score**: an automatic per-section score from the share of cells kept and the per-cell metrics being filtered, updated live with the thresholds
 - **Group by**: group sections by one or two sample metadata columns, such as tissue, then treatment, under collapsible headers
-- **Custom QC score**: combine several metrics with your own weights, preview the ranking, then apply it to the grid
-- **Saved score versions**: name scores, switch between them, and compare two rankings side by side with arrows
-- **One shared layer controller** for channels, contrast and segmentation overlays across all panels
+- **Layers**: Vitessce's own layer controller, shared by all panels: morphology, cells and the SpoQC quality maps from the build's ready-made OME-TIFFs (fast), or, with `?source=spatialdata`, every image and label element of the sections' SpatialData
+- **Cells coloured by a metric**: in the **Cells** card, any per-cell obs metric, combined metrics included, with a colour map, a range and a legend, the same scale in every section
+- **Selection**: click a section or its bubble in a chart; it stays outlined in the grid and ringed in every chart
+- **Section info (i)**: the selected section's SpatialData path and `print(sdata)`, in a resizable pane
 - **Independent pan and zoom**: only the panel under the pointer moves
 - **Same contrast everywhere**: channel windows are pooled over all sections, so panels are directly comparable
 - **Marker gene layer**: one transcript-density channel per gene, with the same controls as the other channels
@@ -27,13 +29,15 @@ It was built for [SegTraQ](https://github.com/LazDaria/SegTraQ) QC of 1 mm centr
 ## Repository layout
 
 ```
-├── viewer/viewer.html              the viewer page: Vitessce plus the sort panel
+├── viewer/viewer.html              the viewer page: Vitessce plus the toolbar, sidebars and Filter cells
 ├── scripts/
 │   ├── export_vitessce.py          SpatialData zarr → image, marker gene and segmentation OME-TIFFs
 │   ├── slurm/export_array.sbatch   runs the export for every section on a SLURM cluster
 │   ├── slurm/serve.sbatch          serves the viewer from a SLURM compute node
 │   ├── build_vitessce.py           OME-TIFFs + ranking CSV → config.json, installs the viewer
 │   ├── link_spatialdata.py         links each SpatialData zarr into the data folder, for Filter cells
+│   ├── cache_spatialdata.py        rechunked (512 px) read-only copies of the images and labels, for fast loading
+│   ├── slurm/cache_array.sbatch    runs the cache step for every section on a SLURM cluster
 │   ├── serve_cors.py               local file server with CORS and byte ranges
 │   └── check_render.py             optional headless render check
 ├── examples/
@@ -166,16 +170,60 @@ The local and remote port numbers in `-L local:host:remote` can differ, for exam
 
 **Sharing with others.** Each person runs their own tunnel to the same server and opens the same URL. Everyone must use the local port in `--base-url`, or you build one copy of the config per port.
 
+## Layout
+
+The page shows only what is needed; details are one click away (progressive disclosure).
+
+- **Toolbar** (top, transparent, stays in place while scrolling): icon-only buttons centred above the sections; hover
+  one for its name and current value. **Sort** and **Group** open small popovers. The **+ | −** pill works like a
+  zoom for the grid: **+** makes the sections bigger (one fewer per row), **−** smaller (one more per row), 1–8 per
+  row. The panel icons at the left and right edges hide or show the sidebars.
+- **Sections are just the images.** No title line and no Vitessce title bar or footer. Hover a section to see its
+  name, rank and sort value, `excluded n/N` and any failed chart thresholds, together with Vitessce's pan / lasso /
+  recenter tools and the channel legend.
+- **Selection.** **Click** a section (without dragging) or its bubble in a bubble chart to select it: the section gets
+  a magenta frame and its bubble a magenta ring in every chart, and both stay until you click anything that is neither
+  a section nor a bubble (empty chart space, a heading, the toolbar, …). Clicking a bubble also brings its section into
+  view. Panning (dragging) a section doesn't change the selection. Clicks inside the Section info pane keep it.
+- **Tooltips** (sections, histogram bins, bubbles) are drawn on top of the whole page, so no pane or panel border
+  cuts them off, and they flip to the other side near a window edge.
+- **Group** popover: one dropdown per level, numbered 1., 2., 3., … to show the hierarchy; **+** adds a level and
+  **×** removes one. Group headers in the grid are just a chevron and text (`› study: Zenodo 17622242   12 sections`),
+  nested levels indented. The URL keeps the levels (`?group=study&then=tissue,treatment`).
+- **Left sidebar: layers**, Vitessce's layer controller (see [Layers](#layers)).
+- **Right sidebar: Filter cells** (when SpatialData is linked): the histograms, the section charts and, while **(i)**
+  is on, **Section info** (see [Section info](#section-info)). Drag the dividers between them to share the height.
+- **Hide / show** a sidebar with the panel icon at the left or right end of the toolbar; the sections then use the
+  freed width. **Resize** a sidebar by dragging the thin handle on its inner edge (or focus it and use ←/→), between
+  220 and 640 px. Open/closed state and widths are remembered per set of sections in this browser (local storage).
+  The section panels stay loaded: they are only re-laid out to their new size (panels pushed out of view are
+  unloaded as usual, at most 14 are drawn).
+- **Scrolling follows the mouse.** Each area scrolls on its own, and reaching its end doesn't scroll anything else
+  (`overscroll-behavior: contain`):
+  - over the **section grid**, the wheel or a two-finger trackpad scroll moves through the sections. It no longer
+    zooms the image under the mouse: zoom a section with **Ctrl/Cmd + wheel** or a **trackpad pinch**. Dragging still
+    pans;
+  - over the **left sidebar**, the layer controller's cards scroll;
+  - over **Filter cells**, the histograms scroll; over **Control biological signal**, the bubble charts scroll.
+- **Right sidebar: two areas**, **Filter cells** (top) and **Control biological signal** (bottom), with a divider
+  between them: drag it (or focus it and use ↑/↓) to share the height. The share is remembered in this browser. Every graph's height can be changed with the small handle at its bottom edge (or focus it and use
+  ↑/↓); heights are remembered per histogram metric and per chart.
+- **Graphs show only the graph** with axis labels. Hover a graph (or focus it with Tab) to show a small gear in its
+  top-right corner; it opens the graph's settings: the metric, exclude below/above/both, min/max, **+ / −** to add or
+  remove a graph, **Combine metrics…**, and for section charts x, y and colour. Thresholds can still be set directly
+  by clicking or dragging in a histogram. Counts such as "excluded by this metric" are in the settings and the
+  graph's tooltip.
+
 ## Grouping sections
 
-The bar above the sections has two dropdowns: **Group by** *column* **→ then by** *column*. They list the sample metadata columns of `section_ranking.csv`. These are text columns, plus numeric columns with at most 12 different values that aren't QC metrics, such as a treatment code.
+The toolbar above the sections stays at the top while you scroll. It has no bar of its own: only the buttons float over the sections, and clicks between them reach the panels underneath. Hover a button for its current value (for example `Group by: study → tissue`); click it to open a small popover, and click outside or press Esc to close it. **Sort** holds the metric and the order (see [Sorting and the section score](#sorting-and-the-section-score)); **Group** has one dropdown per level plus **Expand all** / **Collapse all**. The Group dropdowns list the sample metadata columns of `section_ranking.csv`. These are text columns, plus numeric columns with at most 12 different values that aren't QC metrics, such as a treatment code.
 
 - **none** (the default) shows one flat grid.
 - With a first column, sections appear under a collapsible header for each value, with the number of sections in that group. A second column adds sub-headers inside each group. The second dropdown leaves out the first column, and a second column equal to the first is ignored.
 - Groups are ordered by value, numbers in numeric order. Sections with an empty value go into a `(missing)` group at the end.
 - Inside each group, sections keep the current sort order. The `#` rank in each title is the rank over all sections, so it doesn't change when you group.
 - Click a header to collapse or expand it, or use **Expand all** and **Collapse all**. Collapsed groups don't draw their panels, so they cost no memory or WebGL contexts.
-- **Sections per row** (slider on the right, 1–8, default 3) sets how many sections fit in a row, within each group when grouping is on. Changing it fits every section to its new panel size, so zoom is reset.
+- **Sections per row** (the **+ | −** pill: + = bigger sections, fewer per row; − = smaller, more per row; 1–8, default 3) sets how many sections fit in a row, within each group when grouping is on. Changing it fits every section to its new panel size, so zoom is reset.
 - The grouping and sections per row are stored in the page URL, for example `viewer.html?group=tissue&then=treatment&cols=5`, so they survive a reload and you can send someone a link to the same view. Collapsed groups aren't stored.
 
 Panels, zoom, channels and colors are the same with or without grouping.
@@ -216,7 +264,7 @@ Without any link the panel is hidden.
   a value never are.
 - **+ / −** add a histogram below (with the next metric not shown yet) or remove one (at least one stays).
   Thresholds are remembered per metric, but **only the metrics shown in a histogram are applied**.
-- **Combine metrics…** (button at the top of the panel) makes a new per-cell metric from several numeric metrics:
+- **Combine metrics…** (in any histogram's settings, behind the gear) makes a new per-cell metric from several numeric metrics:
   choose the metrics (**+** adds one, the bin removes one, at least two), how to combine them (**mean**, **median**,
   **sum**, **min**, **max**) and a name, or keep the automatic one, such as `mean(hqcr, hqtr, hqpr)` for the three
   `spoqc_*_mean` scores. **Add metric** opens its histogram; afterwards it is in the metric box like any other metric
@@ -224,25 +272,55 @@ Without any link the panel is hidden.
   boxes if it is only 0/1, and the combined exclusion. A cell missing any input (no value, or the column is missing
   in its section) gets no value and is never excluded by the combined metric. Combined metrics are stored in this
   browser (local storage) and come back after a reload; delete them in the same dialog.
-- **Highlight**: the union of all rules is drawn in magenta, filled, in every panel that is drawn. It is its own
-  `Cells` layer in the layer controller (the one without a colour square), so its eye and opacity slider hide or
-  fade it.
-- **Counts**: `excluded n/N` after each section's title, and in the bubble tooltips. Writing the decision to a file
+- **Default view**: the first histogram is the predefined combined metric `mean(hqcr, hqtr, hqpr)` (mean of
+  `spoqc_hqcr_mean`, `spoqc_hqtr_mean` and `spoqc_hqpr_mean`), excluding nobody until you move its threshold. It is
+  defined in `config.json` under `qc_viewer` (written by `build_vitessce.py`; the viewer has the same defaults built
+  in for configs without it), not in local storage. If no section has these columns, the first histogram is
+  `transcript_counts`.
+- **Sections without values**: a section that has no values at all for a shown histogram's metric (for example
+  SpoQC columns not yet written into its SpatialData) is not tested by that histogram. Its **cells kept**, **% kept**,
+  **% excluded** and **section score** are then *no value* rather than "nothing excluded": `excluded –/N (no …)` on
+  hover, left out of charts that use them (listed under the chart as **No value, not shown**, click to select), and
+  sorted last.
+- **Colours**: every histogram has its own colour (a colour-blind friendly palette by default; change it in the
+  histogram's settings with the swatches or the colour picker). Its excluded bars are filled with that colour, and
+  the cells it excludes are drawn in the same colour in every section. A cell excluded by several histograms takes the
+  colour of the active histogram (the one adjusted or clicked last), otherwise of the first one in the list that
+  excludes it. The highlight is the **Excluded cells** card in the layer controller, where its eye and opacity
+  slider hide or fade it.
+- **Counts**: `excluded n/N` when hovering a section, and in the bubble tooltips. Writing the decision to a file
   is not part of this version yet.
 - **Sections charts** (under the histograms): bubble charts with one bubble per section. **+ / −** add or remove
   charts; each has its own **x**, **y** and **colour**:
-  - x and y: **cells kept**, **% excluded**, the **median** or **mean** of any per-cell metric over the section's kept
-    cells (combined metrics included), or a per-section value from `section_ranking.csv`. Default: x = cells kept
-    (log scale), y = median of the metric of the histogram used last.
-  - colour: a sample metadata column as categories (default: the current **Group by**), or any of the numeric values
-    above as a colour scale, or none.
+  - x and y: picked from the same two-level list as the sort. **Per section**: the **section score**, **cells**,
+    **cells kept**, **% excluded** and the columns of `section_ranking.csv`. **Per cell (aggregate)**: any per-cell
+    metric (combined metrics included) with an aggregation over the section's kept cells: **median**, **mean**,
+    **min** or **max**. Default first chart: x = **% excluded**, y = median of `mean(hqcr, hqtr, hqpr)` over the kept
+    cells (from `config.json` `qc_viewer.charts`); **+** adds x = cells kept (log scale), y = median of the metric of
+    the histogram used last. A section with no value on x or y is not drawn; it is listed under the chart.
+  - colour: any of the values above as a colour scale (default: the **section score**, scaled over the scores that
+    occur), a sample metadata column as categories, or none.
   - Size is always the number of cells: a grey ring with the area of the section's original cell count and a coloured
     bubble inside it with the area of the kept cells (same scale), so sections that lose many cells get a thick ring.
   - Axis and colour ranges are fixed (from the original counts, 0–100 %, the 1st–99th percentile of all cells, or the
     range over sections), so bubbles move only because of the rules, live while you drag.
-  - Hover a bubble for the section, its group values, cells kept n/N (x% excluded), its x, y and colour values and
-    how many cells each active rule removes in that section. Click it to scroll to the section's panel (its group is
+  - Hover a bubble for the section, its group values, cells kept n/N (x% excluded), its x, y and colour values, the
+    section score with R and Q, and how many cells each active rule removes in that section. Click it to scroll to the section's panel (its group is
     opened, and the panel loads and flashes).
+  - **Thresholds.** Each chart can have an **x** and a **y threshold**: press on the x axis (below the plot) or the
+    y axis (left of it) to place one, drag the dashed line to move it, or switch it on and type the value in the
+    chart's settings (**threshold**, then the value). Switching it off keeps the value for next time; changing the
+    axis removes it. The value is shown on the line and the bad side is lightly shaded red. Which side is bad:
+    - cells, cells kept, % kept, section score: below the line; % excluded: above;
+    - `section_ranking.csv` columns with a known direction: the bad end of that metric;
+    - per-cell metrics aggregated per section: that metric's histogram (exclude below → below is bad, exclude above
+      → above is bad). Without a one-directional histogram, below is bad by default, and a **bad: below ⇅** toggle
+      in the settings flips it.
+    Sections on the bad side of **any** threshold of any chart get a **red frame** in the grid and a red ring in the
+    charts; hovering the section (or its bubble) names the threshold(s) it fails, e.g. `fails chart 1: cells kept <
+    20,000`. Frames follow the thresholds and histogram rules live. Sections without a value never fail. Thresholds
+    use the per-section values only, so they cost nothing per cell. Dragging a threshold on an axis that follows the
+    last histogram fixes that axis to the metric it shows. Thresholds are not saved yet.
   - Bubbles are small and slightly transparent and get smaller with more sections. Counts are redrawn every frame;
     medians and means are shared by all charts and recomputed at most every 150 ms (each section's cells are sorted
     by a metric once, then the median is found by walking that order past the excluded cells).
@@ -250,7 +328,8 @@ Without any link the panel is hidden.
 
 **How it is fast.** Thresholds are applied to typed arrays in the page, and the histogram and counts update every
 frame. The excluded cells reach Vitessce as a cell set per section (`additionalObsSets` of an extra segmentation
-channel, set by a hidden plugin view). Vitessce rebuilds a section's colour texture on every change (about 0.4 µs per
+channel, set by a hidden plugin view): one set per histogram, in its colour, with every excluded cell in exactly one
+set. Vitessce rebuilds a section's colour texture on every change (about 0.4 µs per
 cell), so changed sections are sent a slice per frame (about 100k cells), round-robin, and the histogram stays smooth
 while the panels catch up. Sections whose panel isn't drawn cost nothing until it is. Vitessce draws cells that belong to no set in grey, so the page patches that one line of the
 bitmask shader when it is compiled: in cell-set mode, cells without a set stay transparent. If a Vitessce update
@@ -263,49 +342,154 @@ are drawn (at most 14, because browsers allow about 16 WebGL contexts per page);
 for every section, drawn or not. It writes after React has run all effects of the current commit (a microtask), because
 Vitessce puts the config into its store in an effect of its grid that runs after the effects of the views inside it.
 
-## Custom QC score
+## Layers
 
-Press **Custom score…** in the sort panel. It starts with one metric:
+The left sidebar is Vitessce's own layer controller (`layerControllerBeta`). Its settings are shared by all sections,
+and changing them only redraws the sections (nothing reloads).
 
-1. Choose the metric from the dropdown.
-2. Enter a weight. Weights can be any numbers of 0 or more. Each metric's share of the total is shown next to its weight, so weights of 1 and 1 give 50% and 50%.
-3. Choose whether **High** or **Low** is good. Known metrics start with the usual direction, which you can change. Others, such as cell count or your own columns, must be set by hand.
-4. Press **+** under the last metric to add another, or the bin icon to remove one. Each metric can be used once.
+**From the exports (default).** The panels draw the build's three ready-made OME-TIFFs per section, every 4th pixel
+at 0.85 µm: `<uid>_img.ome.tif` (card `morphology_focus`, channel 0, contrast pooled over all sections by the build),
+`<uid>_seg.ome.tif` (the cells: **Cells** outlines and **Excluded cells**) and `<uid>_qc.ome.tif` (card **SpoQC
+quality maps (export)**: Pixel, Transcript and Cell quality as channels). These are the quickest to load (see
+[Loading speed](#loading-speed)). The per-cell tables (`obs`) for Filter cells and the metric colouring are always read
+from each section's SpatialData.
 
-Each metric is min-max normalized across sections, so the best section gets 1 and the worst gets 0:
+Visible at start: the morphology and the cells. The SpoQC maps start hidden and are **not loaded** until switched on:
+Vitessce loads every layer of a config, visible or not, so hidden layers are left out of the panels' configs. Switch a
+map on with the card's eye or by ticking one of its channels (Pixel, Transcript or Cell quality): ticking a channel of
+a hidden card switches the card on too. Switching a card on or off reloads the panels once with the new set of layers;
+colours, contrast and opacity only redraw.
+
+**From the SpatialData (`?source=spatialdata`).** With `viewer.html?source=spatialdata` every **image** and every
+**label** element of the sections' SpatialData objects gets a card, read straight from `data/sdata/<uid>` (the link
+made by `scripts/link_spatialdata.py`) with Vitessce's SpatialData loaders (`image.spatialdata.zarr`,
+`labels.spatialdata.zarr`), read-only, or from the rechunked cache where it has them. Which elements a section has
+comes from its description, `data/sdata/<uid>.repr.json` (written by the same script, see
+[Section info](#section-info)); the cards are the union over all sections, and a section without an element just
+doesn't draw it. Image cards are titled by the element name (`morphology_focus`, `morphology_mip`, `he_image`,
+`spoqc_maps`, …); label cards by obs type (`Cells` for `cell_labels`, otherwise the element name). Only
+`morphology_focus` and the cells start visible. The exports stand in where the SpatialData lacks an element.
+
+- **Cells** (`cell_labels`): the outlines. Its colour encoding (Vitessce's channel menu, or the **Colour by** control
+  at the end of the card) switches between a static colour and **colouring every cell by a per-cell metric**, like
+  plotting the metric in space. Pick the metric (any numeric obs column, combined metrics included), the colour map
+  (viridis, plasma, jet, greys) and the range (**from** / **to**, **full** = the metric's range over all cells). Cells
+  outside the range take the end colours; cells without a value are not drawn. A legend sits in the card and at the
+  bottom left of the grid. The scale is the same in every section, so colours can be compared between sections.
+- **Excluded cells**: the cells the Filter cells histograms exclude, in each histogram's colour, on the same label
+  image. Hide it to see the metric colours unmixed.
+- **SpoQC quality maps (export)**: `<uid>_qc.ome.tif`, probability 0–1 stored as 0–65535, one channel per map.
+- **With `?source=spatialdata`**, the SpoQC pipeline's own elements once it writes them into the SpatialData: the image
+  `spoqc_maps` (channels `hqpr_<staining>`, `hqtr`, `hqcr`; uint8, 0–254 = probability 0–1, 255 = no data) and the
+  masks `spoqc_mask_*` as label cards. Until a section has `spoqc_maps`, its `<uid>_qc.ome.tif` is shown instead.
+  No-data pixels (255) of `spoqc_maps` are not drawn (transparent): the image shader skips a pixel whose raw value is
+  255 in a channel whose contrast window ends at 254, the default window of these maps (moving the window's upper end
+  turns this off).
+
+Coordinates are SpatialData pixels (the `global` coordinate system); the exports are scaled by 4/0.85 onto that grid.
+Vitessce's scale bar assumes 1 unit = 1 µm, so with Xenium's 0.2125 µm pixels it reads about 4.7× too long.
+
+### Loading speed
+
+Measured headless (Chromium on a Mac GPU, data on a cluster through an SSH tunnel, 12 sections in view, then one
+panel zoomed in with 8 Ctrl-wheel steps):
+
+| | overview: images drawn | overview: cell tables loaded | downloaded (images + labels) | one panel zoomed in |
+|---|---|---|---|---|
+| `viewer.html` (exports, default) | 5.8 s | 16.6 s | 12.5 MB | 1.6 s, 4.4 MB |
+| `viewer.html?source=spatialdata` (with the cache) | 16.5–16.8 s | 34.1–34.5 s | 74.9 MB | 2.1–2.3 s, 3.8 MB |
+
+The cell tables (`obs`, 15.7 MB for 44 sections) come on top in both modes; the panels show a spinner until their
+section's table is read. Without the cache, zoomed-in panels in `?source=spatialdata` mode download whole 4096 × 4096
+chunks from the SpatialData (about 4.5 s and 73 MB for the same zoom).
+
+**The rechunked cache (only with `?source=spatialdata`).** Xenium SpatialData stores images and labels in 4096 × 4096 chunks (32 MB raw
+per chunk for uint16 morphology, 64 MB for uint32 labels), so a panel at medium or close zoom downloads tens of MB for
+a small view. `scripts/cache_spatialdata.py` writes, per section, a read-only copy of every image and label element
+with chunks larger than 512 in y/x into `data/cache/<uid>.zarr`, with 512 × 512 chunks and otherwise identical (zarr
+v3, the same pyramid levels, dtype, codec and metadata), plus `data/cache/<uid>.json` listing the copied elements
+(written once each is complete, after a spot check against the source). The viewer reads an element from the cache
+when it is listed there, else from the SpatialData; tables (`obs`) are always read from the SpatialData. Elements that
+are already chunked at 512 or less (e.g. the SpoQC maps and masks written by spatialaxe) are not copied. Re-run it
+after the SpatialData gains new big-chunked elements; elements already listed are skipped (`--force` rewrites them).
+
+```bash
+sbatch -a 0-$(( $(tail -n +2 samplesheet.csv | wc -l) - 1 )) -p <partition> \
+  --export=ALL,SHEET=$PWD/samplesheet.csv,CACHE_DIR=$PWD/data/cache,IMG=/path/to/spatialdata.img scripts/slurm/cache_array.sbatch
+```
+
+The cache takes about as much disk as the copied elements in the SpatialData (zstd, same compression).
+
+How the metric colouring works: the Cells channel uses Vitessce's own colour map mode. Its values come from an in-page
+loader that reads them from the obs columns the filter already loaded, so nothing extra is downloaded, and only while
+colouring by a metric. Vitessce scales each section's values to that section's own min–max with 8 bits; the loader
+therefore stores codes on one scale for all sections (the metric's range over all cells), so the colour range only
+changes shader settings and needs no reload. The **Colour by** control is a hidden plugin view of the controller that
+draws into the Cells card, so it changes the controller's own state like its other controls.
+
+## Section info
+
+The **(i)** button in the toolbar shows and hides the **Section info** pane below Control biological signal. It shows
+the selected section's SpatialData path and its `print(sdata)`. Select a section by clicking it or its bubble; the
+pane only closes with **(i)**. Drag the divider above it to change its height; it scrolls on its own.
+
+The description is made once, read-only, when the SpatialData is linked: `scripts/link_spatialdata.py` opens each
+SpatialData with `spatialdata.read_zarr` (lazily: no image, label or point data is read; point counts come from the
+parquet metadata) and writes `data/sdata/<uid>.repr.json` next to the link, never into the SpatialData. The viewer
+also uses it to know each section's images and labels (see [Layers](#layers)). It needs the `spatialdata` package (in
+the SpoQC container); without it only the links are made (`--no-describe` skips it). In a container with numba, set a
+writable `NUMBA_CACHE_DIR` (e.g. `/tmp/numba`).
+
+## Sorting and the section score
+
+**Sort** (toolbar) has one metric picker and a direction, nothing else. The picker has two levels, the same as in
+the bubble charts:
+
+- **Per section**: values that exist once per section and are used as they are: the **section score**, **cells**,
+  **cells kept**, **% excluded**, and every numeric column of `section_ranking.csv` (e.g. `qc_score_mean_rank`).
+- **Per cell (aggregate)**: any per-cell metric of the cell tables, including combined metrics, reduced to one value
+  per section over its kept cells. Picking one shows a second dropdown for the aggregation: **median** (default),
+  **mean**, **min** or **max**. *metric used last* follows the histogram you adjusted last.
+
+The direction buttons are **↓ Ascending** and **↑ Descending**. Sections without a value go last. A sort that
+depends on the thresholds (cells kept, % excluded, section score, aggregations) re-sorts once you stop adjusting
+them (after 0.4 s), so panels don't jump while you drag. The default is `qc_score_mean_rank`, descending.
+
+### Section score
+
+Every section gets a score, always available as a sort key and in the bubble charts, and updated with the thresholds:
 
 ```
-high is good:  scaled = (value - min) / (max - min)
-low is good:   scaled = (max - value) / (max - min)
+score = ½ · R + ½ · Q
 
-share = weight / sum of all weights
-score = sum over selected metrics of (share × scaled)
+R = cells kept / all cells of the section                                   (0..1)
+Q = mean over the one-directional histograms of
+      mean over ALL cells of the section of the normalised value (NaN ignored)
+normalised value (over all cells of all sections):
+  exclude below → (v − min) / (max − min)     higher is better
+  exclude above → (max − v) / (max − min)     lower is better
 ```
 
-The score runs from 0 to 1 and **higher is better**, which is the opposite of `qc_score_mean_rank`. A metric with the same value in every section contributes 0. A section missing a selected metric gets `n/a` and is ranked last.
-
-The ranking list updates as you edit, and the grid doesn't change until you press **Apply order to panels**. The score is then available as `Custom QC score` in the metric dropdown until the page is reloaded.
-
-Because the scaling is relative to the sections in the table, a score is only comparable within one set of sections.
-
-### Saving and comparing scores
-
-Next to the **+** are two more buttons:
-
-- **Save** asks for a name and stores the score in your browser, so it's still there after a reload. Saved scores belong to this browser and this set of sections, and aren't shared with other people. Saving a changed score under a new name keeps the original as a separate version.
-- **Compare** lets you pick two scores: any saved score, or the current one, which doesn't have to be saved. The two rankings appear side by side, with an arrow from each section on the left to its place on the right. The arrows are green for sections that move up, red for down, and grey for no change. If you compare the current score, the rankings and arrows update as you edit it.
-
-`< name >` next to the heading switches between versions. A `.` after the name, as in `< name . >`, means the version has changes that aren't saved. Each version keeps its unsaved changes while you switch.
+- Only histograms with **exclude below** or **exclude above** count; **both** and tick boxes don't, because they
+  don't say which end is better. A metric shown in two histograms counts once.
+- Q uses **all** cells of the section, not only the kept ones: R already accounts for the removed cells, and Q then
+  doesn't change while a threshold moves, only when a histogram is added, removed or changes direction.
+- Without a one-directional histogram (or when a section has no values for them) Q is undefined and **score = R**;
+  the tooltip says so.
+- min and max are the plain minimum and maximum over all cells, so a few extreme cells squeeze the other values
+  together (e.g. `transcript_counts` runs to 7708, so a typical section has Q ≈ 0.1). Compare scores within one set
+  of sections and one set of histograms.
+- Hover a bubble for R, Q (with each metric's part) and the score.
 
 ## Marker gene layer
 
-The export bins each gene's transcripts (quality value of at least 20) onto the image grid and smooths them slightly, one channel per gene, in `<uid>_genes.ome.tif`. They appear as a separate **Marker genes** layer in the layer controller.
+The export bins each gene's transcripts (quality value of at least 20) onto the image grid and smooths them slightly, one channel per gene, in `<uid>_genes.ome.tif`. They appear as a **Marker genes** card in the layer controller (scaled onto the SpatialData's pixel grid like the other exports).
 
 | Preset channels | Other channels in the file |
 |---|---|
 | EPCAM (epithelial), KRT5 (basal), CD3E (T cells), CD68 (macrophages), ACTA2 (smooth muscle), PECAM1 (endothelial) | MS4A1 (B cells), ESR1, PGR, ERBB2, MKI67, GATA3 |
 
-Viv draws at most 6 channels per image layer. To see a gene that isn't preset, choose it from a channel's dropdown in the **Marker genes** layer, then lower that channel's upper contrast slider, because Vitessce resets it to the full range. To see the markers clearly in the overview, hide the **Cells** and **Morphology and H&E** layers with their eye icons. Channel intensities show relative transcript density, and each gene's contrast is shared across sections.
+Viv draws at most 6 channels per image layer. To see a gene that isn't preset, choose it from a channel's dropdown in the **Marker genes** card (or **ADD CHANNEL**), then adjust that channel's contrast slider. To see the markers clearly in the overview, hide the **Cells** and **morphology_focus** cards. Channel intensities show relative transcript density, and each gene's contrast is shared across sections.
 
 ## Input files
 
@@ -319,7 +503,7 @@ One row per section. See [`examples/section_ranking.csv`](examples/section_ranki
 | `uid` | yes | File prefix of the section's OME-TIFFs |
 | `qc_score_mean_rank` | yes | Composite score, where higher is worse. Sets the initial worst-to-best order |
 | `pct_cells_flagged` | no | Percentage of failing cells, available as a sort metric |
-| any other numeric column | no | Appears in the sort panel automatically |
+| any other numeric column | no | Appears in the Sort and chart pickers automatically |
 | any text column, e.g. `tissue`, `treatment`, `date` | no | Sample metadata, offered under **Group by** |
 
 Values must not contain commas, because the viewer uses a simple CSV parser.
@@ -336,6 +520,7 @@ Values must not contain commas, because the viewer uses a simple CSV parser.
 | Panels per row | the slider in the viewer; range and default in `MIN_COLUMNS`, `MAX_COLUMNS`, `DEFAULT_COLUMNS` in `viewer/viewer.html` |
 | Panels drawn at the same time | `MAX_LIVE` in `viewer/viewer.html` |
 | Metric labels, decimals, default good direction | `KNOWN_METRICS` in `viewer/viewer.html` |
+| First histograms, predefined combined metrics, first charts | `qc_viewer` in `config.json` (`cfg["qc_viewer"]` in `build_vitessce.py`; built-in fallback `VIEW_DEFAULTS` in `viewer/viewer.html`) |
 
 `export_vitessce.py` assumes Xenium data with an H&E image. View units are micrometres because the OME-TIFFs set their physical pixel size, so a target of 500/500 centres a 1 mm crop. If you change the crop size, update `CAMERA` to match.
 
@@ -343,11 +528,11 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 
 ## How it works
 
-**Shared controller.** One `layerControllerBeta` view and all spatial views are linked with meta coordination. Each dataset's files get `coordinationValues.fileUid` set to `image` or `segmentation`, so one layer definition matches every dataset.
+**Shared controller.** One `layerControllerBeta` view and all spatial views are linked with meta coordination. `viewer.html` rebuilds the datasets and layers when it loads (from the exports, or with `?source=spatialdata` from the SpatialData descriptions): every file gets `coordinationValues.fileUid` set to its element name (`morphology_focus`, `labels/cell_labels`, …), so one layer definition matches every dataset.
 
 **Independent cameras.** Each panel gets its own coordination scope for `spatialTargetX`, `spatialTargetY` and `spatialZoom`.
 
-**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and one more for the layer controller. A panel is mounted only while it is near the visible part of the page, with at most 14 at once (`MAX_LIVE`). When it scrolls away it is unmounted, its WebGL context is released straight away (browsers otherwise keep it until garbage collection), and its camera is remembered. Vitessce doesn't report pan and zoom through `onConfigChange`, so another invisible plugin view (`CameraReport`) reads each panel's camera with `useCoordination`. Layer changes in the controller (visibility, colors, contrast, opacity) are copied into the running panels without reloading them: each panel's config has small invisible plugin views (`LayerSync`) that set the same values in that panel's Vitessce state, so the panel only redraws. A plugin view can be linked to one scope per setting, so there is one `LayerSync` view per scope name. Their grid items are hidden with CSS (`:has(.qc-hidden-view)`), so they don't cover the image or catch the mouse. Changes to the layer structure, such as adding a channel, still remount the panels. While it starts up, the controller reports its settings several times, so the panels are drawn only once it has been quiet for 1.5 s.
+**One Vitessce instance per panel.** Browsers allow only about 16 WebGL contexts per page, and each spatial panel needs one, so a single Vitessce grid with more than about 15 sections goes blank. `viewer.html` therefore splits `config.json` when it loads: one small Vitessce instance per section (its dataset, its camera and the shared layer settings) and the layer controller edits the shared layer settings. A panel is mounted only while it is near the visible part of the page, with at most 14 at once (`MAX_LIVE`). When it scrolls away it is unmounted, its WebGL context is released straight away (browsers otherwise keep it until garbage collection), and its camera is remembered. Vitessce doesn't report pan and zoom through `onConfigChange`, so another invisible plugin view (`CameraReport`) reads each panel's camera with `useCoordination`. Layer changes in the layer controller (visibility, colors, contrast, opacity, the metric colouring) are copied into the running panels without reloading them: each panel's config has small invisible plugin views (`LayerSync`) that set the same values in that panel's Vitessce state, so the panel only redraws. A plugin view can be linked to one scope per setting, so there is one `LayerSync` view per scope name. Their grid items are hidden with CSS (`:has(.qc-hidden-view)`), so they don't cover the image or catch the mouse. Changes to the layer structure (adding a channel with **ADD CHANNEL**, or switching a card's eye on or off, which adds or removes that layer) remount the panels. Vitessce's controller adds layers of its own (`init_…` scopes) for its files once their metadata arrives; those are dropped, so they don't remount the panels.
 
 **Sort panel.** vitessce.io can't host custom controls, so `viewer.html` embeds the Vitessce React component and adds the sort panel and grid around it. A re-sort only reorders the panels on the page, so nothing reloads.
 
