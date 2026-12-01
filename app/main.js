@@ -273,8 +273,9 @@ const gpu = (() => {
       float st = texture(u_stateTex, v_state).r * 255.0;
       vec3 col = base;
       if (st < 254.5) {                                           // 255 = no cells in this pixel
-        vec3 c = mix(vec3(0.62), vec3(0.95, 0.16, 0.13), st / 254.0); // grey = all kept, red = all excluded
-        col = mix(base, c, 0.78);
+        float share = st / 254.0;                                 // grey = all kept, red = all excluded
+        vec3 c = mix(vec3(0.62), vec3(0.95, 0.16, 0.13), share);
+        col = mix(base, c, 0.30 + 0.55 * sqrt(share));            // kept cells: a light tint over the preview
       }
       o = vec4(col, 1.0);
     }`;
@@ -555,7 +556,7 @@ function drawBubbles() {
   if (bub.width !== Math.round(W * dpr)) bub.width = Math.round(W * dpr);
   bub.height = Math.round(H * dpr);
   const g = bub.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const pad = { l: 34, r: 8, t: 8, b: 18 }, pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const pad = { l: 44, r: 16, t: 8, b: 18 }, pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
   const metric = S.hists[0]?.metric;
   $('bubbleY').textContent = metric ? `y: median ${metric} (kept cells)` : '';
   g.strokeStyle = '#333'; g.strokeRect(pad.l, pad.t, pw, ph);
