@@ -1,0 +1,9 @@
+# Multi-section QC viewer: what sets it apart
+
+1. **All sections at once.** Every section is on one screen, for an overview of the whole dataset.
+2. **Instant feedback.** A threshold change shows at once in every section and in the other charts (bubble charts, histograms).
+3. **Instant sorting.** Sections reorder immediately by any metric.
+4. **Scales up.** The design handles bigger and more sections, ready for Atera-sized data.
+5. **Hands off for detail.** For a closer look, a section opens in a detailed viewer (e.g. napari, MERFISHeyes).
+6. **Easy to reach for humans and agents.** It runs in the browser, for now.
+7. **Easy to annotate.** The design makes it simple to annotate sections.
