@@ -41,6 +41,7 @@ Tables
           }
           attribute "summary" on uns/qc_viewer (JSON, one request per section at start-up):
             {version, n_buckets, missing, n_cells, grid, image,
+             um_per_px,                                          # µm per image pixel, for the scale bar
              preview: {path, size: 128, extent},                 # exact extent the preview covers
              metrics: {<metric>: {scale, min, max, n_missing}}}  # no edges or counts
 ```
