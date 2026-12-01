@@ -12,7 +12,8 @@ Goal: all sections at once, near-instant thresholds, ready for ~1M cells per sec
 
 ## 2. Metric buckets
 
-- Each QC metric is split into **1,000 fixed buckets**. The edges are the same in every section: global min/max over all sections, linear for metrics in [0, 1], log for open-ended metrics (counts, areas).
+- Each QC metric is split into **1,000 fixed buckets**. The edges are the same in every section: global min/max over all sections.
+- **Scale:** linear for bounded metrics (all values within [0, 1], or `pct_*` within [0, 100]) and for metrics with negative values; log1p for open-ended metrics (counts, areas, …).
 - Values outside the range go into the first or last bucket. Missing values (NaN) get bucket 65535 and are never thresholded.
 - Only the finest level is stored. Coarser levels (10 or 100 buckets) are sums.
 - Thresholds snap to bucket edges. An exact threshold can be added later by checking raw values in the one boundary bucket only.
@@ -32,10 +33,16 @@ Tables
     uns:  qc_viewer = {
             version, n_buckets: 1000, missing: 65535,
             grid:    {size: 1024, extent: [x0, y0, x1, y1]},     # in image pixel space
+            metric_names: [<metric>, ...],                       # zarr v3 groups can't be listed over HTTP
             metrics: {<metric>: {scale, min, max,
                                  edges:  float32[1001],
-                                 counts: uint32[1000]}}          # histogram of this section
+                                 counts: uint32[1000],           # histogram of this section
+                                 n_missing}}                     # cells without a value (bucket 65535)
           }
+          attribute "summary" on uns/qc_viewer (JSON, one request per section at start-up):
+            {version, n_buckets, missing, n_cells, grid, image,
+             preview: {path, size: 128, extent},                 # exact extent the preview covers
+             metrics: {<metric>: {scale, min, max, n_missing}}}  # no edges or counts
 ```
 
 - Per-cell data goes in `obs`, because each obs column is its own zarr array and loads lazily. Not `obsm`: a cells × metrics matrix is chunked by rows.
