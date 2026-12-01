@@ -137,7 +137,9 @@ def centroids_px(sd: Path, img):
     to_global = ngff_matrix(gl[:1])
     m = np.linalg.inv(image_to_global(sd, img)) @ to_global
     xy = zarr.open_array(sd / "tables/table/obsm/spatial", mode="r")[:].astype(np.float64)
-    return xy @ m[:2, :2].T + m[:2, 2]
+    # obsm["spatial"] is in µm (Xenium), so one image pixel is 1 / (the linear scale of m) µm.
+    um_per_px = 1 / np.sqrt(abs(np.linalg.det(m[:2, :2])))
+    return xy @ m[:2, :2].T + m[:2, 2], float(um_per_px)
 
 
 def square_extent(xy):
@@ -275,7 +277,7 @@ def write_array(group, name, data, attrs):
 def process(sd: Path, stats, args):
     order, cands = numeric_candidates(sd)
     img = image_element(sd)
-    xy = centroids_px(sd, img)
+    xy, um_per_px = centroids_px(sd, img)
     extent = square_extent(xy)
     keys = cell_keys(xy, extent)
     values = {c: read_column(sd, c) for c in cands if c in stats}
@@ -295,7 +297,7 @@ def process(sd: Path, stats, args):
     prev, level, lvl_scale, covered = preview(sd, img, extent)
     n = len(keys)
     pix = np.bincount(keys >> 6, minlength=PREVIEW * PREVIEW)
-    log(f"{sd.name}: {n} cells, image {img} (preview from level {level}, {lvl_scale:.1f} px), extent "
+    log(f"{sd.name}: {n} cells, {um_per_px:.4f} µm/px, image {img} (preview from level {level}, {lvl_scale:.1f} px), extent "
         f"{[round(v) for v in extent]}, {len(metrics)} metrics, occupied 128² pixels {int((pix > 0).sum())}, "
         f"max cells per 128² pixel {int(pix.max())}")
     if args.preview_png:
@@ -321,7 +323,7 @@ def process(sd: Path, stats, args):
     log(f"  backup in {dest}")
     added = [f"tables/table/obs/{c}" for c in new_cols] + ["tables/table/uns/qc_viewer", "images/viewer_preview"]
     try:
-        write_all(sd, keys, values, metrics, bucket_cols, extent, covered, img, prev, n, order, new_cols)
+        write_all(sd, keys, values, metrics, bucket_cols, extent, covered, img, prev, n, order, new_cols, um_per_px)
     except BaseException:
         rollback(sd, dest, added)
         raise
@@ -365,7 +367,7 @@ def undo(sd: Path, backups: Path):
     log(f"{sd.name}: undone ({len(added_cols)} columns, uns/qc_viewer, viewer_preview moved to {out}; metadata restored)")
 
 
-def write_all(sd, keys, values, metrics, bucket_cols, extent, covered, img, prev, n, order, new_cols):
+def write_all(sd, keys, values, metrics, bucket_cols, extent, covered, img, prev, n, order, new_cols, um_per_px):
     # Without the consolidated metadata (zarr refuses to edit a store opened through it); it is rebuilt at the end.
     # The new arrays and groups come first; the obs column list (which makes them part of the table) and the
     # consolidated metadata are switched last.
@@ -384,7 +386,7 @@ def write_all(sd, keys, values, metrics, bucket_cols, extent, covered, img, prev
            "metrics": {c: {k: (np.float64(v) if k in ("min", "max") else v) for k, v in m.items()} for c, m in metrics.items()}}
     ad.io.write_elem(root["tables/table/uns"], "qc_viewer", uns)
     summary = {"version": VERSION, "n_buckets": N_BUCKETS, "missing": MISSING, "n_cells": n,
-               "grid": {"size": GRID, "extent": extent}, "image": img,
+               "grid": {"size": GRID, "extent": extent}, "image": img, "um_per_px": um_per_px,
                "preview": {"path": "images/viewer_preview/0", "size": PREVIEW, "extent": covered},
                "metrics": {c: {"scale": m["scale"], "min": m["min"], "max": m["max"], "n_missing": m["n_missing"]}
                            for c, m in metrics.items()}}
