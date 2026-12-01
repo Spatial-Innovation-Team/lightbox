@@ -3,6 +3,7 @@
 All sections on one canvas, thresholds that redraw near-instantly, charts and sorting from precomputed counts.
 
 ![44 sections, cells with mean(hqcr, hqtr, hqpr) below 0.56 in red](../docs/app.png)
+
 Goals: [SPECS.md](../SPECS.md). Data layout: [DATA_SPECS.md](../DATA_SPECS.md).
 
 ## Run
