@@ -21,7 +21,12 @@ with table.obs as parquet and table.uns as JSON. After writing, every other pre-
 unchanged (size and mtime; the JSON metadata by content).
 
 Metrics: numeric obs columns (int/float) except ids, coordinates, z_level, 0/1 flags and columns constant over all
-sections. Scale: linear when all values lie within [0, 1] or some are negative, otherwise log1p.
+sections. Scale: linear for bounded metrics (all values within [0, 1], or pct_* within [0, 100]) and for metrics with
+negative values, otherwise log1p.
+
+--undo NAME ... takes this script's additions out of those sections again (moved into their latest backup folder,
+never deleted) and restores the two metadata files from that backup; only if the section is exactly in the state
+this script left it in.
 """
 import argparse, datetime, hashlib, json, os, re, shutil, sys
 from pathlib import Path
@@ -158,8 +163,12 @@ def cell_keys(xy, extent):
 
 
 # ---- buckets ----------------------------------------------------------------------------------------------------
-def metric_scale(lo, hi):
-    return "linear" if (lo >= 0 and hi <= 1) or lo < 0 else "log1p"
+def metric_scale(name, lo, hi):
+    """linear for bounded metrics (all values within [0, 1], or pct_* within [0, 100]) and for metrics with negative
+    values; log1p for open-ended ones (counts, areas, ...)."""
+    if lo < 0 or (lo >= 0 and hi <= 1) or (name.startswith("pct_") and lo >= 0 and hi <= 100):
+        return "linear"
+    return "log1p"
 
 
 def edges_of(scale, lo, hi):
@@ -276,7 +285,7 @@ def process(sd: Path, stats, args):
     metrics, bucket_cols = {}, {}
     for c, v in values.items():
         s = stats[c]
-        scale = metric_scale(s["min"], s["max"])
+        scale = metric_scale(c, s["min"], s["max"])
         e = edges_of(scale, s["min"], s["max"])
         b = buckets(v, e)
         counts = np.bincount(b[b != MISSING], minlength=N_BUCKETS).astype(np.uint32)
@@ -330,6 +339,30 @@ def rollback(sd: Path, dest: Path, added):
     for rel in ALLOWED_CHANGES:
         shutil.copy2(dest / rel, sd / rel)
     log(f"  ROLLED BACK: new paths moved to {out}, metadata restored")
+
+
+def undo(sd: Path, backups: Path):
+    dest = sorted(d for d in backups.iterdir() if (d / "table.obs.parquet").exists())[-1]
+    old = json.loads((dest / "tables/table/obs/zarr.json").read_text())["attributes"]["column-order"]
+    now = json.loads((sd / "tables/table/obs/zarr.json").read_text())["attributes"]["column-order"]
+    added_cols = now[len(old):]
+    if now[:len(old)] != old or not added_cols or not all(
+            c == "viewer_cell_key" or c == COMBINED[0] or c.endswith("__bucket") for c in added_cols):
+        raise RuntimeError(f"{sd.name}: obs is not in the state this script left it in; not undone")
+    before = manifest(sd)
+    added = [f"tables/table/obs/{c}" for c in added_cols] + ["tables/table/uns/qc_viewer", "images/viewer_preview"]
+    out = dest / "undone"
+    for rel in added:
+        if (sd / rel).exists():
+            (out / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(sd / rel), str(out / rel))
+    for rel in ALLOWED_CHANGES:
+        shutil.copy2(dest / rel, sd / rel)
+    after = manifest(sd)
+    changed = [p for p, v in after.items() if p not in ALLOWED_CHANGES and before.get(p) != v]
+    if changed:
+        raise RuntimeError(f"{sd.name}: unexpected changes {changed[:5]}")
+    log(f"{sd.name}: undone ({len(added_cols)} columns, uns/qc_viewer, viewer_preview moved to {out}; metadata restored)")
 
 
 def write_all(sd, keys, values, metrics, bucket_cols, extent, covered, img, prev, n, order, new_cols):
@@ -403,7 +436,13 @@ def main():
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--preview-png", help="also save each preview as a PNG here")
     p.add_argument("--stats", help="cache the global stats in this JSON (reused if it exists)")
+    p.add_argument("--undo", nargs="*", help="undo this script's additions in these sections (see above)")
     args = p.parse_args()
+    if args.undo:
+        for sd in args.sdata:
+            if sd.name in args.undo:
+                undo(sd, Path(args.backup_dir) / sd.name)
+        return
     paths = [s.resolve() if not s.is_symlink() else s for s in args.sdata]
     if args.stats and Path(args.stats).exists():
         stats = json.loads(Path(args.stats).read_text())
@@ -413,7 +452,7 @@ def main():
             Path(args.stats).write_text(json.dumps(stats, indent=1))
     log(f"{len(stats)} metrics over {len(paths)} sections")
     for c, s in sorted(stats.items()):
-        print(f"  {c:40s} {metric_scale(s['min'], s['max']):6s} [{s['min']:.4g}, {s['max']:.4g}] in {s['sections']} sections")
+        print(f"  {c:40s} {metric_scale(c, s['min'], s['max']):6s} [{s['min']:.4g}, {s['max']:.4g}] in {s['sections']} sections")
     failed = []
     for sd in paths:
         if args.only and sd.name not in args.only:
@@ -423,6 +462,7 @@ def main():
         except Exception as err:
             failed.append(sd.name)
             log(f"FAILED {sd.name}: {err}")
+            break  # stop at the first failure (that section is rolled back); fix, then run the rest
     sys.exit(1 if failed else 0)
 
 
