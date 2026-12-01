@@ -1,0 +1,60 @@
+# Multi-section QC viewer: data structures
+
+How the viewer data is precomputed, stored in each SpatialData, and used in the browser.
+Goal: all sections at once, near-instant thresholds, ready for ~1M cells per section (see [SPECS.md](SPECS.md)).
+
+## 1. Cells and pixels
+
+- **Each cell belongs to exactly one pixel: the pixel that contains its centroid** (from `obsm["spatial"]`). No cell is split over several pixels (#19).
+- The pixel is stored as a Z-curve (Morton) key on a 1024×1024 grid over the section extent. Coarser grids come from the same key: 512² = `key >> 2`, 128² = `key >> 6`.
+- Every section is drawn as a square tile of the same size, with a scale bar. The overview uses the 128×128 grid.
+- Pixel colour = share of excluded cells in that pixel (grey = all kept, red = all excluded). Pixels without cells are empty.
+
+## 2. Metric buckets
+
+- Each QC metric is split into **1,000 fixed buckets**. The edges are the same in every section: global min/max over all sections, linear for metrics in [0, 1], log for open-ended metrics (counts, areas).
+- Values outside the range go into the first or last bucket. Missing values (NaN) get bucket 65535 and are never thresholded.
+- Only the finest level is stored. Coarser levels (10 or 100 buckets) are sums.
+- Thresholds snap to bucket edges. An exact threshold can be added later by checking raw values in the one boundary bucket only.
+- The combined score `spoqc_mean_hqcr_hqtr_hqpr` is precomputed as a normal metric.
+
+## 3. What is precomputed in the SpatialData
+
+Written once on the cluster, add-only, with obs and uns backed up first. Raw QC values stay unchanged.
+
+```
+Images
+  viewer_preview                       128×128 tissue preview
+Tables
+  'table'
+    obs:  viewer_cell_key              uint32   pixel of each cell (centroid, 1024² Z-curve)
+          <metric>__bucket             uint16   bucket of each cell, per metric
+    uns:  qc_viewer = {
+            version, n_buckets: 1000, missing: 65535,
+            grid:    {size: 1024, extent: [x0, y0, x1, y1]},     # in image pixel space
+            metrics: {<metric>: {scale, min, max,
+                                 edges:  float32[1001],
+                                 counts: uint32[1000]}}          # histogram of this section
+          }
+```
+
+- Per-cell data goes in `obs`, because each obs column is its own zarr array and loads lazily. Not `obsm`: a cells × metrics matrix is chunked by rows.
+- SpatialData without these parts: see #18.
+
+## 4. Built in the browser (not stored)
+
+| Built when | What | Size per 1M cells |
+|---|---|---|
+| section loads | `pixel[i]` from `viewer_cell_key`; cells grouped by pixel; `n_cells` per pixel | 4 MB |
+| metric selected | `bucket[i]`, then counting sort → `starts[1001]` + `order[n]` | 2 + 4 MB |
+| thresholds | `fail[i]`: number of rules a cell fails; `n_excl` per pixel | 1 MB |
+
+- Charts (histograms, medians, % excluded, section sorting) are drawn from the stored `counts`, before any cell data is loaded.
+- Cell data loads per section, visible sections first, and can be dropped again (least recently used).
+
+## 5. Thresholds
+
+- A threshold is a rule: `{metric, range, sections: "all" | [list]}`. The UI offers only "all" for now; all data stays per section so subsets need no rebuild.
+- Moving a threshold only visits cells in the crossed buckets: update `fail[i]`; if a cell becomes excluded or kept, update `n_excl[pixel[i]]`; recolour and upload only the changed pixels.
+- Adding a section to a rule applies the rule to that section once; removing it undoes it there.
+- Histogram of a subset of sections = sum of their `counts`.
