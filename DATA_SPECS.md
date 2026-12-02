@@ -19,6 +19,7 @@ What a SpatialData must already contain before `scripts/precompute_viewer.py` wo
 | SpoQC maps (optional) | `images/spoqc_maps`, uint8, channels in the order hqpr, hqtr, hqcr | 0–254 = probability, 255 = no data. |
 | SpoQC masks (optional) | `labels/spoqc_mask*` | Value > 0 = inside the mask. |
 
+- **Samplesheet:** the dataset is a CSV with the required columns `id` (unique section name, used everywhere) and `path` (the SpatialData folder), plus any optional metadata columns. `scripts/build_app.py` reads it, and its path is the dataset's reference. See [app/README.md](app/README.md#input-a-samplesheet).
 - **All sections in one run:** the bucket edges come from the global min/max over all given sections, so run the script on the whole set (or reuse its `--stats` file).
 - **Once per section:** a section that already has the viewer parts is refused. `--undo` moves them into the backup again.
 

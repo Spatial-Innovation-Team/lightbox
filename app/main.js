@@ -51,7 +51,7 @@ const limit = limiter(12);
 const S = {
   sections: [], metricNames: [], edges: new Map(), scales: new Map(),
   hists: [], sort: { key: 'name', dir: 'asc' }, cols: 6, selected: null, hover: null,
-  show: { dapi: true, cells: true }, layer: null,
+  show: { dapi: true, cells: true }, layer: null, dataset: { samplesheet: null, columns: [] },
 };
 let nextHistId = 0;
 
@@ -622,6 +622,15 @@ function renderInfo() {
   const lines = [s.name, `${count(s.n)} cells · excluded ${count(e.n)}${e.exact ? '' : ' (at least)'} (${e.n == null ? '–' : (100 * e.n / s.n).toFixed(1)}%)`,
                  s.umPerPx ? `${s.umPerPx.toFixed(4)} µm per image pixel` : '', s.path || ''];
   for (const t of lines.filter(Boolean)) { const d = document.createElement('div'); d.textContent = t; if (t !== s.name) d.className = 'muted'; box.append(d); }
+  // the samplesheet's extra columns, in its column order (none are hard-coded)
+  const cols = S.dataset.columns.length ? S.dataset.columns : Object.keys(s.meta);
+  if (cols.length) {
+    const tbl = document.createElement('table'); tbl.className = 'meta';
+    for (const c of cols) {
+      const tr = tbl.insertRow(); tr.insertCell().textContent = c; tr.insertCell().textContent = s.meta[c] ?? '';
+    }
+    box.append(tbl);
+  }
   const cmd = `python -c "import spatialdata as sd, napari_spatialdata as ns; ns.Interactive(sd.read_zarr('${s.path || s.base}'))"`;
   const code = document.createElement('code'); code.textContent = cmd;
   const btn = document.createElement('button'); btn.textContent = 'Copy "open in napari" command';
@@ -705,9 +714,12 @@ function memory() {
 
 // ---- start -------------------------------------------------------------------------------------------------------
 async function start() {
-  const list = await (await fetch('sections.json')).json();
+  // sections.json from scripts/build_app.py: {samplesheet, columns, sections: [{id, name, path, meta}]} (or a plain list)
+  const doc = await (await fetch('sections.json')).json();
+  const list = Array.isArray(doc) ? doc : doc.sections;
+  S.dataset = { samplesheet: doc.samplesheet || null, columns: doc.columns || [] };
   S.sections = list.map((d, k) => ({
-    slot: k, id: d.id, name: d.name || d.id, path: d.path, base: new URL(`sdata/${encodeURIComponent(d.id)}/`, location.href).href,
+    slot: k, id: d.id, name: d.name || d.id, path: d.path, meta: d.meta || {}, base: new URL(`sdata/${encodeURIComponent(d.id)}/`, location.href).href,
     ready: false, metrics: new Map(), keptList: [], counts: new Map(), dirty: [], dirtyFlag: new Uint8Array(TILE * TILE), layerCache: new Map(),
   }));
   gpu.init(S.sections.length);
