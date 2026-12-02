@@ -56,6 +56,7 @@ const S = {
   hists: [], sort: { key: 'name', dir: 'asc' }, cols: 6, selected: null, hover: null,
   show: { dapi: true, cells: true }, layer: null, dataset: { samplesheet: null, columns: [] },
   segMode: false, bestOnly: false, best: new Set(), score: { by: 'pct_kept', metric: null },
+  chartBest: 'colour', // bubble chart option "Best": colour | remove | none
   sel: new Set(), anchor: null,                  // selected tiles (click, Shift-click range, Cmd/Ctrl-click toggle)
   group: [], groups: null, collapsed: new Set(),  // group levels, e.g. ['tissue', 'decision']; view state "group"
 };
@@ -695,17 +696,24 @@ function drawBubbles() {
   g.fillText(fmt(edgeValue(metric, N_BUCKETS)), pad.l - 3, pad.t + 4); g.fillText(fmt(edgeValue(metric, 0)), pad.l - 3, pad.t + ph - 4);
   const maxN = Math.max(1, ...S.sections.map(s => s.n || 0)), rMax = Math.max(5, Math.min(14, 80 / Math.sqrt(S.sections.length || 1)));
   bubbles = [];
-  const inOrder = new Set(order); // with "best only", only the displayed segmentations (so only those can be picked)
+  // chart option "Best" (several segmentations per section): colour = the best segmentation of each section in a
+  // highlight colour, the others muted; remove = only the best one's bubble; none = all bubbles alike. Only displayed
+  // tiles can be picked (with "best only" on, a muted non-best bubble isn't clickable).
+  const mode = S.segMode ? S.chartBest : 'none', inOrder = new Set(order);
+  const hasBest = new Set([...S.best].map(s => s.object)), isBest = s => S.best.has(s) || !hasBest.has(s.object);
   for (const s of S.sections) {
-    if (!s.ready || !metric || !inOrder.has(s)) continue;
+    if (!s.ready || !metric || (mode === 'remove' && !isBest(s))) continue;
     const e = sectionExcluded(s), kc = keptCounts(s, metric), mb = kc && medianBucket(kc);
     if (mb == null || e.n == null) continue;
-    bubbles.push({ s, x: pad.l + (e.n / s.n) * pw, y: pad.t + ph - ((mb + 0.5) / N_BUCKETS) * ph, r: Math.max(2, Math.sqrt(s.n / maxN) * rMax), exact: e.exact, mb, pct: 100 * e.n / s.n });
+    bubbles.push({ s, x: pad.l + (e.n / s.n) * pw, y: pad.t + ph - ((mb + 0.5) / N_BUCKETS) * ph, r: Math.max(2, Math.sqrt(s.n / maxN) * rMax), exact: e.exact, mb, pct: 100 * e.n / s.n,
+                   muted: mode === 'colour' && !isBest(s), pickable: inOrder.has(s) });
   }
-  for (const b of bubbles.sort((a, c) => c.r - a.r)) {
+  // muted ones first (underneath), then by size
+  for (const b of bubbles.sort((a, c) => (c.muted - a.muted) || (c.r - a.r))) {
     g.beginPath(); g.arc(b.x, b.y, b.r, 0, 2 * Math.PI);
-    const bc = bubbleGroupColor(b.s) || '#5fd0c0';
-    if (b.exact) { g.globalAlpha = 0.75; g.fillStyle = bc; g.fill(); g.globalAlpha = 1; } else { g.strokeStyle = bc; g.lineWidth = 1; g.stroke(); }
+    const bc = b.muted ? '#5a5a5a' : bubbleGroupColor(b.s) || (mode === 'colour' ? '#3ff0d8' : '#5fd0c0');
+    const alpha = b.muted ? 0.45 : 0.8;
+    if (b.exact) { g.globalAlpha = alpha; g.fillStyle = bc; g.fill(); g.globalAlpha = 1; } else { g.strokeStyle = bc; g.lineWidth = 1; g.stroke(); }
   }
   for (const b of bubbles) { // rings on top: every selected tile (magenta), the hovered one (white)
     if (S.sel.has(b.s)) { g.strokeStyle = '#ff7bff'; g.lineWidth = 2; g.beginPath(); g.arc(b.x, b.y, b.r + 3, 0, 2 * Math.PI); g.stroke(); }
@@ -714,16 +722,18 @@ function drawBubbles() {
 // legend of the bubble colours (first group level)
 let legendKey = '';
 function renderBubbleLegend() {
-  const tops = (S.groups || []).filter(g => g.depth === 0), key = S.group[0] + '|' + tops.map(g => g.value).join('|');
+  const tops = (S.groups || []).filter(g => g.depth === 0), mode = S.segMode ? S.chartBest : 'none';
+  const key = S.group[0] + '|' + tops.map(g => g.value).join('|') + '|' + mode;
   if (key === legendKey) return; legendKey = key;
   const box = $('bubbleLegend'); box.textContent = '';
-  if (!S.group.length) return;
-  tops.forEach((g, k) => { const sp = document.createElement('span'); sp.innerHTML = '<b>●</b> '; sp.firstChild.style.color = GROUP_COLORS[k % GROUP_COLORS.length]; sp.append(g.value); box.append(sp); });
+  const item = (color, text) => { const sp = document.createElement('span'); sp.innerHTML = '<b>●</b> '; sp.firstChild.style.color = color; sp.append(text); box.append(sp); };
+  if (S.group.length) tops.forEach((g, k) => item(GROUP_COLORS[k % GROUP_COLORS.length], g.value));
+  if (mode === 'colour') { if (!S.group.length) item('#3ff0d8', 'best segmentation'); item('#5a5a5a', 'other segmentations'); }
 }
 function bubbleAt(ev) {
   const r = bub.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
   let best = null, bd = Infinity;
-  for (const b of bubbles) { const d = Math.hypot(b.x - x, b.y - y) - Math.max(b.r, 4); if (d < bd) { bd = d; best = b; } }
+  for (const b of bubbles) { if (!b.pickable) continue; const d = Math.hypot(b.x - x, b.y - y) - Math.max(b.r, 4); if (d < bd) { bd = d; best = b; } }
   return bd <= 2 ? best : null;
 }
 const tip = $('tip');
@@ -1178,12 +1188,15 @@ function writeURL() {
   const u = new URL(location.href);
   if (S.group.length) u.searchParams.set('group', S.group.join(',')); else u.searchParams.delete('group');
   u.searchParams.set('cols', S.cols);
+  if (S.chartBest !== 'colour') u.searchParams.set('chart_best', S.chartBest); else u.searchParams.delete('chart_best');
   history.replaceState(null, '', u);
 }
 function readURL() {
   const u = new URL(location.href), g = u.searchParams.get('group'), c = Number(u.searchParams.get('cols'));
   if (g) S.group = g.split(',').filter(Boolean);
   if (c >= 1 && c <= 16) S.cols = c;
+  const cb = u.searchParams.get('chart_best');
+  if (['colour', 'remove', 'none'].includes(cb)) S.chartBest = cb;
 }
 // bubble colour by the first group level (as in v0.1.0)
 const GROUP_COLORS = ['#5fd0c0', '#E69F00', '#56B4E9', '#CC79A7', '#F0E442', '#0072B2', '#D55E00', '#009E73', '#b0b0b0'];
@@ -1195,6 +1208,8 @@ function bubbleGroupColor(s) {
   return k < 0 ? '#666' : GROUP_COLORS[k % GROUP_COLORS.length];
 }
 $('decDownload').onclick = downloadDecisions;
+$('chartBest').onchange = ev => { S.chartBest = ev.target.value; writeURL(); schedule(); };
+window.qcView.chartBest = v => { if (v) { S.chartBest = v; $('chartBest').value = v; writeURL(); schedule(); } return S.chartBest; };
 window.qcView.decisions = () => ({ rows: D.rows.map(r => ({ ...r })), status: D.status, csv: toCSV() });
 window.qcView.groups = () => (S.groups || []).map(g => ({ key: g.key, depth: g.depth, title: g.title, tiles: (g.tiles || []).map(s => s.id), collapsed: S.collapsed.has(g.key), y: g.wy == null ? null : g.wy - cam.y }));
 window.qcView.selection = () => [...S.sel].map(s => s.id);
@@ -1263,7 +1278,7 @@ async function start() {
   }
   gpu.init(S.sections.length);
   S.cols = Math.min(16, Math.max(2, Math.round(Math.sqrt(S.sections.length * stageSize().width / stageSize().height))));
-  readURL();
+  readURL(); $('chartBest').value = S.chartBest;
   S.hists.push({ id: nextHistId++, metric: DEFAULT_METRIC, lo: 0, hi: N_BUCKETS, level: 100, sections: 'all', color: HIST_COLORS[0] });
   applySort(); fit(); layout();
   $('status').textContent = `Loading ${S.sections.length} sections…`;
