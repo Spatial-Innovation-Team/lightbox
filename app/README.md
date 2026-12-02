@@ -1,4 +1,8 @@
-# Multi-section QC viewer (WebGL, no Vitessce)
+<img src="../docs/logo/lightbox-icon.svg" alt="" width="40" align="left">
+
+# Lightbox
+
+The multi-section QC viewer (WebGL, no Vitessce).
 
 All sections on one canvas, thresholds that redraw near-instantly, charts and sorting from precomputed counts.
 

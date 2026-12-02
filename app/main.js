@@ -1,4 +1,4 @@
-// Multi-section QC viewer without Vitessce: one WebGL2 canvas for all sections, charts from the stored counts, and
+// Lightbox, the multi-section QC viewer (without Vitessce): one WebGL2 canvas for all sections, charts from the stored counts, and
 // thresholds that only touch the cells in the crossed buckets. Data layout: DATA_SPECS.md; goals: SPECS.md.
 // Every layer of a section (DAPI, threshold colours, SpoQC maps and masks) is ONE 128x128 grid over the same square
 // extent, so the layers always line up. Zoom works like a photos app: + / − change the tiles per row and the same
@@ -1286,9 +1286,7 @@ async function start() {
   if (S.segMode) {
     S.sort = { key: 'score', dir: 'desc' }; $('sortDir').textContent = '↑';
     document.body.classList.add('seg');
-    document.title = 'Segmentations QC';
     for (const h of document.querySelectorAll('#side h2')) h.textContent = h.textContent.replace(/^Sections$/, 'Segmentations').replace(/^Selected section$/, 'Selected segmentation');
-    $('side').querySelector('h1').textContent = 'Segmentations QC';
   }
   gpu.init(S.sections.length);
   S.cols = Math.min(16, Math.max(2, Math.round(Math.sqrt(S.sections.length * stageSize().width / stageSize().height))));

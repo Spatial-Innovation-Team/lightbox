@@ -1,4 +1,4 @@
-# Multi-section QC viewer: access API
+# Lightbox: access API
 
 How humans and agents read and change what the viewer shows, and how annotations are saved.
 Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point 7: easy to annotate; point 8: model and agent agnostic).

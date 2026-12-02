@@ -1,4 +1,4 @@
-# Multi-section QC viewer: data structures
+# Lightbox: data structures
 
 How the viewer data is precomputed, stored in each SpatialData, and used in the browser.
 Goal: all sections at once, near-instant thresholds, ready for ~1M cells per section (see [SPECS.md](SPECS.md)).
