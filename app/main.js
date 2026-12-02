@@ -61,7 +61,7 @@ const S = {
   group: [], groups: null, collapsed: new Set(),  // group levels, e.g. ['tissue', 'decision']; view state "group"
 };
 let nextHistId = 0;
-const isCounted = s => !S.counted || S.counted.has(s); // does this tile count in the charts (see applySort)
+// the best segmentation of each section (S.bestTiles, recomputed live in applySort); used by the charts' Best options
 
 // Morton index -> row-major index for 128² tiles; and for any level.
 const compact = v => { v &= 0x55555555; v = (v | (v >>> 1)) & 0x33333333; v = (v | (v >>> 2)) & 0x0f0f0f0f; v = (v | (v >>> 4)) & 0x00ff00ff; return (v | (v >>> 8)) & 0x0000ffff; };
@@ -278,12 +278,15 @@ function applySort() {
     return dir * (x - y) || a.name.localeCompare(b.name);
   });
   const full = order;
-  // "best only": only the displayed (best) segmentation of each section counts in the charts (histograms, % excluded,
-  // totals, bubbles). best follows the scores live (this runs every animation frame while a threshold moves); the
-  // charts just sum the per-section 1000-bucket counts of the counted tiles, so a change of best swaps that section's
-  // contribution without any cell-level work. Thresholds -> scores -> best -> counted tiles; the charts never feed back.
-  if (S.segMode && S.bestOnly) order = order.filter(s => S.best.has(s) || !S.sections.some(x => x.object === s.object && S.best.has(x)));
-  S.counted = S.segMode && S.bestOnly ? new Set(order) : null;
+  // best = the highest-scoring segmentation of each section (a section without scores: all its tiles), recomputed
+  // live (every animation frame while a threshold moves). The toolbar switch "best only" only decides which tiles are
+  // SHOWN. Each histogram (rule.best) and the bubble chart (chartBest) have their own Best option for what they COUNT;
+  // a histogram with "remove others" sums the stored per-section 1000-bucket counts of the best tiles only, so a change
+  // of best swaps that section's contribution without cell-level work. Thresholds -> scores -> best -> what counts;
+  // the charts never feed back into the thresholds.
+  const withBest = new Set([...S.best].map(s => s.object));
+  S.bestTiles = new Set(S.sections.filter(s => S.best.has(s) || !withBest.has(s.object)));
+  if (S.segMode && S.bestOnly) order = order.filter(s => S.bestTiles.has(s));
   S.groups = S.group.length ? buildGroups(full, order) : null;
   // the selection holds displayed tiles only (a tile hidden by "best only" can't be selected or decided)
   const inOrder = new Set(order);
@@ -579,7 +582,7 @@ function drawSegLabel(s, x, y, w, e) {
 // ---- histograms ----------------------------------------------------------------------------------------------------
 function addHist(metric) {
   const used = new Set(S.hists.map(h => h.color));
-  const h = { id: nextHistId++, metric, lo: 0, hi: N_BUCKETS, level: 100, sections: 'all', color: HIST_COLORS.find(c => !used.has(c)) || HIST_COLORS[0] };
+  const h = { id: nextHistId++, metric, lo: 0, hi: N_BUCKETS, level: 100, sections: 'all', best: 'none', color: HIST_COLORS.find(c => !used.has(c)) || HIST_COLORS[0] };
   S.hists.push(h);
   renderHistCards();
   ensureCounts(metric).then(() => { schedule(); return loadMetric(metric); });
@@ -615,6 +618,14 @@ function renderHistCards() {
     const cv = document.createElement('canvas'); cv.height = 110; cv.setAttribute('aria-label', `Histogram of ${h.metric}`);
     const foot = document.createElement('div'); foot.className = 'hist-foot';
     card.append(head, cv, foot); box.append(card);
+    if (S.segMode) { // Best: which segmentations this histogram counts (none = all; remove others = only the best one per section)
+      const row = document.createElement('div'); row.className = 'row hist-best';
+      const lab = document.createElement('span'); lab.className = 'muted'; lab.textContent = 'Best';
+      const bs = document.createElement('select'); bs.setAttribute('aria-label', 'Which segmentations this histogram counts');
+      bs.add(new Option('none (all segmentations)', 'none', false, h.best !== 'remove')); bs.add(new Option('remove others (best only)', 'remove', false, h.best === 'remove'));
+      bs.onchange = () => { h.best = bs.value; schedule(); };
+      row.append(lab, bs); card.append(row);
+    }
     h.canvas = cv; h.foot = foot;
     histInteraction(h, cv);
   }
@@ -647,8 +658,9 @@ function drawHist(h) {
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const all = new Float64Array(N_BUCKETS), kept = new Float64Array(N_BUCKETS);
   let exclByRule = 0, cellsWithValue = 0;
+  const onlyBest = S.segMode && h.best === 'remove';
   for (const s of S.sections) {
-    if (!isCounted(s)) continue;
+    if (onlyBest && !S.bestTiles?.has(s)) continue; // Best: remove others
     const c = s.counts.get(h.metric); if (!c) continue;
     for (let b = 0; b < N_BUCKETS; b++) all[b] += c[b];
     const k = keptCounts(s, h.metric); for (let b = 0; b < N_BUCKETS; b++) kept[b] += k[b];
@@ -963,7 +975,7 @@ function makeZip(files) {
 }
 // The current rules in the view-state format ({id, metric, keep: [lo, hi], sections, bars}; null = open end) and as text.
 function currentRules() {
-  const rules = S.hists.map((h, k) => ({ id: `r${k + 1}`, metric: h.metric, keep: [h.lo > 0 ? edgeValue(h.metric, h.lo) : null, h.hi < N_BUCKETS ? edgeValue(h.metric, h.hi) : null], sections: h.sections, bars: h.level }));
+  const rules = S.hists.map((h, k) => ({ id: `r${k + 1}`, metric: h.metric, keep: [h.lo > 0 ? edgeValue(h.metric, h.lo) : null, h.hi < N_BUCKETS ? edgeValue(h.metric, h.hi) : null], sections: h.sections, bars: h.level, ...(S.segMode ? { best: h.best || 'none' } : {}) }));
   const text = [];
   for (const r of rules) { if (r.keep[0] != null) text.push(`${r.metric} ≥ ${fmt(r.keep[0])}`); if (r.keep[1] != null) text.push(`${r.metric} ≤ ${fmt(r.keep[1])}`); }
   return { rules, text: text.length ? text : ['no thresholds (all cells kept)'] };
@@ -993,7 +1005,7 @@ async function applyRule(tiles) {
   }
   const { rules } = currentRules();
   const content = { version: 1, saved: new Date().toISOString(), dataset: { samplesheet: S.dataset.samplesheet }, rules,
-                    pct_kept: pctKept(S.sections.filter(s => s.ready && isCounted(s))),
+                    pct_kept: pctKept(S.sections.filter(s => s.ready)),
                     sections: Object.fromEntries([...pairs].map(([id, segs]) => [id, Object.fromEntries([...segs].map(g => [g, pctKept(tiles.filter(s => s.object === id && segName(s) === g))]))])) };
   decisionsChanged();
   D.filters[file] = content;
@@ -1213,7 +1225,9 @@ window.qcView.chartBest = v => { if (v) { S.chartBest = v; $('chartBest').value 
 window.qcView.decisions = () => ({ rows: D.rows.map(r => ({ ...r })), status: D.status, csv: toCSV() });
 window.qcView.groups = () => (S.groups || []).map(g => ({ key: g.key, depth: g.depth, title: g.title, tiles: (g.tiles || []).map(s => s.id), collapsed: S.collapsed.has(g.key), y: g.wy == null ? null : g.wy - cam.y }));
 window.qcView.selection = () => [...S.sel].map(s => s.id);
-window.qcView.counted = () => { const c = S.sections.filter(s => s.ready && isCounted(s)); return { ids: c.map(s => s.id), cells: c.reduce((a, s) => a + s.n, 0), bubbles: bubbles.length, summary: summaryText() }; };
+window.qcView.counted = () => ({ shown: order.length, best: S.bestTiles ? S.bestTiles.size : null, bubbles: bubbles.length, summary: summaryText(),
+  hists: S.hists.map(h => ({ metric: h.metric, best: h.best, foot: h.foot?.textContent })) });
+window.qcView.histBest = (k, v) => { const h = S.hists[k]; if (v) { h.best = v; renderHistCards(); } return h.best; };
 window.qcView.reveal = id => { const s = S.sections.find(x => x.id === id); if (s && s.wsize) reveal(s); };
 window.qcView.group = levels => (levels ? setGroup(levels) : [...S.group]);
 
@@ -1235,9 +1249,9 @@ function frame() {
 let infoKey = '';
 function renderInfoCounts() { const e = sectionExcluded(S.selected), k = `${S.selected.id}|${e.n}|${e.exact}`; if (k !== infoKey) { infoKey = k; renderInfo(); } }
 function summaryText() {
-  const ready = S.sections.filter(s => s.ready && isCounted(s)), cells = ready.reduce((a, s) => a + s.n, 0);
+  const ready = S.sections.filter(s => s.ready), cells = ready.reduce((a, s) => a + s.n, 0);
   const excl = ready.reduce((a, s) => a + (sectionExcluded(s).n || 0), 0);
-  if (S.segMode) return `${new Set(S.sections.map(s => s.object)).size} object(s) · ${ready.length}/${S.sections.length} segmentations${S.counted ? ' (best only)' : ''} · ${count(cells)} objects · excluded ${count(excl)} (${cells ? (100 * excl / cells).toFixed(1) : '0.0'}%)`;
+  if (S.segMode) return `${new Set(S.sections.map(s => s.object)).size} object(s) · ${ready.length}/${S.sections.length} segmentations · ${count(cells)} objects · excluded ${count(excl)} (${cells ? (100 * excl / cells).toFixed(1) : '0.0'}%)`;
   return `${ready.length}/${S.sections.length} sections · ${count(cells)} cells · excluded ${count(excl)} (${cells ? (100 * excl / cells).toFixed(1) : '0.0'}%)`;
 }
 function memory() {
@@ -1279,7 +1293,7 @@ async function start() {
   gpu.init(S.sections.length);
   S.cols = Math.min(16, Math.max(2, Math.round(Math.sqrt(S.sections.length * stageSize().width / stageSize().height))));
   readURL(); $('chartBest').value = S.chartBest;
-  S.hists.push({ id: nextHistId++, metric: DEFAULT_METRIC, lo: 0, hi: N_BUCKETS, level: 100, sections: 'all', color: HIST_COLORS[0] });
+  S.hists.push({ id: nextHistId++, metric: DEFAULT_METRIC, lo: 0, hi: N_BUCKETS, level: 100, sections: 'all', best: 'none', color: HIST_COLORS[0] });
   applySort(); fit(); layout();
   $('status').textContent = `Loading ${S.sections.length} sections…`;
   let firstAll = false;

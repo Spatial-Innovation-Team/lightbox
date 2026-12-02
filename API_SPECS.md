@@ -22,7 +22,7 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
   "view":   { "tiles_per_row": 6, "first_visible": "Breast" },
   "layers": { "dapi": true, "excluded": true, "spoqc": null },
   "rules": [
-    { "id": "r1", "metric": "spoqc_mean_hqcr_hqtr_hqpr", "keep": [0.5, null], "sections": "all", "bars": 100 }
+    { "id": "r1", "metric": "spoqc_mean_hqcr_hqtr_hqpr", "keep": [0.5, null], "sections": "all", "bars": 100, "best": "none" }
   ],
   "sort":   { "by": "median", "metric": "spoqc_mean_hqcr_hqtr_hqpr", "dir": "asc" },
   "score":  { "by": "pct_kept", "metric": null },
@@ -39,7 +39,7 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
 | `selected` | one section ID, or `null` |
 | `view` | zoom as tiles per row; scroll as the section at the top (works on any screen size) |
 | `layers.spoqc` | `null`, `"map:<channel>"` or `"mask:<label>"` (one at a time) |
-| `rules` | one rule per histogram. `keep` = the kept range, `null` = open end. A cell is excluded if it fails any rule. `sections`: `"all"` now, a list of section IDs later |
+| `rules` | one rule per histogram. `keep` = the kept range, `null` = open end. A cell is excluded if it fails any rule. `sections`: `"all"` now, a list of section IDs later. `best` (several segmentations per section): which segmentations the histogram counts: `"none"` (default, all) or `"remove"` (only the best segmentation of each section, recomputed live from the section score). The rule itself always applies to every segmentation's cells; `best` only changes what the histogram shows. The toolbar switch "best only" only changes which tiles are shown |
 | `sort.by` | `name`, `cells`, `pct_excluded` or `median` (with `metric`); `dir`: `asc` / `desc` |
 | `score` | section score for ranking and "best only" (several segmentations per object): `by` = `pct_kept` (default), `kept` or `median` (with `metric`, over the kept cells); higher = better |
 | `group` | grouping levels, outermost first: `"decision"` (section level: `done` / `exclude` / `resegment` / `NaN`), `"segmentation"` (one group per segmentation, e.g. cell / nucleus / cellpose), `"id"` (one group per section, all its segmentations together) or samplesheet column names; `[]` = no grouping. In the URL as `?group=segmentation,decision` |
