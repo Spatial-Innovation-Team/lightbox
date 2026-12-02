@@ -76,6 +76,16 @@ Tables
 - SpatialData without these parts: see #18.
 - Start-up reads only `viewer_preview` (16 KB raw per section); a SpoQC map or mask is read only when it is picked.
 
+## 3b. Several segmentations of one object (prototype)
+
+- One table per segmentation, each annotating its own shapes element (e.g. `cell_table` → `cell_circles`, `nucleus_table` → `nucleus_boundaries`). Run `precompute_viewer.py --tables cell_table nucleus_table`.
+- Every table gets its own `viewer_cell_key`, `<metric>__bucket` columns and `uns/qc_viewer`, as in section 3. The summary also has `table`, `region` and, if the table has `uns["segmentation"] = {name, synthetic, description}`, that.
+- **Shared:** the bucket edges, over all tables of all sections (histograms are comparable); per object, one grid extent over the centroids of all its tables, and one set of 128² layers (`viewer_preview`, `viewer_spoqc_*`).
+- The same metric name means the same thing in every table (e.g. `cell_area` = area of the segmented object), so one threshold applies to all segmentations. A metric that a table lacks doesn't filter that table.
+- `build_app.py <site> <samplesheet.csv>` (one row per object) gives one `sections.json` entry per (object, table): `{id: "<id>:<table>", sdata: <id>, table, object: <id>, segmentation, meta}`. The row's extra columns are the metadata of all its tiles.
+- **App:** one tile per entry, labelled with the table name without its suffix (`cell_table` → cell, `cellpose_boundaries` → cellpose) as a pill in the bottom-left corner, one colour per segmentation. All tiles share one grid, filled left to right (tiles per row from +/−); the segmentations of an object needn't stay together. Tiles are sorted by the **section score**, picked in the toolbar: % kept cells (default), number of kept cells, or the median of a metric over the kept cells (`score()` in `app/main.js`; view state `"score": {"by": "pct_kept" | "kept" | "median", "metric"}`). The score, the order and "best only" update live while a threshold is dragged. All panels have the same plain frame, and "best only" hides all but the best of each object.
+- **A section may have only some of the `--tables`** (e.g. cellpose in only some objects).
+
 ## 4. Built in the browser (not stored)
 
 | Built when | What | Size per 1M cells |
