@@ -1,6 +1,26 @@
-# Spatial omics QC viewer for multiple sections
+<p align="center"><img src="docs/logo/lightbox-icon.svg" alt="Lightbox logo: a round tissue section of teal dots with a few red (excluded) dots" width="96"></p>
 
-An interactive [Vitessce](https://vitessce.io) view for comparing the segmentation quality of many tissue sections side by side.
+<h1 align="center">Lightbox</h1>
+
+<p align="center"><b>See all your spatial omics sections at once, set QC thresholds, decide what goes downstream.</b></p>
+
+## What is Lightbox
+
+Lightbox is a light table for spatial omics QC. It lays out every tissue section of a dataset side by side, in one
+browser tab, so you can compare them and pick. You set per-cell QC thresholds (e.g. on the SpoQC quality maps) once
+for all sections, and the excluded cells turn red in every section as you drag. You sort sections by any metric,
+compare several segmentations of the same section, and decide what goes downstream. The data comes straight from each
+section's SpatialData, prepared once by a precompute step, and the input is a simple samplesheet (`id`, `path`).
+
+- **Use it:** [app/README.md](app/README.md) (precompute, build, serve, and how to use the viewer).
+- **What sets it apart:** [SPECS.md](SPECS.md). **Data layout:** [DATA_SPECS.md](DATA_SPECS.md). **Access API:**
+  [API_SPECS.md](API_SPECS.md).
+
+## Legacy viewer: Vitessce (v0.1.0)
+
+Everything below describes the earlier viewer (`viewer/viewer.html`, release v0.1.0): an interactive
+[Vitessce](https://vitessce.io) view for comparing the segmentation quality of many tissue sections side by side.
+It still works and is kept as the legacy viewer; new work goes into Lightbox (`app/`).
 
 ![Xenium sections in a scrolling three-column grid, each showing its SpoQC pixel quality map, with the sort panel and layer controller fixed on the right](docs/viewer.png)
 
