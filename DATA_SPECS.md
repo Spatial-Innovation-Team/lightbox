@@ -7,7 +7,8 @@ Goal: all sections at once, near-instant thresholds, ready for ~1M cells per sec
 
 - **Each cell belongs to exactly one pixel: the pixel that contains its centroid** (from `obsm["spatial"]`). No cell is split over several pixels (#19).
 - The pixel is stored as a Z-curve (Morton) key on a 1024×1024 grid over the section extent. Coarser grids come from the same key: 512² = `key >> 2`, 128² = `key >> 6`.
-- Every section is drawn as a square tile of the same size, with a scale bar. The overview uses the 128×128 grid.
+- **One 128×128 grid per section for ALL layers**: DAPI, the threshold colours (`key >> 6`) and the SpoQC maps and masks. Every layer is built with the same rule as the cell keys (a source pixel belongs to the 128² pixel that contains its centre) over exactly the same square extent, so the layers can never misalign. There are no finer levels.
+- Every section is drawn as a square tile of the same size, with a scale bar. **Zoom works like a photos app:** **+** makes the tiles bigger (fewer per row), **−** smaller (more per row). The same 128² pixels are drawn bigger or smaller, with nearest-neighbour sampling; nothing is reloaded. The grid only scrolls vertically (no horizontal panning).
 - Pixel colour = share of excluded cells in that pixel (grey = all kept, red = all excluded). Pixels without cells are empty.
 
 ## 2. Metric buckets
@@ -24,8 +25,12 @@ Goal: all sections at once, near-instant thresholds, ready for ~1M cells per sec
 Written once on the cluster, add-only, with obs and uns backed up first. Raw QC values stay unchanged.
 
 ```
-Images
-  viewer_preview                       128×128 tissue preview
+Images (all (c, 128, 128) uint8 over exactly the grid extent; same rule as the cell keys)
+  viewer_preview                       DAPI: mean per pixel, contrast 0.5–99.5 %, 0–255
+  viewer_spoqc_maps                    spoqc_maps channels hqpr, hqtr, hqcr: mean of the valid values (0–254 =
+                                       probability × 254), 255 = no data
+  viewer_spoqc_masks                   one channel per spoqc_mask* label: share of mask pixels (value > 0) × 254,
+                                       255 = outside the mask image
 Tables
   'table'
     obs:  viewer_cell_key              uint32   pixel of each cell (centroid, 1024² Z-curve)
@@ -42,12 +47,14 @@ Tables
           attribute "summary" on uns/qc_viewer (JSON, one request per section at start-up):
             {version, n_buckets, missing, n_cells, grid, image,
              um_per_px,                                          # µm per image pixel, for the scale bar
-             preview: {path, size: 128, extent},                 # exact extent the preview covers
+             preview: {path, size: 128, extent},                 # extent = the grid extent
+             layers: {<element>: {path, size: 128, channels, source, values}},  # the three images above
              metrics: {<metric>: {scale, min, max, n_missing}}}  # no edges or counts
 ```
 
 - Per-cell data goes in `obs`, because each obs column is its own zarr array and loads lazily. Not `obsm`: a cells × metrics matrix is chunked by rows.
 - SpatialData without these parts: see #18.
+- Start-up reads only `viewer_preview` (16 KB raw per section); a SpoQC map or mask is read only when it is picked.
 
 ## 4. Built in the browser (not stored)
 
