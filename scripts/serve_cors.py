@@ -7,12 +7,13 @@ through the login node can reach it (other users on the cluster network can then
 
 Decisions endpoint, for a site built by scripts/build_app.py (<site>/sections.json names the samplesheet):
   GET  <site>/api/decisions   decisions.csv next to the samplesheet (204 if there is none yet)
+  GET  <site>/api/decisions.zip   one zip with decisions.csv and filter/*.json (the viewer's Download button)
   POST <site>/api/decisions   JSON {"csv": "id,decision,rule_set\n...", "filters": {"filter/<datetime>.json": {...}}}
        writes the rule files (never overwrites one: 409) and then decisions.csv next to the samplesheet; the previous
        decisions.csv is first copied to decisions_backup/decisions_<datetime>.csv. Nothing else is ever written.
 With --host 0.0.0.0, anyone who can reach the port can also write decisions.
 """
-import argparse, datetime, json, os, re, shutil, threading
+import argparse, datetime, io, json, os, re, shutil, threading, zipfile
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -41,7 +42,7 @@ class Handler(SimpleHTTPRequestHandler):
     def _decisions_dir(self):
         """The folder of the samplesheet named in the site's sections.json (the site = the URL path before api/...)."""
         url = unquote(urlsplit(self.path).path)
-        site = Path(self.translate_path(url[: -len(API)]))
+        site = Path(self.translate_path(url[: url.rindex("/" + API) + 1]))
         doc = json.loads((site / "sections.json").read_text())
         sheet = doc.get("samplesheet") if isinstance(doc, dict) else None
         if not sheet:
@@ -56,8 +57,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _is_api(self):
-        return unquote(urlsplit(self.path).path).endswith("/" + API)
+    def _is_api(self, suffix=""):
+        return unquote(urlsplit(self.path).path).endswith("/" + API + suffix)
 
     def do_POST(self):
         if not self._is_api():
@@ -98,6 +99,18 @@ class Handler(SimpleHTTPRequestHandler):
             self._reply(500, json.dumps({"error": str(err)}))
 
     def do_GET(self):  # minimal single-range support (OME-TIFF tiles are fetched by byte range)
+        if self._is_api(".zip"):  # one zip: decisions.csv + filter/*.json
+            try:
+                d = self._decisions_dir()
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                    if (d / "decisions.csv").exists():
+                        z.write(d / "decisions.csv", "decisions.csv")
+                    for f in sorted((d / "filter").glob("*.json")) if (d / "filter").exists() else []:
+                        z.write(f, f"filter/{f.name}")
+                return self._reply(200, buf.getvalue(), "application/zip")
+            except (OSError, ValueError) as err:
+                return self._reply(500, json.dumps({"error": str(err)}))
         if self._is_api():
             try:
                 f = self._decisions_dir() / "decisions.csv"

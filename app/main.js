@@ -278,6 +278,9 @@ function applySort() {
   const full = order;
   if (S.segMode && S.bestOnly) order = order.filter(s => S.best.has(s) || !S.sections.some(x => x.object === s.object && S.best.has(x)));
   S.groups = S.group.length ? buildGroups(full, order) : null;
+  // the selection holds displayed tiles only (a tile hidden by "best only" can't be selected or decided)
+  const inOrder = new Set(order);
+  if ([...S.sel].some(s => !inOrder.has(s))) { S.sel = new Set([...S.sel].filter(s => inOrder.has(s))); if (S.selected && !inOrder.has(S.selected)) S.selected = [...S.sel].at(-1) || null; renderSelCount(); }
   layout();
 }
 // Re-sorting (and "best only") follows the thresholds LIVE: a threshold move asks for a sort, and the next animation
@@ -688,8 +691,9 @@ function drawBubbles() {
   g.fillText(fmt(edgeValue(metric, N_BUCKETS)), pad.l - 3, pad.t + 4); g.fillText(fmt(edgeValue(metric, 0)), pad.l - 3, pad.t + ph - 4);
   const maxN = Math.max(1, ...S.sections.map(s => s.n || 0)), rMax = Math.max(5, Math.min(14, 80 / Math.sqrt(S.sections.length || 1)));
   bubbles = [];
+  const inOrder = new Set(order); // with "best only", only the displayed segmentations (so only those can be picked)
   for (const s of S.sections) {
-    if (!s.ready || !metric) continue;
+    if (!s.ready || !metric || !inOrder.has(s)) continue;
     const e = sectionExcluded(s), kc = keptCounts(s, metric), mb = kc && medianBucket(kc);
     if (mb == null || e.n == null) continue;
     bubbles.push({ s, x: pad.l + (e.n / s.n) * pw, y: pad.t + ph - ((mb + 0.5) / N_BUCKETS) * ph, r: Math.max(2, Math.sqrt(s.n / maxN) * rMax), exact: e.exact, mb, pct: 100 * e.n / s.n });
@@ -698,7 +702,9 @@ function drawBubbles() {
     g.beginPath(); g.arc(b.x, b.y, b.r, 0, 2 * Math.PI);
     const bc = bubbleGroupColor(b.s) || '#5fd0c0';
     if (b.exact) { g.globalAlpha = 0.75; g.fillStyle = bc; g.fill(); g.globalAlpha = 1; } else { g.strokeStyle = bc; g.lineWidth = 1; g.stroke(); }
-    if (S.selected === b.s || S.hover === b.s) { g.strokeStyle = S.selected === b.s ? '#ff7bff' : '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(b.x, b.y, b.r + 3, 0, 2 * Math.PI); g.stroke(); }
+  }
+  for (const b of bubbles) { // rings on top: every selected tile (magenta), the hovered one (white)
+    if (S.sel.has(b.s) || S.hover === b.s) { g.strokeStyle = S.sel.has(b.s) ? '#ff7bff' : '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(b.x, b.y, b.r + 3, 0, 2 * Math.PI); g.stroke(); }
   }
 }
 // legend of the bubble colours (first group level)
@@ -797,6 +803,7 @@ function renderInfo() {
   // right-click: context menu on the selection (a tile outside the selection is selected first)
   stage.addEventListener('contextmenu', ev => {
     ev.preventDefault();
+    if (ev.ctrlKey && ev.button === 0) return; // macOS turns Ctrl-click into a context menu: keep it a Ctrl-click
     const s = tileAt(ev);
     if (s && !S.sel.has(s)) select(s);
     if (S.sel.size) openMenu(ev.clientX, ev.clientY);
@@ -854,8 +861,14 @@ window.addEventListener('resize', () => layout());
 // One row per decision: id (samplesheet id), decision, rule_set. decision = a segmentation name (goes downstream, with
 // its rule file filter/<datetime>.json), 'exclude', 'resegment', or empty (undecided, NaN). Every samplesheet id has at
 // least one row. Saved through the server (scripts/serve_cors.py, POST api/decisions) after every action.
-const D = { rows: [], ids: [], status: 'not loaded', saved: null };
+const D = { rows: [], ids: [], status: 'not loaded', saved: null, unsaved: false, filters: {} }; // filters: rule files made in this page
 const isDownstream = d => !!d && d !== 'exclude' && d !== 'resegment';
+// section level: done (>= 1 segmentation downstream), exclude, resegment or NaN
+function sectionDecision(id) {
+  const rows = D.rows.filter(r => r.id === id);
+  if (rows.some(r => isDownstream(r.decision))) return 'done';
+  return rows.find(r => r.decision)?.decision || 'NaN';
+}
 const decisionRows = id => { const r = D.rows.filter(x => x.id === id); return r.length ? r : [{ id, decision: '', rule_set: '' }]; };
 function parseCSV(text) {
   const rows = []; let row = [], f = '', q = false;
@@ -898,7 +911,7 @@ async function saveDecisions(filters = {}) {
     try {
       const r = await fetch('api/decisions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csv: toCSV(), filters }) });
       const res = await r.json().catch(() => ({}));
-      if (r.ok) { D.saved = new Date(); D.status = `saved ${D.saved.toLocaleTimeString()} → ${res.decisions}`; renderDecisionStatus(); return true; }
+      if (r.ok) { D.saved = new Date(); D.unsaved = false; D.status = `saved ${D.saved.toLocaleTimeString()} → ${res.decisions}`; renderDecisionStatus(); return true; }
       if (r.status === 409 && Object.keys(filters).length) { // a rule file of that name exists: new name, same content
         const rename = n => n.replace(/\.json$/, `_${attempt + 2}.json`);
         for (const r2 of D.rows) if (filters[r2.rule_set]) r2.rule_set = rename(r2.rule_set);
@@ -906,14 +919,33 @@ async function saveDecisions(filters = {}) {
         continue;
       }
       throw new Error(res.error || r.status);
-    } catch (err) { D.status = `NOT saved (${err.message}); use "Download decisions.csv"`; renderDecisionStatus(); return false; }
+    } catch (err) { D.unsaved = true; D.status = `NOT saved (${err.message}); use Download (top)`; renderDecisionStatus(); return false; }
   }
   return false;
 }
 function renderDecisionStatus() { const el = $('decStatus'); if (el) { el.textContent = D.status; el.className = D.status.startsWith('NOT') || D.status.startsWith('could') ? 'warn' : 'muted'; } }
-function downloadDecisions() {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([toCSV()], { type: 'text/csv' }));
-  a.download = 'decisions.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+// Download: ONE zip with decisions.csv and the filter/*.json rule files. From the server (the saved files) when the
+// last save worked; otherwise built here from the table in the page and the rule files of this session.
+async function downloadDecisions() {
+  let blob = null;
+  if (!D.unsaved) { try { const r = await fetch('api/decisions.zip', { cache: 'no-store' }); if (r.ok) blob = await r.blob(); } catch { /* fall back */ } }
+  if (!blob) blob = makeZip([['decisions.csv', toCSV()], ...Object.entries(D.filters).map(([k, v]) => [k, JSON.stringify(v, null, 1)])]);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'decisions.zip'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// minimal zip writer (stored, no compression)
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for (const [name, text] of files) {
+    const nb = enc.encode(name), db = enc.encode(text); let c = 0xffffffff; for (const x of db) c = CRC[(c ^ x) & 0xff] ^ (c >>> 8); c = (c ^ 0xffffffff) >>> 0;
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint32(14, c, true); h.setUint32(18, db.length, true); h.setUint32(22, db.length, true); h.setUint16(26, nb.length, true);
+    const cd = new DataView(new ArrayBuffer(46)); cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true); cd.setUint32(16, c, true); cd.setUint32(20, db.length, true); cd.setUint32(24, db.length, true); cd.setUint16(28, nb.length, true); cd.setUint32(42, off, true);
+    parts.push(h, nb, db); central.push(cd, nb); off += 30 + nb.length + db.length;
+  }
+  const size = central.reduce((a, x) => a + x.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, size, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...central, end], { type: 'application/zip' });
 }
 // The current rules in the view-state format ({id, metric, keep: [lo, hi], sections, bars}; null = open end) and as text.
 function currentRules() {
@@ -950,6 +982,7 @@ async function applyRule(tiles) {
                     pct_kept: pctKept(S.sections.filter(s => s.ready)),
                     sections: Object.fromEntries([...pairs].map(([id, segs]) => [id, Object.fromEntries([...segs].map(g => [g, pctKept(tiles.filter(s => s.object === id && segName(s) === g))]))])) };
   decisionsChanged();
+  D.filters[file] = content;
   return saveDecisions({ [file]: content });
 }
 // Exclude / Resegment: all of the section's rows become one row (asks first if a non-empty decision would change).
@@ -965,6 +998,18 @@ async function decideSections(tiles, decision) {
   decisionsChanged();
   return saveDecisions();
 }
+// Reset annotations: the selected segmentations go back to undecided. Per tile: its segmentation's row, and the
+// section's exclude / resegment row; a section left without rows gets one NaN row. Asks if a decision is removed.
+async function resetTiles(tiles) {
+  const drop = new Set();
+  for (const s of tiles) for (const r of D.rows) if (r.id === s.object && r.decision && (r.decision === segName(s) || !isDownstream(r.decision))) drop.add(r);
+  if (!drop.size) return true;
+  const byId = new Map(); for (const r of drop) { if (!byId.has(r.id)) byId.set(r.id, []); byId.get(r.id).push(r); }
+  if (!window.confirm(`This removes existing decisions (back to undecided):\n\n${[...byId].map(([id, rows]) => `${id}: ${describe(rows)}`).join('\n')}\n\nContinue?`)) return false;
+  D.rows = D.rows.filter(r => !drop.has(r));
+  decisionsChanged();
+  return saveDecisions();
+}
 function decisionsChanged() { fillUndecided(); if (S.group.length) applySort(); renderInfo(); schedule(); }
 
 // ---- context menu ----
@@ -975,30 +1020,38 @@ function openMenu(x, y) {
   const add = (tag, cls, txt) => { const el = document.createElement(tag); if (cls) el.className = cls; el.textContent = txt; menu.append(el); return el; };
   add('div', 'ctx-head', `${ids.size} section${ids.size === 1 ? '' : 's'} selected${tiles.length !== ids.size ? ` (${tiles.length} tiles)` : ''}`);
   const act = (label, fn) => { const b = add('button', 'ctx-item', label); b.onclick = async () => { closeMenu(); await fn(); }; return b; };
-  act('Apply current rule', () => applyRule(tiles)).dataset.action = 'apply';
-  act('Exclude', () => decideSections(tiles, 'exclude')).dataset.action = 'exclude';
-  act('Resegment', () => decideSections(tiles, 'resegment')).dataset.action = 'resegment';
+  // Annotate ▸ (submenu: Apply current rule / Exclude / Resegment) and Reset annotations
+  const ann = add('div', 'ctx-item ctx-parent', 'Annotate'); ann.dataset.action = 'annotate'; ann.tabIndex = 0;
+  const sub = document.createElement('div'); sub.className = 'ctx-submenu'; ann.append(sub);
+  const subAct = (label, action, fn) => { const b = document.createElement('button'); b.className = 'ctx-item'; b.textContent = label; b.dataset.action = action; b.onclick = async ev => { ev.stopPropagation(); closeMenu(); await fn(); }; sub.append(b); };
+  subAct('Apply current rule', 'apply', () => applyRule(tiles));
+  subAct('Exclude', 'exclude', () => decideSections(tiles, 'exclude'));
+  subAct('Resegment', 'resegment', () => decideSections(tiles, 'resegment'));
+  ann.onclick = () => ann.classList.add('open');
+  act('Reset annotations', () => resetTiles(tiles)).dataset.action = 'reset';
   add('div', 'ctx-sub', 'Current rule');
   for (const r of text) add('div', 'ctx-rule', r);
   add('div', 'ctx-rule', `kept: ${kept == null ? '–' : kept.toFixed(1)} % of cells`);
   menu.style.display = 'block';
   const r = menu.getBoundingClientRect();
   menu.style.left = `${Math.min(x, innerWidth - r.width - 8)}px`; menu.style.top = `${Math.min(y, innerHeight - r.height - 8)}px`;
+  if (Math.min(x, innerWidth - r.width - 8) + r.width + 200 > innerWidth) Object.assign(sub.style, { left: 'auto', right: '100%', marginRight: '4px' });
 }
 function closeMenu() { menu.style.display = 'none'; }
 window.addEventListener('pointerdown', ev => { if (!menu.contains(ev.target)) closeMenu(); });
 $('gl').addEventListener('wheel', closeMenu);
 
 // ---- grouping (as in v0.1.0): one or more levels, each 'decision' or a samplesheet column ----
-// Headers "› tissue: Skin   12 sections", nested levels indented; groups ordered by value (numbers numerically),
-// empty values in '(missing)' at the end. decision: one group per downstream segmentation (showing that segmentation's
-// tile; a section with two downstream segmentations is in both groups, "— ready for downstream"), then resegment,
-// exclude and NaN (showing the section's tiles, after "best only"). Inside a group the current sort order is kept and
-// tiles per row applies per group. Collapsed groups aren't drawn. Counts are sections.
+// Headers show the value and the count ("› Skin   12 sections"), nested levels indented; groups ordered by value
+// (numbers numerically), empty values in '(missing)' at the end. decision is on section level: done (>= 1 segmentation
+// goes downstream), exclude, resegment, NaN; each group shows the sections' displayed tiles (after "best only").
+// Inside a group the current sort order is kept and tiles per row applies per group. Collapsed groups aren't drawn.
 const MISSING_V = '(missing)';
 const isNum = v => v !== '' && v != null && !Number.isNaN(Number(v));
-function groupColumns() { // 'decision' + text columns + numeric columns with <= 12 distinct values that aren't QC metrics
-  const out = ['decision'];
+// 'decision', 'segmentation' (cell / nucleus / cellpose …), 'id' (one group per section) + text columns + numeric
+// columns with <= 12 distinct values that aren't QC metrics
+function groupColumns() {
+  const out = ['decision', 'segmentation', 'id'];
   for (const c of S.dataset.columns) {
     const vals = [...new Set(S.sections.map(s => s.meta[c] ?? '').filter(v => v !== ''))];
     if (!vals.length) continue;
@@ -1007,23 +1060,23 @@ function groupColumns() { // 'decision' + text columns + numeric columns with <=
   }
   return out;
 }
-const DECISION_TAIL = { resegment: 1, exclude: 2, NaN: 3 };
+const DECISION_ORDER = { done: 0, exclude: 1, resegment: 2, NaN: 3 };
 function compareValues(col, a, b) {
   if (a === b) return 0;
-  if (col === 'decision') return (DECISION_TAIL[a] || 0) - (DECISION_TAIL[b] || 0) || a.localeCompare(b);
+  if (col === 'decision') return (DECISION_ORDER[a] ?? 9) - (DECISION_ORDER[b] ?? 9) || a.localeCompare(b);
   if (a === MISSING_V || b === MISSING_V) return a === MISSING_V ? 1 : -1;
   if (isNum(a) && isNum(b)) return Number(a) - Number(b);
   return a.localeCompare(b, undefined, { numeric: true });
 }
 // The value(s) of one section for a column, each with the tiles it shows: [{value, tiles, downstream}].
 function valuesOf(col, item, tilesOf) {
+  if (col === 'id') return [{ value: item.id, tiles: item.tiles }];
+  if (col === 'segmentation') { // one value per segmentation of the section, each with its own tile(s)
+    const by = new Map(); for (const s of item.tiles) { const k = segName(s); if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
+    return by.size ? [...by].map(([value, tiles]) => ({ value, tiles })) : [{ value: MISSING_V, tiles: [] }];
+  }
   if (col !== 'decision') return [{ value: item.tiles[0]?.meta[col] || item.meta[col] || MISSING_V, tiles: item.tiles }];
-  const rows = decisionRows(item.id), down = rows.filter(r => isDownstream(r.decision));
-  if (!down.length) return [{ value: rows[0].decision || 'NaN', tiles: item.tiles }];
-  return down.map(r => {
-    const all = tilesOf.get(item.id), seg = all.filter(s => segName(s) === r.decision);
-    return { value: r.decision, tiles: (seg.length ? seg : all).slice(0, 1), downstream: true };
-  });
+  return [{ value: sectionDecision(item.id), tiles: item.tiles }];
 }
 function buildGroups(full, visible) {
   const rank = new Map(full.map((s, k) => [s, k])), vis = new Set(visible), tilesOf = new Map();
@@ -1033,12 +1086,12 @@ function buildGroups(full, visible) {
   const walk = (items, depth, prefix) => {
     const col = S.group[depth], byVal = new Map();
     for (const it of items) for (const v of valuesOf(col, it, tilesOf)) {
-      if (!byVal.has(v.value)) byVal.set(v.value, { items: [], downstream: v.downstream });
+      if (!byVal.has(v.value)) byVal.set(v.value, { items: [] });
       byVal.get(v.value).items.push({ ...it, tiles: v.tiles });
     }
     for (const value of [...byVal.keys()].sort((a, b) => compareValues(col, a, b))) {
       const g = byVal.get(value), key = `${prefix}${col}=${value}`, n = new Set(g.items.map(i => i.id)).size;
-      const node = { key, depth, col, value, title: `${col}: ${value}   ${n} section${n === 1 ? '' : 's'}${g.downstream ? ' — ready for downstream' : ''}` };
+      const node = { key, depth, col, value, title: `${value}   ${n} section${n === 1 ? '' : 's'}` };
       out.push(node);
       if (depth + 1 < S.group.length) walk(g.items, depth + 1, key + '|');
       else {
@@ -1126,7 +1179,7 @@ const GROUP_COLORS = ['#5fd0c0', '#E69F00', '#56B4E9', '#CC79A7', '#F0E442', '#0
 function bubbleGroupColor(s) {
   if (!S.groups || !S.group.length) return null;
   const col = S.group[0], tops = S.groups.filter(g => g.depth === 0);
-  const v = col === 'decision' ? (decisionRows(s.object).find(r => isDownstream(r.decision))?.decision || decisionRows(s.object)[0].decision || 'NaN') : (s.meta[col] || MISSING_V);
+  const v = col === 'decision' ? sectionDecision(s.object) : col === 'segmentation' ? segName(s) : col === 'id' ? s.object : (s.meta[col] || MISSING_V);
   const k = tops.findIndex(g => g.value === v);
   return k < 0 ? '#666' : GROUP_COLORS[k % GROUP_COLORS.length];
 }
