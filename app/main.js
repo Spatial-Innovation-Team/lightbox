@@ -859,7 +859,7 @@ function renderSortOptions() {
   for (const [v, t] of opts) sel.add(new Option(t, v, false, v === cur));
 }
 $('sortKey').onchange = ev => { S.sort.key = ev.target.value; applySort(); };
-$('sortDir').onclick = () => { S.sort.dir = S.sort.dir === 'asc' ? 'desc' : 'asc'; $('sortDir').textContent = S.sort.dir === 'asc' ? '↓' : '↑'; applySort(); };
+$('sortDir').onclick = () => { S.sort.dir = S.sort.dir === 'asc' ? 'desc' : 'asc'; renderSortDir(); applySort(); };
 // "Section score" picker: % kept, kept cells, median of a metric over the kept cells; custom (later) shown disabled
 function renderScoreOptions() {
   const sel = $('scoreBy'); sel.textContent = '';
@@ -1178,23 +1178,44 @@ function renderGroupPopover() {
   const ex = document.createElement('button'); ex.textContent = 'Expand all'; ex.onclick = () => { S.collapsed.clear(); layout(); };
   const co = document.createElement('button'); co.textContent = 'Collapse all'; co.onclick = () => { S.collapsed = new Set((S.groups || []).map(g => g.key)); layout(); };
   foot.append(add, ex, co); pop.append(foot);
-  $('groupBtn').textContent = S.group.length ? `Group: ${S.group.join(' → ')}` : 'Group';
-  $('groupBtn').title = `Group by: ${S.group.join(' → ') || 'none'}`;
+  updateToolbarTitles();
 }
-// Layers popover (toolbar), like Group
-$('layersBtn').onclick = ev => {
-  const pop = $('layersPop'), open = pop.style.display !== 'block';
-  pop.style.display = open ? 'block' : 'none';
-  if (open) { const r = ev.currentTarget.getBoundingClientRect(); pop.style.left = `${r.left}px`; pop.style.top = `${r.bottom + 6}px`; }
-};
-window.addEventListener('pointerdown', ev => { if (!$('layersPop').contains(ev.target) && ev.target !== $('layersBtn')) $('layersPop').style.display = 'none'; });
-$('groupBtn').onclick = ev => {
-  const pop = $('groupPop'), open = pop.style.display !== 'block';
-  pop.style.display = open ? 'block' : 'none';
-  if (open) { renderGroupPopover(); const r = ev.currentTarget.getBoundingClientRect(); pop.style.left = `${r.left}px`; pop.style.top = `${r.bottom + 6}px`; }
-};
-window.addEventListener('pointerdown', ev => { if (!$('groupPop').contains(ev.target) && ev.target !== $('groupBtn')) $('groupPop').style.display = 'none'; });
-window.addEventListener('keydown', ev => { if (ev.key === 'Escape') { $('groupPop').style.display = 'none'; $('layersPop').style.display = 'none'; closeMenu(); } });
+// ---- toolbar (as in v0.1.0): icon-only pills, each opening a popover; one open at a time; click outside or Esc closes
+function closePops(except) {
+  for (const b of document.querySelectorAll('#toolbar [data-pop]')) {
+    if (b.dataset.pop === except) continue;
+    $(b.dataset.pop).style.display = 'none'; b.setAttribute('aria-expanded', 'false');
+  }
+}
+for (const b of document.querySelectorAll('#toolbar [data-pop]')) {
+  b.onclick = () => {
+    const pop = $(b.dataset.pop), open = pop.style.display !== 'block';
+    closePops(); closeMenu();
+    if (!open) return;
+    if (b.dataset.pop === 'groupPop') renderGroupPopover();
+    pop.style.display = 'block'; b.setAttribute('aria-expanded', 'true');
+    const r = b.getBoundingClientRect();
+    pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8))}px`; pop.style.top = `${r.bottom + 6}px`;
+  };
+}
+window.addEventListener('pointerdown', ev => { if (!ev.target.closest('.pop, #toolbar [data-pop]')) closePops(); });
+window.addEventListener('keydown', ev => { if (ev.key === 'Escape') { closePops(); closeMenu(); } });
+// (i): show or hide the selected-section info in the side panel
+$('infoBtn').onclick = () => { const on = !document.body.classList.toggle('noinfo'); $('infoBtn').setAttribute('aria-pressed', String(on)); updateToolbarTitles(); };
+// Tooltips show the name and the current value (no labels in the bar)
+function updateToolbarTitles() {
+  const sortLabel = $('sortKey').selectedOptions[0]?.textContent || S.sort.key;
+  $('sortBtn').title = `Sort: ${sortLabel} ${S.sort.dir === 'asc' ? '↓' : '↑'}`;
+  $('bestBtn').title = `Best: ${S.bestOnly ? 'best only' : 'all segmentations shown'} · section score: ${scoreName()}`;
+  const layer = $('layerPick').selectedOptions[0]?.textContent || 'none';
+  $('layersBtn').title = `Layers: DAPI ${S.show.dapi ? 'on' : 'off'}, excluded cells ${S.show.cells ? 'on' : 'off'}, SpoQC ${layer}`;
+  $('groupBtn').title = `Group by: ${S.group.join(' → ') || 'none'}`;
+  $('colsPill').title = `Tiles: ${S.cols} per row`;
+  $('bigger').title = `Bigger tiles: ${Math.max(1, S.cols - 1)} per row (+)`; $('bigger').disabled = S.cols <= 1;
+  $('smaller').title = `Smaller tiles: ${Math.min(16, S.cols + 1)} per row (−)`; $('smaller').disabled = S.cols >= 16;
+  $('infoBtn').title = `Selected section info: ${document.body.classList.contains('noinfo') ? 'hidden' : 'shown'}`;
+}
+const renderSortDir = () => { $('sortDir').textContent = S.sort.dir === 'asc' ? '↓ Ascending' : '↑ Descending'; };
 // The grouping (and tiles per row) in the URL: ?group=tissue,decision&cols=4
 function writeURL() {
   const u = new URL(location.href);
@@ -1244,6 +1265,7 @@ function frame() {
   S.hists.forEach(drawHist); drawBubbles(); renderBubbleLegend();
   if (S.selected) renderInfoCounts();
   $('summary').textContent = summaryText();
+  updateToolbarTitles();
   const cbs = afterFrame.splice(0); cbs.forEach(fn => fn());
 }
 let infoKey = '';
@@ -1284,7 +1306,7 @@ async function start() {
   S.segMode = list.some(d => d.segmentation);
   S.sections.forEach(segColor); // one fixed colour per segmentation name, in sections.json order
   if (S.segMode) {
-    S.sort = { key: 'score', dir: 'desc' }; $('sortDir').textContent = '↑';
+    S.sort = { key: 'score', dir: 'desc' }; renderSortDir();
     document.body.classList.add('seg');
     for (const h of document.querySelectorAll('#side h2')) h.textContent = h.textContent.replace(/^Sections$/, 'Segmentations').replace(/^Selected section$/, 'Selected segmentation');
   }
