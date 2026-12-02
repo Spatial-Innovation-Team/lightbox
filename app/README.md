@@ -6,6 +6,28 @@ All sections on one canvas, thresholds that redraw near-instantly, charts and so
 
 Goals: [SPECS.md](../SPECS.md). Data layout: [DATA_SPECS.md](../DATA_SPECS.md).
 
+## Input: a samplesheet
+
+The viewer's input is a CSV samplesheet, one row per section. Only two columns are required:
+
+| Column | Meaning |
+|---|---|
+| `id` | Unique name of the section, used everywhere: tiles, view state, annotations. No `/` or `\`. |
+| `path` | The section's SpatialData folder, absolute or relative to the samplesheet's folder. |
+
+Add as many other columns as you like (e.g. donor, batch, condition). They are kept as per-section metadata and shown
+under *Selected section*; none is hard-coded. The samplesheet's path is the dataset's reference (view state and
+annotations name it).
+
+```
+id,path,experiment,tissue
+Breast,/data/breast/raw_bundle,10x demo,Breast
+Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
+```
+
+[`examples/samplesheet_44.csv`](../examples/samplesheet_44.csv) is the samplesheet of our 44 sections. Its
+`experiment` and `tissue` columns are **only an example** of extra columns; only `id` and `path` are needed.
+
 ## Run
 
 1. Precompute once per section, on the cluster (add-only; backs up obs/uns first):
@@ -19,10 +41,14 @@ Goals: [SPECS.md](../SPECS.md). Data layout: [DATA_SPECS.md](../DATA_SPECS.md).
 2. Install the app next to the data and serve it:
 
    ```
-   python scripts/build_app.py <site_dir> <sdata> [<sdata> ...]
+   python scripts/build_app.py <site_dir> <samplesheet.csv>
    python scripts/serve_cors.py <site_dir> 8798 --host 0.0.0.0
    ```
 
+   `build_app.py` checks the samplesheet and stops with a clear message for: a missing `id` or `path` column, an
+   empty or duplicate id, or a path that doesn't exist. A section without the precomputed viewer data is left out
+   with a message. It links `<site_dir>/sdata/<id>` to each section and writes `sections.json` (the samplesheet
+   path, its extra columns, and per section `{id, path, meta}`).
    Open `http://localhost:8798/index.html` (through an SSH tunnel when it runs on a cluster node).
 
 ## Use
@@ -46,7 +72,8 @@ Goals: [SPECS.md](../SPECS.md). Data layout: [DATA_SPECS.md](../DATA_SPECS.md).
 - **Sections chart:** one bubble per section: x = % excluded, y = median of the first histogram's metric over the kept
   cells, size = cells. Hollow while a section's cell data is still loading (the value is then a lower bound from the
   counts). Click a bubble or a tile to select the section.
-- **Selected section:** cells, excluded cells, µm per pixel, the SpatialData path, and a command to open it in napari.
+- **Selected section:** cells, excluded cells, µm per pixel, the SpatialData path, the samplesheet's extra columns
+  (in the samplesheet's order), and a command to open it in napari.
 
 ## How it works
 
