@@ -67,7 +67,7 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
   up. Bigger tiles draw the same pixels bigger; nothing is reloaded.
 - **Cells:** each cell belongs to the one pixel that contains its centroid. A pixel is a light grey tint when all
   its cells are kept and turns red with the share of excluded cells.
-- **Layers:** DAPI and Excluded cells on/off; **SpoQC**: one map (mean probability per pixel, purple = low, yellow =
+- **Layers** (toolbar button, popover): DAPI and Excluded cells on/off; **SpoQC**: one map (mean probability per pixel, purple = low, yellow =
   high) or mask (share of mask pixels, magenta) at a time, loaded only when picked.
 - **Filter cells:** each histogram is a rule on one metric, over all sections (sum of the stored per-section counts;
   coloured = kept cells). Click or drag to move the nearer threshold; ←/→ (Shift: 10) move the lower one. Thresholds
@@ -78,8 +78,13 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
 - **Sections chart:** one bubble per section: x = % excluded, y = median of the first histogram's metric over the kept
   cells, size = cells. Hollow while a section's cell data is still loading (the value is then a lower bound from the
   counts). Click a bubble or a tile to select the section. With grouping, bubbles are coloured by the first group level.
+- **Best only** (several segmentations per section): shows only the best-scoring segmentation of each section, and
+  only those count in the charts (histograms, % excluded, totals, bubbles). Best follows the scores live, also while a
+  threshold is dragged; a change of best swaps that section's per-section counts in the charts (no cell-level work).
+  Thresholds → scores → best → which segmentations count; the charts never change the thresholds. Off: all count.
 - **Selection:** click = select one tile, **Shift**-click = a range (in display order), **⌘/Ctrl**-click = add or
-  remove one, **Esc** = none. The toolbar shows how many tiles are selected.
+  remove one, **Esc** = none. The toolbar shows how many tiles are selected. Only selected tiles are marked (no hover
+  frame).
 - **Decisions** (right-click on the selection; a selection is a set of displayed tiles = section + segmentation):
   **Annotate ▸ Apply current rule** writes one row per selected tile to `decisions.csv`: the segmentation shown in the
   tile goes downstream with the current rules, saved as `filter/<datetime>.json` (one file per action). **Annotate ▸

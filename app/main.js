@@ -60,6 +60,7 @@ const S = {
   group: [], groups: null, collapsed: new Set(),  // group levels, e.g. ['tissue', 'decision']; view state "group"
 };
 let nextHistId = 0;
+const isCounted = s => !S.counted || S.counted.has(s); // does this tile count in the charts (see applySort)
 
 // Morton index -> row-major index for 128² tiles; and for any level.
 const compact = v => { v &= 0x55555555; v = (v | (v >>> 1)) & 0x33333333; v = (v | (v >>> 2)) & 0x0f0f0f0f; v = (v | (v >>> 4)) & 0x00ff00ff; return (v | (v >>> 8)) & 0x0000ffff; };
@@ -276,7 +277,12 @@ function applySort() {
     return dir * (x - y) || a.name.localeCompare(b.name);
   });
   const full = order;
+  // "best only": only the displayed (best) segmentation of each section counts in the charts (histograms, % excluded,
+  // totals, bubbles). best follows the scores live (this runs every animation frame while a threshold moves); the
+  // charts just sum the per-section 1000-bucket counts of the counted tiles, so a change of best swaps that section's
+  // contribution without any cell-level work. Thresholds -> scores -> best -> counted tiles; the charts never feed back.
   if (S.segMode && S.bestOnly) order = order.filter(s => S.best.has(s) || !S.sections.some(x => x.object === s.object && S.best.has(x)));
+  S.counted = S.segMode && S.bestOnly ? new Set(order) : null;
   S.groups = S.group.length ? buildGroups(full, order) : null;
   // the selection holds displayed tiles only (a tile hidden by "best only" can't be selected or decided)
   const inOrder = new Set(order);
@@ -526,10 +532,7 @@ function drawOverlay() {
       octx.textAlign = 'right'; octx.fillText(len >= 1000 ? `${len / 1000} mm` : `${len} µm`, x + w - 6, y + w - 10); octx.textAlign = 'left';
     }
     if (S.segMode) { octx.strokeStyle = '#555'; octx.lineWidth = 1; octx.strokeRect(x - 0.5, y - 0.5, w + 1, w + 1); } // same plain frame for every panel
-    if (S.sel.has(s) || S.hover === s) {
-      octx.strokeStyle = S.sel.has(s) ? '#ff7bff' : '#fff'; octx.lineWidth = S.sel.has(s) ? 2.5 : 1;
-      octx.strokeRect(x - 2, y - 2, w + 4, w + 4);
-    }
+    if (S.sel.has(s)) { octx.strokeStyle = '#ff7bff'; octx.lineWidth = 2.5; octx.strokeRect(x - 2, y - 2, w + 4, w + 4); } // only selected tiles are marked
   }
   drawGroupHeaders(width, height);
 }
@@ -644,6 +647,7 @@ function drawHist(h) {
   const all = new Float64Array(N_BUCKETS), kept = new Float64Array(N_BUCKETS);
   let exclByRule = 0, cellsWithValue = 0;
   for (const s of S.sections) {
+    if (!isCounted(s)) continue;
     const c = s.counts.get(h.metric); if (!c) continue;
     for (let b = 0; b < N_BUCKETS; b++) all[b] += c[b];
     const k = keptCounts(s, h.metric); for (let b = 0; b < N_BUCKETS; b++) kept[b] += k[b];
@@ -704,7 +708,7 @@ function drawBubbles() {
     if (b.exact) { g.globalAlpha = 0.75; g.fillStyle = bc; g.fill(); g.globalAlpha = 1; } else { g.strokeStyle = bc; g.lineWidth = 1; g.stroke(); }
   }
   for (const b of bubbles) { // rings on top: every selected tile (magenta), the hovered one (white)
-    if (S.sel.has(b.s) || S.hover === b.s) { g.strokeStyle = S.sel.has(b.s) ? '#ff7bff' : '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(b.x, b.y, b.r + 3, 0, 2 * Math.PI); g.stroke(); }
+    if (S.sel.has(b.s)) { g.strokeStyle = '#ff7bff'; g.lineWidth = 2; g.beginPath(); g.arc(b.x, b.y, b.r + 3, 0, 2 * Math.PI); g.stroke(); }
   }
 }
 // legend of the bubble colours (first group level)
@@ -979,7 +983,7 @@ async function applyRule(tiles) {
   }
   const { rules } = currentRules();
   const content = { version: 1, saved: new Date().toISOString(), dataset: { samplesheet: S.dataset.samplesheet }, rules,
-                    pct_kept: pctKept(S.sections.filter(s => s.ready)),
+                    pct_kept: pctKept(S.sections.filter(s => s.ready && isCounted(s))),
                     sections: Object.fromEntries([...pairs].map(([id, segs]) => [id, Object.fromEntries([...segs].map(g => [g, pctKept(tiles.filter(s => s.object === id && segName(s) === g))]))])) };
   decisionsChanged();
   D.filters[file] = content;
@@ -1155,13 +1159,20 @@ function renderGroupPopover() {
   $('groupBtn').textContent = S.group.length ? `Group: ${S.group.join(' → ')}` : 'Group';
   $('groupBtn').title = `Group by: ${S.group.join(' → ') || 'none'}`;
 }
+// Layers popover (toolbar), like Group
+$('layersBtn').onclick = ev => {
+  const pop = $('layersPop'), open = pop.style.display !== 'block';
+  pop.style.display = open ? 'block' : 'none';
+  if (open) { const r = ev.currentTarget.getBoundingClientRect(); pop.style.left = `${r.left}px`; pop.style.top = `${r.bottom + 6}px`; }
+};
+window.addEventListener('pointerdown', ev => { if (!$('layersPop').contains(ev.target) && ev.target !== $('layersBtn')) $('layersPop').style.display = 'none'; });
 $('groupBtn').onclick = ev => {
   const pop = $('groupPop'), open = pop.style.display !== 'block';
   pop.style.display = open ? 'block' : 'none';
   if (open) { renderGroupPopover(); const r = ev.currentTarget.getBoundingClientRect(); pop.style.left = `${r.left}px`; pop.style.top = `${r.bottom + 6}px`; }
 };
 window.addEventListener('pointerdown', ev => { if (!$('groupPop').contains(ev.target) && ev.target !== $('groupBtn')) $('groupPop').style.display = 'none'; });
-window.addEventListener('keydown', ev => { if (ev.key === 'Escape') { $('groupPop').style.display = 'none'; closeMenu(); } });
+window.addEventListener('keydown', ev => { if (ev.key === 'Escape') { $('groupPop').style.display = 'none'; $('layersPop').style.display = 'none'; closeMenu(); } });
 // The grouping (and tiles per row) in the URL: ?group=tissue,decision&cols=4
 function writeURL() {
   const u = new URL(location.href);
@@ -1187,6 +1198,7 @@ $('decDownload').onclick = downloadDecisions;
 window.qcView.decisions = () => ({ rows: D.rows.map(r => ({ ...r })), status: D.status, csv: toCSV() });
 window.qcView.groups = () => (S.groups || []).map(g => ({ key: g.key, depth: g.depth, title: g.title, tiles: (g.tiles || []).map(s => s.id), collapsed: S.collapsed.has(g.key), y: g.wy == null ? null : g.wy - cam.y }));
 window.qcView.selection = () => [...S.sel].map(s => s.id);
+window.qcView.counted = () => { const c = S.sections.filter(s => s.ready && isCounted(s)); return { ids: c.map(s => s.id), cells: c.reduce((a, s) => a + s.n, 0), bubbles: bubbles.length, summary: summaryText() }; };
 window.qcView.reveal = id => { const s = S.sections.find(x => x.id === id); if (s && s.wsize) reveal(s); };
 window.qcView.group = levels => (levels ? setGroup(levels) : [...S.group]);
 
@@ -1208,9 +1220,9 @@ function frame() {
 let infoKey = '';
 function renderInfoCounts() { const e = sectionExcluded(S.selected), k = `${S.selected.id}|${e.n}|${e.exact}`; if (k !== infoKey) { infoKey = k; renderInfo(); } }
 function summaryText() {
-  const ready = S.sections.filter(s => s.ready), cells = ready.reduce((a, s) => a + s.n, 0);
+  const ready = S.sections.filter(s => s.ready && isCounted(s)), cells = ready.reduce((a, s) => a + s.n, 0);
   const excl = ready.reduce((a, s) => a + (sectionExcluded(s).n || 0), 0);
-  if (S.segMode) return `${new Set(S.sections.map(s => s.object)).size} object(s) · ${ready.length}/${S.sections.length} segmentations · ${count(cells)} objects · excluded ${count(excl)} (${cells ? (100 * excl / cells).toFixed(1) : '0.0'}%)`;
+  if (S.segMode) return `${new Set(S.sections.map(s => s.object)).size} object(s) · ${ready.length}/${S.sections.length} segmentations${S.counted ? ' (best only)' : ''} · ${count(cells)} objects · excluded ${count(excl)} (${cells ? (100 * excl / cells).toFixed(1) : '0.0'}%)`;
   return `${ready.length}/${S.sections.length} sections · ${count(cells)} cells · excluded ${count(excl)} (${cells ? (100 * excl / cells).toFixed(1) : '0.0'}%)`;
 }
 function memory() {
