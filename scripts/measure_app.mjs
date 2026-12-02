@@ -1,6 +1,6 @@
 // Measures the WebGL viewer: start-up (all sections drawn + charts), metric selection, threshold updates, memory.
 // usage (needs `npm i playwright`): node scripts/measure_app.mjs <url> <tag>   (GPU=0 for software GL)
-// Screenshots: <tag>_startup.png, _loaded.png, _threshold.png, _zoom.png.
+// Screenshots: <tag>_startup.png, _loaded.png, _threshold.png, _zoom.png (after '+' twice).
 import { chromium } from 'playwright';
 const [url = 'http://localhost:8798/index.html', tag = 'app'] = process.argv.slice(2);
 const args = process.env.GPU === '0' ? [] : ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-precise-memory-info'];
@@ -31,10 +31,8 @@ const before = await page.evaluate(() => window.qcPerf.metric.length);
 await page.locator('#hists select.metric').first().selectOption('transcript_counts');
 await page.waitForFunction(n => window.qcPerf.metric.length > n, before, { timeout: 180000 });
 const m2 = await page.evaluate(() => window.qcPerf.metric.at(-1));
-// Zoom into one section (fine level) and drag again.
-await page.mouse.move(400, 300); await page.keyboard.down('Control');
-for (let k = 0; k < 2; k++) { await page.mouse.wheel(0, -60); await page.waitForTimeout(40); }
-await page.keyboard.up('Control'); await page.waitForTimeout(800);
+// '+' twice: bigger tiles (photos-style zoom; the same 128² pixels drawn bigger).
+await page.locator('#bigger').click(); await page.locator('#bigger').click(); await page.waitForTimeout(800);
 await page.screenshot({ path: `${tag}_zoom.png` });
 const report = await page.evaluate(() => window.qcPerf.report());
 const q = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.length ? +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(2) : null; };

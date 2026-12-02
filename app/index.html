@@ -40,16 +40,21 @@
       <span class="muted">Sort</span>
       <select id="sortKey" aria-label="Sort sections by"></select>
       <button id="sortDir" title="Direction" aria-label="Sort direction">↓</button>
-      <span class="muted">Size</span>
-      <button id="smaller" title="Smaller tiles (more per row)">−</button>
-      <button id="bigger" title="Bigger tiles (fewer per row)">+</button>
-      <button id="fit" title="Fit all sections (or press 0)">Fit</button>
+      <span class="muted">Tiles</span>
+      <button id="smaller" title="Smaller tiles, more per row (−)">−</button>
+      <button id="bigger" title="Bigger tiles, fewer per row (+)">+</button>
+      <button id="fit" title="Back to the top (0)">Top</button>
     </div>
     <div id="status">Loading…</div>
   </div>
   <aside id="side">
     <h1>Multi-section QC</h1>
     <div id="summary" class="muted">Loading sections…</div>
+    <h2>Layers</h2>
+    <div class="row"><label><input type="checkbox" id="showDapi" checked> DAPI</label>
+      <label><input type="checkbox" id="showCells" checked> Excluded cells</label></div>
+    <div class="row" style="margin-top:6px"><span class="muted">SpoQC</span>
+      <select id="layerPick" aria-label="SpoQC map or mask" style="flex:1"><option value="">none</option></select></div>
     <h2>Filter cells</h2>
     <div id="hists"></div>
     <button id="addHist">+ Add histogram</button>

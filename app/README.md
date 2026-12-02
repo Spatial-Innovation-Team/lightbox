@@ -28,11 +28,15 @@ Goals: [SPECS.md](../SPECS.md). Data layout: [DATA_SPECS.md](../DATA_SPECS.md).
 ## Use
 
 - **Grid:** every section is a square tile of the same size, with its name, its % excluded cells and a scale bar.
-  Drag to pan, wheel to scroll, Ctrl/⌘ + wheel or pinch to zoom, **0** or **Fit** to see all. **− / +** change the
-  tiles per row.
+  Zoom works like a photos app: **+** makes the tiles bigger (fewer per row), **−** smaller (more per row); keys
+  **+**, **−**, **0** (back to the top). The grid only scrolls vertically; there is no horizontal panning.
+- **One 128² grid per section for every layer:** DAPI, the excluded-cell colours and the SpoQC maps and masks all
+  use the same 128×128 pixels over the same square extent, drawn with nearest-neighbour sampling, so they always line
+  up. Bigger tiles draw the same pixels bigger; nothing is reloaded.
 - **Cells:** each cell belongs to the one pixel that contains its centroid. A pixel is a light grey tint when all
-  its cells are kept and turns red with the share of excluded cells. Overview: 128² pixels per section; a tile shown
-  larger than ~300 px switches to 512², larger than ~700 px to 1024² (at most 6 sections at a time).
+  its cells are kept and turns red with the share of excluded cells.
+- **Layers:** DAPI and Excluded cells on/off; **SpoQC**: one map (mean probability per pixel, purple = low, yellow =
+  high) or mask (share of mask pixels, magenta) at a time, loaded only when picked.
 - **Filter cells:** each histogram is a rule on one metric, over all sections (sum of the stored per-section counts;
   coloured = kept cells). Click or drag to move the nearer threshold; ←/→ (Shift: 10) move the lower one. Thresholds
   snap to the 1,000 bucket edges. Bars: 10, 100 or 1,000. **+ Add histogram** adds a rule; a cell is excluded if it
