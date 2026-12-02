@@ -25,6 +25,7 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
     { "id": "r1", "metric": "spoqc_mean_hqcr_hqtr_hqpr", "keep": [0.5, null], "sections": "all", "bars": 100 }
   ],
   "sort":   { "by": "median", "metric": "spoqc_mean_hqcr_hqtr_hqpr", "dir": "asc" },
+  "score":  { "by": "pct_kept", "metric": null },
   "charts": [
     { "id": "c1", "type": "bubble", "x": "pct_excluded",
       "y": { "stat": "median", "metric": "spoqc_mean_hqcr_hqtr_hqpr" }, "size": "cells" }
@@ -39,6 +40,7 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
 | `layers.spoqc` | `null`, `"map:<channel>"` or `"mask:<label>"` (one at a time) |
 | `rules` | one rule per histogram. `keep` = the kept range, `null` = open end. A cell is excluded if it fails any rule. `sections`: `"all"` now, a list of section IDs later |
 | `sort.by` | `name`, `cells`, `pct_excluded` or `median` (with `metric`); `dir`: `asc` / `desc` |
+| `score` | section score for ranking and "best only" (several segmentations per object): `by` = `pct_kept` (default), `kept` or `median` (with `metric`, over the kept cells); higher = better |
 | `charts` | the bubble chart for now; more types later |
 
 When read, the state also contains a read-only `computed` part:
