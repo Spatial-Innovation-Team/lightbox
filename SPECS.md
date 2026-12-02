@@ -7,3 +7,4 @@
 5. **Hands off for detail.** For a closer look, a section opens in a detailed viewer (e.g. napari, MERFISHeyes).
 6. **Easy to reach for humans and agents.** It runs in the browser, for now.
 7. **Easy to annotate.** The design makes it simple to annotate sections.
+8. **Model and agent agnostic.** Any agent or model (Claude, Codex, …) can use the viewer. Access goes through open, plain interfaces (the viewer state as JSON, a JS API in the page, a CLI, optionally MCP), never tied to one vendor.
