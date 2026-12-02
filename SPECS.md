@@ -1,4 +1,4 @@
-# Multi-section QC viewer: what sets it apart
+# Lightbox: what sets it apart
 
 1. **All sections at once.** Every section is on one screen, for an overview of the whole dataset.
 2. **Instant feedback.** A threshold change shows at once in every section and in the other charts (bubble charts, histograms).
