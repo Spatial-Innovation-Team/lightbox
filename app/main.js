@@ -1,5 +1,8 @@
 // Multi-section QC viewer without Vitessce: one WebGL2 canvas for all sections, charts from the stored counts, and
 // thresholds that only touch the cells in the crossed buckets. Data layout: DATA_SPECS.md; goals: SPECS.md.
+// Every layer of a section (DAPI, threshold colours, SpoQC maps and masks) is ONE 128x128 grid over the same square
+// extent, so the layers always line up. Zoom works like a photos app: + / − change the tiles per row and the same
+// 128² pixels are drawn bigger or smaller (nearest neighbour); the grid only scrolls vertically.
 const N_BUCKETS = 1000, MISSING = 65535, TILE = 128;
 const DEFAULT_METRIC = 'spoqc_mean_hqcr_hqtr_hqpr';
 const HIST_COLORS = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2', '#D55E00', '#CC79A7'];
@@ -21,6 +24,12 @@ const perf = {
   },
 };
 window.qcPerf = perf;
+// For tests: where each tile is drawn on screen (CSS px) and the layer switches.
+window.qcView = {
+  tiles: () => S.sections.filter(s => s.visible).map(s => ({ id: s.id, x: s.wx - cam.x, y: s.wy - cam.y, size: s.wsize })),
+  show: (dapi, cells) => { S.show.dapi = dapi; S.show.cells = cells; $('showDapi').checked = dapi; $('showCells').checked = cells; schedule(); },
+  cols: n => setCols(n),
+};
 
 // ---- worker pool -------------------------------------------------------------------------------------------------
 const POOL = Math.max(2, Math.min(4, navigator.hardwareConcurrency || 4));
@@ -42,6 +51,7 @@ const limit = limiter(12);
 const S = {
   sections: [], metricNames: [], edges: new Map(), scales: new Map(),
   hists: [], sort: { key: 'name', dir: 'asc' }, cols: 6, selected: null, hover: null,
+  show: { dapi: true, cells: true }, layer: null,
 };
 let nextHistId = 0;
 
@@ -59,8 +69,6 @@ function exclude(s, i, d) {
   const k = s.key[i], idx = LUT128[k >>> 6];
   s.nExcl[idx] += d; markDirty(s, idx);
   for (const md of s.keptList) { const b = md.bucket[i]; if (b !== MISSING) md.kept[b] -= d; }
-  const f = s.fine;
-  if (f) { const m = k >>> f.sh, j = compact(m >>> 1) * f.L + compact(m); f.nExcl[j] += d; if (!f.dirtyFlag[j]) { f.dirtyFlag[j] = 1; f.dirty.push(j); } }
 }
 // Buckets [b0, b1) of a metric: every cell in them fails (d = +1) or stops failing (d = -1) this rule.
 function flip(s, md, b0, b1, d) {
@@ -198,9 +206,10 @@ async function ensureCounts(metric) {
   schedule();
 }
 
-// ---- layout and camera -------------------------------------------------------------------------------------------
-const PITCH_GAP = 14, LABEL_H = 18;
-const cam = { x: 0, y: 0, z: 1 }; // world -> screen: (p - cam) * z
+// ---- layout and scrolling ----------------------------------------------------------------------------------------
+// Tiles fill the width: tile size = (width - margins - gaps) / tiles per row. Only vertical scrolling (cam.y).
+const PITCH_GAP = 14, LABEL_H = 18, MARGIN = 12, TOP = 44;
+const cam = { x: -MARGIN, y: 0, z: 1 }; // world -> screen: (p - cam) * z; z stays 1, x stays fixed
 let order = [];
 function sortValue(s) {
   const k = S.sort.key;
@@ -226,19 +235,27 @@ function settleSort() {
   if (S.sort.key === 'name' || S.sort.key === 'cells') return;
   clearTimeout(settleTimer); settleTimer = setTimeout(applySort, 300);
 }
-function tileSize() { return 256; }
+function tileSize() { const { width } = stageSize(); return Math.max(24, (width - 2 * MARGIN - (S.cols - 1) * PITCH_GAP) / S.cols); }
+function contentHeight() { return Math.ceil(order.length / S.cols) * (tileSize() + PITCH_GAP + LABEL_H) + TOP; }
+function clampScroll() { const { height } = stageSize(); cam.y = Math.max(-TOP, Math.min(cam.y, contentHeight() - height - TOP + 16)); }
 function layout() {
   const T = tileSize();
   order.forEach((s, k) => { s.wx = (k % S.cols) * (T + PITCH_GAP); s.wy = Math.floor(k / S.cols) * (T + PITCH_GAP + LABEL_H) + LABEL_H; s.wsize = T; });
+  clampScroll();
   gpu.updateInstances();
   schedule();
 }
-function fit() {
-  const { width } = stageSize();
-  const T = tileSize(), W = S.cols * (T + PITCH_GAP) - PITCH_GAP;
-  cam.z = (width - 24) / W; cam.x = -12 / cam.z; cam.y = -40 / cam.z;
+// + / −: fewer or more tiles per row; the row at the top of the view stays at the top.
+function setCols(n) {
+  n = Math.max(1, Math.min(16, n));
+  if (n === S.cols) return;
+  const T = tileSize(), topIndex = Math.max(0, Math.floor((cam.y + TOP) / (T + PITCH_GAP + LABEL_H))) * S.cols;
+  S.cols = n; layout();
+  const s = order[Math.min(topIndex, order.length - 1)];
+  if (s) { cam.y = s.wy - LABEL_H - TOP + 8; clampScroll(); }
   schedule();
 }
+function fit() { cam.y = -TOP; schedule(); }
 function stageSize() { const r = $('stage').getBoundingClientRect(); return { width: r.width, height: r.height }; }
 function visibleFirst() {
   const { width, height } = stageSize();
@@ -250,38 +267,55 @@ function visibleFirst() {
 }
 
 // ---- WebGL -------------------------------------------------------------------------------------------------------
+// Three 128² atlases (one tile slot per section): DAPI, the threshold state (share of excluded cells per pixel, 255 =
+// no cells) and the chosen SpoQC layer (255 = no data). The fragment shader reads all three with texelFetch at the
+// same texel, so they line up by construction and nothing is smoothed.
 const gpu = (() => {
   const canvas = $('gl');
   const gl = canvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false });
   const vs = `#version 300 es
     in vec2 a_corner; in vec3 a_rect; in vec2 a_slot;
-    uniform vec2 u_cam; uniform float u_zoom; uniform vec2 u_view; uniform vec2 u_atlas; uniform float u_fine;
-    out vec2 v_prev; out vec2 v_state;
+    uniform vec2 u_cam; uniform vec2 u_view;
+    out vec2 v_local; flat out ivec2 v_slot;
     void main() {
-      vec2 p = (a_rect.xy + a_corner * a_rect.z - u_cam) * u_zoom;
+      vec2 p = a_rect.xy + a_corner * a_rect.z - u_cam;
       gl_Position = vec4(p.x / u_view.x * 2.0 - 1.0, 1.0 - p.y / u_view.y * 2.0, 0.0, 1.0);
-      vec2 t = a_slot * 128.0;
-      v_prev = (t + 0.5 + a_corner * 127.0) / u_atlas;           // half-texel inset: no bleeding between tiles
-      v_state = u_fine > 0.5 ? a_corner : (t + a_corner * 128.0) / u_atlas;
+      v_local = a_corner * 128.0;
+      v_slot = ivec2(a_slot);
     }`;
   const fs = `#version 300 es
     precision mediump float;
-    in vec2 v_prev; in vec2 v_state; uniform sampler2D u_prevTex; uniform sampler2D u_stateTex; out vec4 o;
+    in vec2 v_local; flat in ivec2 v_slot;
+    uniform sampler2D u_dapi; uniform sampler2D u_state; uniform sampler2D u_layer;
+    uniform vec3 u_show; uniform int u_layerKind; out vec4 o;
+    vec3 ramp(float t) {                        // maps: low quality dark purple -> high quality yellow
+      vec3 a = vec3(0.23, 0.05, 0.40), b = vec3(0.85, 0.30, 0.35), c = vec3(0.99, 0.91, 0.25);
+      return t < 0.5 ? mix(a, b, t * 2.0) : mix(b, c, t * 2.0 - 1.0);
+    }
     void main() {
-      float p = texture(u_prevTex, v_prev).r;
-      vec3 base = vec3(0.03) + vec3(p) * 0.80;
-      float st = texture(u_stateTex, v_state).r * 255.0;
-      vec3 col = base;
-      if (st < 254.5) {                                           // 255 = no cells in this pixel
-        float share = st / 254.0;                                 // grey = all kept, red = all excluded
-        vec3 c = mix(vec3(0.62), vec3(0.95, 0.16, 0.13), share);
-        col = mix(base, c, 0.30 + 0.55 * sqrt(share));            // kept cells: a light tint over the preview
+      ivec2 px = v_slot * 128 + clamp(ivec2(floor(v_local)), ivec2(0), ivec2(127));
+      vec3 col = vec3(0.03) + (u_show.x > 0.5 ? vec3(texelFetch(u_dapi, px, 0).r * 0.80) : vec3(0.0));
+      if (u_show.z > 0.5) {
+        float l = texelFetch(u_layer, px, 0).r * 255.0;
+        if (l < 254.5) {
+          float v = l / 254.0;
+          col = u_layerKind == 0 ? mix(col, ramp(v), 0.75) : mix(col, vec3(1.0, 0.25, 1.0), 0.85 * v);
+        }
+      }
+      if (u_show.y > 0.5) {
+        float st = texelFetch(u_state, px, 0).r * 255.0;
+        if (st < 254.5) {                       // 255 = no cells in this pixel
+          float share = st / 254.0;             // grey = all kept, red = all excluded
+          vec3 c = mix(vec3(0.62), vec3(0.95, 0.16, 0.13), share);
+          col = mix(col, c, 0.30 + 0.55 * sqrt(share));
+        }
       }
       o = vec4(col, 1.0);
     }`;
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
   const prog = gl.createProgram();
   gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
   const U = n => gl.getUniformLocation(prog, n), A = n => gl.getAttribLocation(prog, n);
   const vao = gl.createVertexArray(); gl.bindVertexArray(vao);
   const quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
@@ -290,30 +324,26 @@ const gpu = (() => {
   const inst = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, inst);
   gl.enableVertexAttribArray(A('a_rect')); gl.vertexAttribPointer(A('a_rect'), 3, gl.FLOAT, false, 20, 0); gl.vertexAttribDivisor(A('a_rect'), 1);
   gl.enableVertexAttribArray(A('a_slot')); gl.vertexAttribPointer(A('a_slot'), 2, gl.FLOAT, false, 20, 12); gl.vertexAttribDivisor(A('a_slot'), 1);
-  const one = gl.createBuffer(); // one instance, for a section drawn from its fine texture
-  let atlasCols = 8, atlasW = 1024, atlasH = 128, prevTex = null, stateTex = null, nInst = 0;
-  const tex = (w, h, filter) => {
+  let atlasCols = 8, atlasW = 1024, atlasH = 128, dapiTex = null, stateTex = null, layerTex = null, nInst = 0;
+  const tex = (w, h) => {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, w, h);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     return t;
   };
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  let texBytes = 0;
+  const slotOf = s => [s.slot % atlasCols, Math.floor(s.slot / atlasCols)];
+  const put = (t, s, data) => { const [sx, sy] = slotOf(s); gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, sx * TILE, sy * TILE, TILE, TILE, gl.RED, gl.UNSIGNED_BYTE, data); };
   return {
-    get texBytes() { return texBytes + S.sections.reduce((a, s) => a + (s.fine ? s.fine.L * s.fine.L : 0), 0); },
+    get texBytes() { return 3 * atlasW * atlasH; },
     init(n) {
       atlasCols = Math.ceil(Math.sqrt(n)); atlasW = atlasCols * TILE; atlasH = Math.ceil(n / atlasCols) * TILE;
-      prevTex = tex(atlasW, atlasH, gl.LINEAR); stateTex = tex(atlasW, atlasH, gl.NEAREST);
-      texBytes = 2 * atlasW * atlasH;
+      dapiTex = tex(atlasW, atlasH); stateTex = tex(atlasW, atlasH); layerTex = tex(atlasW, atlasH);
+      const empty = new Uint8Array(atlasW * atlasH).fill(255);
+      gl.bindTexture(gl.TEXTURE_2D, layerTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, atlasW, atlasH, gl.RED, gl.UNSIGNED_BYTE, empty);
     },
-    slot: s => [s.slot % atlasCols, Math.floor(s.slot / atlasCols)],
-    uploadSection(s) {
-      const [sx, sy] = this.slot(s);
-      gl.bindTexture(gl.TEXTURE_2D, prevTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, sx * TILE, sy * TILE, TILE, TILE, gl.RED, gl.UNSIGNED_BYTE, s.preview);
-      gl.bindTexture(gl.TEXTURE_2D, stateTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, sx * TILE, sy * TILE, TILE, TILE, gl.RED, gl.UNSIGNED_BYTE, s.state);
-    },
+    uploadSection(s) { put(dapiTex, s, s.preview); put(stateTex, s, s.state); },
+    uploadLayer(s, data) { put(layerTex, s, data); },
     // Only the changed pixels: their values are recomputed and the bounding box of them is uploaded.
     flush(s) {
       if (!s.dirty.length) return 0;
@@ -326,25 +356,16 @@ const gpu = (() => {
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       }
       const k = s.dirty.length; s.dirty.length = 0;
-      const [sx, sy] = this.slot(s);
+      const [sx, sy] = slotOf(s);
       gl.bindTexture(gl.TEXTURE_2D, stateTex);
       gl.pixelStorei(gl.UNPACK_ROW_LENGTH, TILE); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, sx * TILE + x0, sy * TILE + y0, x1 - x0 + 1, y1 - y0 + 1, gl.RED, gl.UNSIGNED_BYTE, s.state);
       gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-      if (s.fine) flushFine(s.fine);
       return k;
     },
-    fineTexture(L) { return tex(L, L, gl.NEAREST); },
-    uploadFine(f, x0, y0, w, h) {
-      gl.bindTexture(gl.TEXTURE_2D, f.tex);
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, f.L); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y0);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, w, h, gl.RED, gl.UNSIGNED_BYTE, f.state);
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-    },
-    deleteTexture(t) { gl.deleteTexture(t); },
     updateInstances() {
       const data = new Float32Array(S.sections.length * 5);
-      S.sections.forEach((s, k) => { const [sx, sy] = this.slot(s); data.set([s.wx, s.wy, s.wsize, sx, sy], k * 5); });
+      S.sections.forEach((s, k) => { const [sx, sy] = slotOf(s); data.set([s.wx ?? 0, s.wy ?? 0, s.wsize ?? 0, sx, sy], k * 5); });
       gl.bindBuffer(gl.ARRAY_BUFFER, inst); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); nInst = S.sections.length;
     },
     draw() {
@@ -352,65 +373,57 @@ const gpu = (() => {
       if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) { canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr); }
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0.067, 0.067, 0.067, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-      if (!prevTex) return;
+      if (!dapiTex) return;
       gl.useProgram(prog); gl.bindVertexArray(vao);
-      gl.uniform2f(U('u_cam'), cam.x, cam.y); gl.uniform1f(U('u_zoom'), cam.z); gl.uniform2f(U('u_view'), width, height);
-      gl.uniform2f(U('u_atlas'), atlasW, atlasH); gl.uniform1i(U('u_prevTex'), 0); gl.uniform1i(U('u_stateTex'), 1);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, prevTex);
+      gl.uniform2f(U('u_cam'), cam.x, cam.y); gl.uniform2f(U('u_view'), width, height);
+      gl.uniform3f(U('u_show'), S.show.dapi ? 1 : 0, S.show.cells ? 1 : 0, S.layer ? 1 : 0);
+      gl.uniform1i(U('u_layerKind'), S.layer?.kind === 'mask' ? 1 : 0);
+      gl.uniform1i(U('u_dapi'), 0); gl.uniform1i(U('u_state'), 1); gl.uniform1i(U('u_layer'), 2);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, dapiTex);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, stateTex);
-      gl.uniform1f(U('u_fine'), 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, inst);
-      gl.vertexAttribPointer(A('a_rect'), 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(A('a_slot'), 2, gl.FLOAT, false, 20, 12);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, layerTex);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, nInst);
-      // Sections shown big enough get their 512² or 1024² cell layer on top.
-      gl.uniform1f(U('u_fine'), 1);
-      for (const s of S.sections) {
-        if (!s.fine?.tex || !s.visible) continue;
-        const [sx, sy] = this.slot(s);
-        gl.bindBuffer(gl.ARRAY_BUFFER, one); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([s.wx, s.wy, s.wsize, sx, sy]), gl.STREAM_DRAW);
-        gl.vertexAttribPointer(A('a_rect'), 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(A('a_slot'), 2, gl.FLOAT, false, 20, 12);
-        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, s.fine.tex);
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
-      }
       gl.activeTexture(gl.TEXTURE0);
     },
   };
 })();
 
-// ---- finer cell layers when zoomed in ----------------------------------------------------------------------------
-// 512² (key >> 2) once a tile is drawn over ~300 px, 1024² (key) over ~700 px; at most MAX_FINE sections keep one.
-const MAX_FINE = 6;
-function fineLevelFor(px) { return px > 700 ? 0 : px > 300 ? 2 : null; }
-function buildFine(s, sh) {
-  const L = 1024 >> (sh / 2), nCells = new Uint16Array(L * L), nExcl = new Uint16Array(L * L);
-  for (let i = 0; i < s.n; i++) { const m = s.key[i] >>> sh, j = compact(m >>> 1) * L + compact(m); nCells[j]++; if (s.fail[i]) nExcl[j]++; }
-  const state = new Uint8Array(L * L);
-  for (let j = 0; j < state.length; j++) state[j] = nCells[j] ? (nExcl[j] ? Math.max(1, Math.round(254 * nExcl[j] / nCells[j])) : 0) : 255;
-  const f = { sh, L, nCells, nExcl, state, dirty: [], dirtyFlag: new Uint8Array(L * L), tex: gpu.fineTexture(L), used: performance.now() };
-  gpu.uploadFine(f, 0, 0, L, L);
-  return f;
-}
-function flushFine(f) {
-  if (!f.dirty.length) return;
-  let x0 = f.L, y0 = f.L, x1 = -1, y1 = -1;
-  for (const j of f.dirty) {
-    const n = f.nCells[j]; f.state[j] = n ? (f.nExcl[j] ? Math.max(1, Math.round(254 * f.nExcl[j] / n)) : 0) : 255; f.dirtyFlag[j] = 0;
-    const x = j % f.L, y = (j / f.L) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+// ---- SpoQC layers (128², on the same grid; loaded per section only when picked) -----------------------------------
+// S.layer = {kind: 'map' | 'mask', element, channel} or null. Each section's layer arrays are cached once loaded.
+async function showLayer(choice) {
+  S.layer = choice;
+  const t0 = performance.now();
+  if (choice) {
+    await Promise.all(visibleFirst().filter(s => s.ready).map(s => limit(async () => {
+      const entry = s.summary.layers?.[choice.element];
+      const ch = entry ? entry.channels.findIndex(c => (choice.kind === 'mask' ? maskKind(c) : c) === choice.channel) : -1;
+      let data = new Uint8Array(TILE * TILE).fill(255);
+      if (ch >= 0) {
+        if (!s.layerCache.has(choice.element)) s.layerCache.set(choice.element, (await call('layer', { base: s.base, path: entry.path })).data);
+        data = s.layerCache.get(choice.element).subarray(ch * TILE * TILE, (ch + 1) * TILE * TILE);
+      }
+      if (S.layer === choice) { gpu.uploadLayer(s, data); schedule(); }
+    })));
   }
-  f.dirty.length = 0;
-  gpu.uploadFine(f, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+  perf.layer = { ms: performance.now() - t0, choice };
+  schedule();
 }
-function updateFine() {
+// spoqc_mask_hqpr_<staining> -> 'hqpr' etc., so the same mask can be picked in every section.
+const maskKind = name => (name === 'spoqc_mask' ? 'mask' : name.replace(/^spoqc_mask_/, '').replace(/^hqpr_.*/, 'hqpr'));
+function renderLayerOptions() {
+  const sel = $('layerPick'), cur = sel.value; sel.textContent = '';
+  sel.add(new Option('none', ''));
+  const maps = new Set(), masks = new Set();
   for (const s of S.sections) {
-    if (!s.ready) continue;
-    const want = s.visible ? fineLevelFor(s.wsize * cam.z) : null;
-    if (want == null) continue;
-    if (s.fine?.sh === want) { s.fine.used = performance.now(); continue; }
-    if (s.fine) gpu.deleteTexture(s.fine.tex);
-    s.fine = buildFine(s, want);
+    const L = s.summary?.layers || {};
+    (L.viewer_spoqc_maps?.channels || []).forEach(c => maps.add(c));
+    (L.viewer_spoqc_masks?.channels || []).forEach(c => masks.add(maskKind(c)));
   }
-  const withFine = S.sections.filter(s => s.fine).sort((a, b) => b.fine.used - a.fine.used);
-  for (const s of withFine.slice(MAX_FINE)) { gpu.deleteTexture(s.fine.tex); s.fine = null; }
+  const g1 = document.createElement('optgroup'); g1.label = 'SpoQC maps (mean probability)';
+  for (const c of maps) g1.append(new Option(`map ${c}`, `map:viewer_spoqc_maps:${c}`));
+  const g2 = document.createElement('optgroup'); g2.label = 'SpoQC masks (share of pixels)';
+  for (const c of masks) g2.append(new Option(c === 'mask' ? 'mask spoqc_mask' : `mask ${c}`, `mask:viewer_spoqc_masks:${c}`));
+  sel.append(g1, g2); sel.value = cur;
 }
 
 // ---- overlay: names, % excluded, scale bars, selection -----------------------------------------------------------
@@ -599,7 +612,7 @@ function select(s) { S.selected = s; renderInfo(); schedule(); }
 function reveal(s) {
   const { height } = stageSize(), y = (s.wy - cam.y) * cam.z;
   if (y < 40 || y + s.wsize * cam.z > height) cam.y = s.wy - (height / 2 - s.wsize * cam.z / 2) / cam.z;
-  schedule();
+  clampScroll(); schedule();
 }
 function renderInfo() {
   const box = $('info'), s = S.selected;
@@ -616,31 +629,24 @@ function renderInfo() {
   box.append(code, btn);
 }
 
-// ---- stage interaction: drag to pan, wheel to scroll, Ctrl/⌘ + wheel or pinch to zoom, click to select --------------
+// ---- stage interaction: wheel scrolls vertically (no horizontal panning), click selects -----------------------------
 {
   const stage = $('gl');
-  let drag = null;
-  stage.addEventListener('pointerdown', ev => { drag = { x: ev.clientX, y: ev.clientY, cx: cam.x, cy: cam.y, moved: false }; stage.setPointerCapture(ev.pointerId); });
-  stage.addEventListener('pointermove', ev => {
-    if (drag) {
-      if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) > 4) drag.moved = true;
-      if (drag.moved) { cam.x = drag.cx - (ev.clientX - drag.x) / cam.z; cam.y = drag.cy - (ev.clientY - drag.y) / cam.z; schedule(); }
-      return;
-    }
-    const s = tileAt(ev); if (s !== S.hover) { S.hover = s; schedule(); }
-  });
-  stage.addEventListener('pointerup', ev => { if (drag && !drag.moved) select(tileAt(ev)); drag = null; });
+  let down = null;
+  stage.addEventListener('pointerdown', ev => { down = { x: ev.clientX, y: ev.clientY }; });
+  stage.addEventListener('pointermove', ev => { const s = tileAt(ev); if (s !== S.hover) { S.hover = s; schedule(); } });
+  stage.addEventListener('pointerup', ev => { if (down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) <= 4) select(tileAt(ev)); down = null; });
   stage.addEventListener('wheel', ev => {
-    ev.preventDefault();
-    if (ev.ctrlKey || ev.metaKey) {
-      const r = stage.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
-      const wx = cam.x + mx / cam.z, wy = cam.y + my / cam.z;
-      cam.z = Math.max(0.05, Math.min(40, cam.z * Math.exp(-ev.deltaY * 0.01)));
-      cam.x = wx - mx / cam.z; cam.y = wy - my / cam.z;
-    } else { cam.x += ev.deltaX / cam.z; cam.y += ev.deltaY / cam.z; }
-    schedule();
+    ev.preventDefault(); // also stops the browser's page zoom on Ctrl/⌘ + wheel
+    if (ev.ctrlKey || ev.metaKey) return;
+    cam.y += ev.deltaY; clampScroll(); schedule();
   }, { passive: false });
-  window.addEventListener('keydown', ev => { if (ev.key === '0' && ev.target === document.body) fit(); });
+  window.addEventListener('keydown', ev => {
+    if (ev.target !== document.body) return;
+    if (ev.key === '+' || ev.key === '=') setCols(S.cols - 1);
+    if (ev.key === '-') setCols(S.cols + 1);
+    if (ev.key === '0') fit();
+  });
 }
 function tileAt(ev) {
   const r = $('gl').getBoundingClientRect(), wx = cam.x + (ev.clientX - r.left) / cam.z, wy = cam.y + (ev.clientY - r.top) / cam.z;
@@ -655,11 +661,14 @@ function renderSortOptions() {
 }
 $('sortKey').onchange = ev => { S.sort.key = ev.target.value; applySort(); };
 $('sortDir').onclick = () => { S.sort.dir = S.sort.dir === 'asc' ? 'desc' : 'asc'; $('sortDir').textContent = S.sort.dir === 'asc' ? '↓' : '↑'; applySort(); };
-$('bigger').onclick = () => { S.cols = Math.max(1, S.cols - 1); layout(); fit(); };
-$('smaller').onclick = () => { S.cols = Math.min(16, S.cols + 1); layout(); fit(); };
+$('bigger').onclick = () => setCols(S.cols - 1);
+$('smaller').onclick = () => setCols(S.cols + 1);
 $('fit').onclick = fit;
+$('showDapi').onchange = ev => { S.show.dapi = ev.target.checked; schedule(); };
+$('showCells').onchange = ev => { S.show.cells = ev.target.checked; schedule(); };
+$('layerPick').onchange = ev => { const [kind, element, channel] = ev.target.value.split(':'); showLayer(ev.target.value ? { kind, element, channel } : null); };
 $('addHist').onclick = () => { const shown = new Set(S.hists.map(h => h.metric)); const m = S.metricNames.find(n => !shown.has(n)); if (m) addHist(m); renderSortOptions(); };
-window.addEventListener('resize', () => schedule());
+window.addEventListener('resize', () => layout());
 
 // ---- frame -------------------------------------------------------------------------------------------------------
 let frameQueued = false;
@@ -668,7 +677,6 @@ function schedule(fn) { if (fn) afterFrame.push(fn); if (!frameQueued) { frameQu
 function frame() {
   frameQueued = false;
   visibleFirst();
-  updateFine();
   for (const s of S.sections) if (s.ready) gpu.flush(s);
   gpu.draw(); drawOverlay();
   S.hists.forEach(drawHist); drawBubbles();
@@ -689,7 +697,7 @@ function memory() {
     for (const a of [s.key, s.nCells, s.nExcl, s.state, s.fail, s.preview]) typed += a?.byteLength || 0;
     for (const md of s.metrics.values()) typed += md.bucket.byteLength + md.starts.byteLength + md.order.byteLength + md.kept.byteLength;
     for (const c of s.counts.values()) typed += c?.byteLength || 0;
-    if (s.fine) typed += s.fine.nCells.byteLength * 2 + s.fine.state.byteLength;
+    for (const a of s.layerCache.values()) typed += a.byteLength;
   }
   return { typedArraysMB: +(typed / 2 ** 20).toFixed(1), gpuTexturesMB: +(gpu.texBytes / 2 ** 20).toFixed(1),
            jsHeapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 2 ** 20).toFixed(1) : null };
@@ -700,18 +708,18 @@ async function start() {
   const list = await (await fetch('sections.json')).json();
   S.sections = list.map((d, k) => ({
     slot: k, id: d.id, name: d.name || d.id, path: d.path, base: new URL(`sdata/${encodeURIComponent(d.id)}/`, location.href).href,
-    ready: false, metrics: new Map(), keptList: [], counts: new Map(), dirty: [], dirtyFlag: new Uint8Array(TILE * TILE), fine: null,
+    ready: false, metrics: new Map(), keptList: [], counts: new Map(), dirty: [], dirtyFlag: new Uint8Array(TILE * TILE), layerCache: new Map(),
   }));
   gpu.init(S.sections.length);
   S.cols = Math.max(2, Math.round(Math.sqrt(S.sections.length * stageSize().width / stageSize().height)));
   S.hists.push({ id: nextHistId++, metric: DEFAULT_METRIC, lo: 0, hi: N_BUCKETS, level: 100, sections: 'all', color: HIST_COLORS[0] });
-  applySort(); fit();
+  applySort(); fit(); layout();
   $('status').textContent = `Loading ${S.sections.length} sections…`;
   let firstAll = false;
   await Promise.all(visibleFirst().map(s => limit(() => loadSection(s).catch(err => { s.error = err.message; }))));
   if (!S.metricNames.includes(DEFAULT_METRIC) && S.metricNames.length) S.hists[0].metric = S.metricNames[0];
   await ensureCounts(S.hists[0].metric);
-  renderHistCards(); renderSortOptions();
+  renderHistCards(); renderSortOptions(); renderLayerOptions();
   schedule(() => {
     if (!firstAll) { firstAll = true; perf.firstTilesMs = performance.now(); perf.startupMs = performance.now(); }
     $('status').textContent = `${S.sections.filter(s => s.ready).length} sections in ${(perf.startupMs / 1000).toFixed(2)} s · loading cell data of ${S.hists[0].metric}…`;

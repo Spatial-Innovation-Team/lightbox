@@ -14,7 +14,11 @@ are identical in every section. Pass 2 (per section, or only the --only sections
                             metrics: {<m>: {scale, min, max, edges float32[1001], counts uint32[1000], n_missing}}}
                            plus a compact JSON copy without edges/counts in the group's "summary" attribute, so a
                            browser gets everything it needs at start-up in one request.
-  images["viewer_preview"] 128x128 uint8, channel 0 of the morphology image over the same extent.
+  images["viewer_preview"], ["viewer_spoqc_maps"], ["viewer_spoqc_masks"]: (c, 128, 128) uint8 layers over EXACTLY
+                           the grid extent, with the cell keys' rule (a source pixel goes to the 128² pixel that
+                           contains its centre): DAPI; the spoqc_maps channels (mean of valid values, 255 = no data);
+                           one channel per spoqc_mask* label (share of mask pixels x 254, 255 = no data). So every
+                           layer shares the cell grid (key >> 6).
 Existing arrays are never rewritten. The only existing files that change are the obs column list
 (tables/table/obs/zarr.json) and the root's consolidated metadata (zarr.json); both are backed up first, together
 with table.obs as parquet and table.uns as JSON. After writing, every other pre-existing file is checked to be
@@ -23,6 +27,10 @@ unchanged (size and mtime; the JSON metadata by content).
 Metrics: numeric obs columns (int/float) except ids, coordinates, z_level, 0/1 flags and columns constant over all
 sections. Scale: linear for bounded metrics (all values within [0, 1], or pct_* within [0, 100]) and for metrics with
 negative values, otherwise log1p.
+
+--layers (for sections written before the 128² layers existed) replaces viewer_preview (it was not exactly on the
+grid extent; the old one is moved into the backup) and adds viewer_spoqc_maps / viewer_spoqc_masks; backs up the root
+zarr.json and uns/qc_viewer/zarr.json first, rolls back on failure, checks that nothing else changed.
 
 --undo NAME ... takes this script's additions out of those sections again (moved into their latest backup folder,
 never deleted) and restores the two metadata files from that backup; only if the section is exactly in the state
@@ -36,7 +44,6 @@ import zarr
 
 VERSION = 1
 N_BUCKETS, MISSING, GRID = 1000, 65535, 1024
-PREVIEW = 128
 COMBINED = ("spoqc_mean_hqcr_hqtr_hqpr", ["spoqc_hqcr_mean", "spoqc_hqtr_mean", "spoqc_hqpr_mean"])
 NOT_A_METRIC = re.compile(r"^(cell_id|cell_labels|z_level|x_centroid|y_centroid|region|viewer_.*|.*__bucket)$"
                           r"|(_id|_ids|_idx|_idxs|_index|_label|_labels)$")
@@ -120,8 +127,8 @@ def image_element(sd: Path):
     return names[0]
 
 
-def image_to_global(sd: Path, name):
-    a = json.loads((sd / "images" / name / "zarr.json").read_text())["attributes"]
+def image_to_global(sd: Path, name, kind="images"):
+    a = json.loads((sd / kind / name / "zarr.json").read_text())["attributes"]
     ms = a.get("ome", a)["multiscales"][0]
     gl = [t for t in ms.get("coordinateTransformations", []) if t.get("output", {}).get("name") == "global"]
     return ngff_matrix(gl[:1] if gl else [])
@@ -185,36 +192,121 @@ def buckets(values, edges):
     return b
 
 
-# ---- preview ----------------------------------------------------------------------------------------------------
-def preview(sd: Path, img, extent):
-    """128x128 uint8 of channel 0 over the extent, from the coarsest level that still has >= 2 pixels per preview
-    pixel; area mean, then contrast 0.5-99.5 % of the non-empty pixels."""
-    a = json.loads((sd / "images" / img / "zarr.json").read_text())["attributes"]
+# ---- 128² layers on the cell grid ---------------------------------------------------------------------------
+# Every layer the viewer draws (DAPI, SpoQC maps, SpoQC masks) is a 128² image over exactly the grid extent of
+# viewer_cell_key, built with the same rule as the cell keys: a source pixel goes to the 128² pixel that contains its
+# centre (floor((x - x0) / (x1 - x0) * 128)). So the layers and the threshold colours (key >> 6) share one grid.
+LAYER = 128
+MAP_CHANNELS = ["hqpr", "hqtr", "hqcr"]  # spoqc_maps channel order (hqpr_<staining>, hqtr, hqcr)
+
+
+def grid_sums(sd: Path, kind, name, img, extent, reduce):
+    """Per channel, per 128² pixel: (sum, weight) of the source pixels whose centres fall in it. The source level is
+    the coarsest with <= half a 128² pixel per source pixel (else the finest). reduce: 'mean' (all pixels), 'valid'
+    (pixels != 255), 'share' (value > 0 counts as 1)."""
+    a = json.loads((sd / kind / name / "zarr.json").read_text())["attributes"]
     ms = a.get("ome", a)["multiscales"][0]
+    to_img = np.linalg.inv(image_to_global(sd, img)) @ image_to_global(sd, name, kind)
     x0, y0, x1, y1 = extent
-    want = (x1 - x0) / PREVIEW
-    best = None
+    side = x1 - x0
+    want = side / LAYER
+    levels = []
     for d in ms["datasets"]:
-        s = ngff_matrix(d.get("coordinateTransformations"))[0, 0]
-        if s <= want / 2:
-            best = (d["path"], s)
-    path, s = best or (ms["datasets"][0]["path"], 1.0)
-    arr = zarr.open_array(sd / "images" / img / path, mode="r")
+        T = to_img @ ngff_matrix(d.get("coordinateTransformations"))
+        if abs(T[0, 1]) > 1e-9 or abs(T[1, 0]) > 1e-9:
+            raise RuntimeError(f"{kind}/{name}: rotated/sheared transform not supported")
+        levels.append((d["path"], T))
+    ok = [l for l in levels if max(l[1][0, 0], l[1][1, 1]) <= want / 2] or levels[:1]
+    path, T = ok[-1]
+    arr = zarr.open_array(sd / kind / name / path, mode="r")
     H, W = arr.shape[-2:]
-    f = max(1, int(round((x1 - x0) / s / PREVIEW)))  # level pixels per preview pixel
-    n = f * PREVIEW
-    ix0, iy0 = int(np.floor(x0 / s)), int(np.floor(y0 / s))
-    out = np.zeros((n, n), np.float32)  # outside the image stays 0
-    sx0, sy0 = max(ix0, 0), max(iy0, 0)
-    sx1, sy1 = min(ix0 + n, W), min(iy0 + n, H)
-    if sx1 > sx0 and sy1 > sy0:
-        sel = arr[(0,) * (arr.ndim - 2) + (slice(sy0, sy1), slice(sx0, sx1))]
-        out[sy0 - iy0:sy1 - iy0, sx0 - ix0:sx1 - ix0] = sel
-    mean = out.reshape(PREVIEW, f, PREVIEW, f).mean(axis=(1, 3))
+    sx, tx, sy, ty = T[0, 0], T[0, 2], T[1, 1], T[1, 2]
+    ix0, ix1 = max(0, int(np.ceil((x0 - tx) / sx - 0.5))), min(W, int(np.floor((x1 - tx) / sx - 0.5)) + 1)
+    iy0, iy1 = max(0, int(np.ceil((y0 - ty) / sy - 0.5))), min(H, int(np.floor((y1 - ty) / sy - 0.5)) + 1)
+    nc = arr.shape[0] if arr.ndim == 3 else 1
+    acc = np.zeros((nc, LAYER, LAYER)); wgt = np.zeros((nc, LAYER, LAYER))
+    if ix1 <= ix0 or iy1 <= iy0:
+        return acc, wgt, path
+    gx = np.clip(np.floor(((np.arange(ix0, ix1) + 0.5) * sx + tx - x0) / side * LAYER).astype(int), 0, LAYER - 1)
+    gy = np.clip(np.floor(((np.arange(iy0, iy1) + 0.5) * sy + ty - y0) / side * LAYER).astype(int), 0, LAYER - 1)
+    cx = np.flatnonzero(np.r_[True, np.diff(gx) > 0]); cy = np.flatnonzero(np.r_[True, np.diff(gy) > 0])
+    block = np.ix_(gy[cy], gx[cx])
+    for c in range(nc):
+        src = np.asarray(arr[c, iy0:iy1, ix0:ix1] if arr.ndim == 3 else arr[iy0:iy1, ix0:ix1])
+        if reduce == "valid":
+            w = (src != 255).astype(np.float64); v = np.where(src != 255, src, 0).astype(np.float64)
+        elif reduce == "share":
+            w = np.ones(src.shape); v = (src > 0).astype(np.float64)
+        else:
+            w = np.ones(src.shape); v = src.astype(np.float64)
+        sumr = lambda m: np.add.reduceat(np.add.reduceat(m, cx, axis=1), cy, axis=0)
+        acc[c][block] = sumr(v); wgt[c][block] = sumr(w)
+    return acc, wgt, path
+
+
+def dapi_layer(sd, img, extent):
+    """DAPI (channel 0 of the morphology image): mean per 128² pixel, contrast 0.5-99.5 % of the non-empty pixels."""
+    acc, wgt, path = grid_sums(sd, "images", img, img, extent, "mean")
+    mean = acc[0] / np.maximum(wgt[0], 1)
     nz = mean[mean > 0]
     lo, hi = (np.percentile(nz, [0.5, 99.5]) if nz.size else (0, 1))
-    covered = [ix0 * s, iy0 * s, (ix0 + n) * s, (iy0 + n) * s]  # within a level pixel of the extent
-    return np.clip((mean - lo) / max(hi - lo, 1e-9) * 255, 0, 255).astype(np.uint8), path, s, covered
+    return np.clip((mean - lo) / max(hi - lo, 1e-9) * 255, 0, 255).astype(np.uint8)[None], path
+
+
+def maps_layer(sd, img, extent):
+    """spoqc_maps: mean of the valid values (0-254 = probability 0-1) per 128² pixel; 255 = no data there."""
+    acc, wgt, path = grid_sums(sd, "images", "spoqc_maps", img, extent, "valid")
+    out = np.where(wgt > 0, np.clip(np.round(acc / np.maximum(wgt, 1)), 0, 254), 255).astype(np.uint8)
+    return out, path
+
+
+def mask_names(sd: Path):
+    return sorted(p.name for p in (sd / "labels").iterdir() if p.name.startswith("spoqc_mask") and (p / "zarr.json").exists()) \
+        if (sd / "labels").exists() else []
+
+
+def masks_layer(sd, img, extent, names):
+    """spoqc_mask*: share of mask pixels (value > 0) per 128² pixel, 0-254; 255 = outside the mask image."""
+    out = []
+    for name in names:
+        acc, wgt, _ = grid_sums(sd, "labels", name, img, extent, "share")
+        out.append(np.where(wgt[0] > 0, np.round(254 * acc[0] / np.maximum(wgt[0], 1)), 255).astype(np.uint8))
+    return np.stack(out)
+
+
+def grid_layers(sd: Path, img, extent):
+    """All 128² layers of a section: {element name: (array (c,128,128) uint8, channel names, summary entry)}."""
+    dapi, lvl = dapi_layer(sd, img, extent)
+    layers = {"viewer_preview": (dapi, ["dapi"], {"source": f"images/{img} channel 0 (level {lvl})",
+                                                 "values": "DAPI mean, contrast 0.5-99.5 %, 0-255"})}
+    if (sd / "images/spoqc_maps/zarr.json").exists():
+        maps, lvl = maps_layer(sd, img, extent)
+        layers["viewer_spoqc_maps"] = (maps, MAP_CHANNELS[:maps.shape[0]], {"source": f"images/spoqc_maps (level {lvl})",
+                                       "values": "mean probability x 254 (0-254), 255 = no data"})
+    names = mask_names(sd)
+    if names:
+        layers["viewer_spoqc_masks"] = (masks_layer(sd, img, extent, names), names, {"source": "labels/" + ", labels/".join(names),
+                                        "values": "share of mask pixels (value > 0) x 254 (0-254), 255 = no data"})
+    return layers
+
+
+def write_layers(sd: Path, img, extent, layers):
+    """Writes each layer as a single-scale image element (spatialdata), transform to global = image transform ∘
+    (128² pixel -> image pixel on the grid extent). Returns the summary's "layers" entry."""
+    import spatialdata as sdlib
+    from spatialdata.models import Image2DModel
+    from spatialdata.transformations import Affine
+    x0, y0, x1, _ = extent
+    s = (x1 - x0) / LAYER
+    m = image_to_global(sd, img) @ np.array([[s, 0, x0], [0, s, y0], [0, 0, 1]])
+    sdata = sdlib.read_zarr(sd, selection=("images",))
+    entry = {}
+    for name, (data, channels, info) in layers.items():
+        sdata.images[name] = Image2DModel.parse(data, dims=("c", "y", "x"), c_coords=channels,
+                                                transformations={"global": Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))})
+        sdata.write_element(name)
+        entry[name] = {"path": f"images/{name}/0", "size": LAYER, "channels": channels, **info}
+    return entry
 
 
 # ---- safety -----------------------------------------------------------------------------------------------------
@@ -294,16 +386,16 @@ def process(sd: Path, stats, args):
         metrics[c] = {"scale": scale, "min": s["min"], "max": s["max"], "edges": e.astype(np.float32),
                       "counts": counts, "n_missing": int((b == MISSING).sum())}
         bucket_cols[f"{c}__bucket"] = b
-    prev, level, lvl_scale, covered = preview(sd, img, extent)
+    layers = grid_layers(sd, img, extent)
     n = len(keys)
-    pix = np.bincount(keys >> 6, minlength=PREVIEW * PREVIEW)
-    log(f"{sd.name}: {n} cells, {um_per_px:.4f} µm/px, image {img} (preview from level {level}, {lvl_scale:.1f} px), extent "
+    pix = np.bincount(keys >> 6, minlength=LAYER * LAYER)
+    log(f"{sd.name}: {n} cells, {um_per_px:.4f} µm/px, image {img}, layers {list(layers)}, extent "
         f"{[round(v) for v in extent]}, {len(metrics)} metrics, occupied 128² pixels {int((pix > 0).sum())}, "
         f"max cells per 128² pixel {int(pix.max())}")
     if args.preview_png:
         from PIL import Image
         Path(args.preview_png).mkdir(parents=True, exist_ok=True)
-        Image.fromarray(prev).save(Path(args.preview_png) / f"{sd.name}.png")
+        Image.fromarray(layers["viewer_preview"][0][0]).save(Path(args.preview_png) / f"{sd.name}.png")
     if args.dry_run:
         for c, m in list(metrics.items())[:80]:
             print(f"    {c:40s} {m['scale']:6s} [{m['min']:.4g}, {m['max']:.4g}] missing {m['n_missing']}")
@@ -316,14 +408,14 @@ def process(sd: Path, stats, args):
     clash = [c for c in new_cols if c in order]
     if clash:
         raise RuntimeError(f"columns already exist (run once only): {clash[:5]}")
-    if (sd / "tables/table/uns/qc_viewer").exists() or (sd / "images/viewer_preview").exists():
-        raise RuntimeError("uns/qc_viewer or images/viewer_preview already exists")
+    if (sd / "tables/table/uns/qc_viewer").exists() or any((sd / "images" / l).exists() for l in layers):
+        raise RuntimeError("uns/qc_viewer or a viewer_* image already exists")
     before = manifest(sd)
     dest = backup(sd, Path(args.backup_dir) / sd.name / datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     log(f"  backup in {dest}")
-    added = [f"tables/table/obs/{c}" for c in new_cols] + ["tables/table/uns/qc_viewer", "images/viewer_preview"]
+    added = [f"tables/table/obs/{c}" for c in new_cols] + ["tables/table/uns/qc_viewer"] + [f"images/{l}" for l in layers]
     try:
-        write_all(sd, keys, values, metrics, bucket_cols, extent, covered, img, prev, n, order, new_cols, um_per_px)
+        write_all(sd, keys, values, metrics, bucket_cols, extent, img, layers, n, order, new_cols, um_per_px)
     except BaseException:
         rollback(sd, dest, added)
         raise
@@ -352,7 +444,8 @@ def undo(sd: Path, backups: Path):
             c == "viewer_cell_key" or c == COMBINED[0] or c.endswith("__bucket") for c in added_cols):
         raise RuntimeError(f"{sd.name}: obs is not in the state this script left it in; not undone")
     before = manifest(sd)
-    added = [f"tables/table/obs/{c}" for c in added_cols] + ["tables/table/uns/qc_viewer", "images/viewer_preview"]
+    added = [f"tables/table/obs/{c}" for c in added_cols] + ["tables/table/uns/qc_viewer"] + \
+        [f"images/{l}" for l in ("viewer_preview", "viewer_spoqc_maps", "viewer_spoqc_masks")]
     out = dest / "undone"
     for rel in added:
         if (sd / rel).exists():
@@ -367,7 +460,7 @@ def undo(sd: Path, backups: Path):
     log(f"{sd.name}: undone ({len(added_cols)} columns, uns/qc_viewer, viewer_preview moved to {out}; metadata restored)")
 
 
-def write_all(sd, keys, values, metrics, bucket_cols, extent, covered, img, prev, n, order, new_cols, um_per_px):
+def write_all(sd, keys, values, metrics, bucket_cols, extent, img, layers, n, order, new_cols, um_per_px):
     # Without the consolidated metadata (zarr refuses to edit a store opened through it); it is rebuilt at the end.
     # The new arrays and groups come first; the obs column list (which makes them part of the table) and the
     # consolidated metadata are switched last.
@@ -387,30 +480,70 @@ def write_all(sd, keys, values, metrics, bucket_cols, extent, covered, img, prev
     ad.io.write_elem(root["tables/table/uns"], "qc_viewer", uns)
     summary = {"version": VERSION, "n_buckets": N_BUCKETS, "missing": MISSING, "n_cells": n,
                "grid": {"size": GRID, "extent": extent}, "image": img, "um_per_px": um_per_px,
-               "preview": {"path": "images/viewer_preview/0", "size": PREVIEW, "extent": covered},
+               "preview": {"path": "images/viewer_preview/0", "size": LAYER, "extent": extent},
                "metrics": {c: {"scale": m["scale"], "min": m["min"], "max": m["max"], "n_missing": m["n_missing"]}
                            for c, m in metrics.items()}}
+    summary["layers"] = write_layers(sd, img, extent, layers)
     root["tables/table/uns/qc_viewer"].attrs["summary"] = summary
-    write_preview(sd, img, prev, covered)
     obs.attrs["column-order"] = order + new_cols
     zarr.consolidate_metadata(zarr.storage.LocalStore(sd))
 
 
-def write_preview(sd: Path, img, prev, extent):
-    """images/viewer_preview, written by spatialdata itself (so it reads back like any other image): one channel
-    'preview', one level, transform to global = image transform ∘ (scale to the image pixels, then translation to
-    the extent's corner)."""
+def migrate_layers(sd: Path, backups: Path, dry_run=False):
+    """For a section written before the 128² layers existed: replaces its viewer_preview (which was not exactly on the
+    grid extent) and adds viewer_spoqc_maps / viewer_spoqc_masks, all on the cell grid. Backs up the two metadata files
+    that change (root zarr.json, uns/qc_viewer/zarr.json) and MOVES the old viewer_preview into the backup; rolls back
+    on failure; then checks that no other pre-existing file changed."""
+    uns = sd / "tables/table/uns/qc_viewer/zarr.json"
+    summary = json.loads(uns.read_text())["attributes"]["summary"]
+    if "layers" in summary:
+        log(f"{sd.name}: layers already written; skipped"); return
+    img, extent = summary["image"], summary["grid"]["extent"]
+    layers = grid_layers(sd, img, extent)
+    log(f"{sd.name}: layers {[(k, v[0].shape, v[1]) for k, v in layers.items()]}")
+    if dry_run:
+        return
+    new = [f"images/{l}" for l in layers]
+    if any((sd / p).exists() for p in new if p != "images/viewer_preview"):
+        raise RuntimeError("a viewer_spoqc_* element already exists")
+    before = manifest(sd)
+    dest = backups / sd.name / (datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-layers")
+    changed = ["zarr.json", "tables/table/uns/qc_viewer/zarr.json"]
+    for rel in changed:
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(sd / rel, dest / rel)
+    (dest / "moved/images").mkdir(parents=True)
+    shutil.move(str(sd / "images/viewer_preview"), str(dest / "moved/images/viewer_preview"))
+    try:
+        zarr.consolidate_metadata(zarr.storage.LocalStore(sd))  # without the moved element
+        entry = write_layers(sd, img, extent, layers)
+        g = zarr.open_group(sd / "tables/table/uns/qc_viewer", mode="r+", use_consolidated=False)
+        s = dict(g.attrs["summary"])
+        s["preview"] = {"path": "images/viewer_preview/0", "size": LAYER, "extent": extent}
+        s["layers"] = entry
+        g.attrs["summary"] = s
+        zarr.consolidate_metadata(zarr.storage.LocalStore(sd))
+    except BaseException:
+        for p in new:
+            if (sd / p).exists():
+                (dest / "rolled_back" / p).parent.mkdir(parents=True, exist_ok=True); shutil.move(str(sd / p), str(dest / "rolled_back" / p))
+        shutil.move(str(dest / "moved/images/viewer_preview"), str(sd / "images/viewer_preview"))
+        for rel in changed:
+            shutil.copy2(dest / rel, sd / rel)
+        log(f"  ROLLED BACK ({dest})")
+        raise
+    after = manifest(sd)
+    gone = [p for p in before if p not in after and not p.startswith("images/viewer_preview/")]
+    diff = [p for p, v in before.items() if p in after and p not in changed and not p.startswith("images/viewer_preview/") and after[p] != v]
+    extra = [p for p in after if p not in before and not any(p.startswith(n + "/") for n in new)]
+    if gone or diff or extra:
+        raise RuntimeError(f"unexpected changes: gone {gone[:3]} changed {diff[:3]} new {extra[:3]}")
     import spatialdata as sdlib
-    from spatialdata.models import Image2DModel
-    from spatialdata.transformations import Affine
-    x0, y0, x1, _ = extent
-    s = (x1 - x0) / PREVIEW
-    m = image_to_global(sd, img) @ np.array([[s, 0, x0], [0, s, y0], [0, 0, 1]])
-    sdata = sdlib.read_zarr(sd, selection=("images",))
-    sdata.images["viewer_preview"] = Image2DModel.parse(
-        prev[None], dims=("c", "y", "x"), c_coords=["preview"],
-        transformations={"global": Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))})
-    sdata.write_element("viewer_preview")
+    ims = sdlib.read_zarr(sd, selection=("images",)).images
+    for l, (data, ch, _) in layers.items():
+        if l not in ims or tuple(ims[l].shape) != data.shape:
+            raise RuntimeError(f"{l} not readable back")
+    log(f"  verified: {list(layers)} written, old viewer_preview moved to {dest / 'moved'}, "
+        f"other files unchanged ({len(before)} checked)")
 
 
 def verify(sd: Path, before, new_cols):
@@ -439,7 +572,15 @@ def main():
     p.add_argument("--preview-png", help="also save each preview as a PNG here")
     p.add_argument("--stats", help="cache the global stats in this JSON (reused if it exists)")
     p.add_argument("--undo", nargs="*", help="undo this script's additions in these sections (see above)")
+    p.add_argument("--layers", action="store_true",
+                   help="sections written before the 128² layers: replace viewer_preview, add viewer_spoqc_maps/masks")
     args = p.parse_args()
+    if args.layers:
+        for sd in args.sdata:
+            if args.only and sd.name not in args.only:
+                continue
+            migrate_layers(sd, Path(args.backup_dir), args.dry_run)
+        return
     if args.undo:
         for sd in args.sdata:
             if sd.name in args.undo:

@@ -37,6 +37,12 @@ const handlers = {
       return { result: { counts }, transfer: [counts.buffer] };
     } catch { return { result: { counts: null } }; }
   },
+  // A 128² layer element (c, 128, 128) uint8, e.g. images/viewer_spoqc_maps/0.
+  async layer({ base, path }) {
+    const raw = await readArray(base, path);
+    const data = raw instanceof Uint8Array ? raw : Uint8Array.from(raw);
+    return { result: { data }, transfer: [data.buffer] };
+  },
   async edges({ base, metric }) {
     const e = Float32Array.from(await readArray(base, `tables/table/uns/qc_viewer/metrics/${metric}/edges`));
     return { result: { edges: e }, transfer: [e.buffer] };
