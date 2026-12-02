@@ -35,6 +35,9 @@
   #ctx .ctx-head { font-weight: 600; padding: 4px 8px 6px; border-bottom: 1px solid #333; margin-bottom: 4px; }
   #ctx .ctx-item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; border-radius: 5px; }
   #ctx .ctx-item:hover { background: #333; }
+  #ctx .ctx-parent { position: relative; cursor: default; font: inherit; color: var(--text); } #ctx .ctx-parent::after { content: '▸'; position: absolute; right: 8px; color: var(--muted); }
+  #ctx .ctx-submenu { display: none; position: absolute; left: 100%; top: -6px; margin-left: 4px; background: #1f1f1f; border: 1px solid #444; border-radius: 8px; padding: 6px; min-width: 190px; box-shadow: 0 6px 24px #0008; }
+  #ctx .ctx-parent:hover .ctx-submenu, #ctx .ctx-parent.open .ctx-submenu, #ctx .ctx-parent:focus-within .ctx-submenu { display: block; }
   #ctx .ctx-sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 8px 8px 2px; border-top: 1px solid #333; margin-top: 4px; }
   #ctx .ctx-rule { font-size: 12px; padding: 1px 8px; color: #ccc; }
   #groupPop .grow { display: flex; gap: 6px; align-items: center; margin: 4px 2px; } #groupPop select { flex: 1; }
@@ -58,6 +61,7 @@
       <select id="scoreBy" class="segonly" aria-label="Section score" style="max-width:190px"></select>
       <label class="segonly" title="Only the best-scoring segmentation of each object"><input type="checkbox" id="bestOnly"> best only</label>
       <button id="groupBtn" title="Group by: none">Group</button>
+      <button id="decDownload" title="Download the decisions: one zip with decisions.csv and the filter/*.json rule files">Download</button>
       <span id="selCount" class="sel" style="display:none"></span>
       <span class="muted">Tiles</span>
       <button id="smaller" title="Smaller tiles, more per row (−)">−</button>
@@ -85,7 +89,6 @@
     </div>
     <h2>Decisions</h2>
     <div id="decStatus" class="muted">not loaded</div>
-    <div class="row" style="margin-top:6px"><button id="decDownload" title="decisions.csv as it is now (also when saving to the server failed)">Download decisions.csv</button></div>
     <div class="muted" style="font-size:11px;margin-top:4px">Select tiles (click, Shift-click, ⌘/Ctrl-click), then right-click: Apply current rule, Exclude or Resegment.</div>
     <h2>Selected section</h2>
     <div id="info" class="muted">Click a section or a bubble.</div>

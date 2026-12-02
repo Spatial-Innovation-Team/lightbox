@@ -42,7 +42,7 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
 | `rules` | one rule per histogram. `keep` = the kept range, `null` = open end. A cell is excluded if it fails any rule. `sections`: `"all"` now, a list of section IDs later |
 | `sort.by` | `name`, `cells`, `pct_excluded` or `median` (with `metric`); `dir`: `asc` / `desc` |
 | `score` | section score for ranking and "best only" (several segmentations per object): `by` = `pct_kept` (default), `kept` or `median` (with `metric`, over the kept cells); higher = better |
-| `group` | grouping levels, outermost first: `"decision"` or samplesheet column names; `[]` = no grouping. In the URL as `?group=tissue,decision` |
+| `group` | grouping levels, outermost first: `"decision"` (section level: `done` / `exclude` / `resegment` / `NaN`), `"segmentation"` (one group per segmentation, e.g. cell / nucleus / cellpose), `"id"` (one group per section, all its segmentations together) or samplesheet column names; `[]` = no grouping. In the URL as `?group=segmentation,decision` |
 | `charts` | the bubble chart for now; more types later |
 
 When read, the state also contains a read-only `computed` part:
@@ -77,8 +77,10 @@ section_06,,
 | `rule_set` | for a segmentation: its rule file, `filter/<datetime>.json` next to `decisions.csv`; empty otherwise |
 
 - **Several rows per section** only for different segmentations that go downstream (e.g. cellpose and segger), each with its own rule set.
-- **Apply current rule** (viewer: select tiles, right-click) adds one row per selected tile, for the segmentation shown in it. All of them share one new rule file. A row of the same section and segmentation is replaced, and so is an `exclude` / `resegment` row.
-- **Exclude / Resegment** replace all of the section's rows with one row.
+- **Annotate ▸ Apply current rule** (viewer: select tiles = section + segmentation, right-click) adds one row per selected tile, for the segmentation shown in it. All of them share one new rule file. A row of the same section and segmentation is replaced, and so is an `exclude` / `resegment` row.
+- **Annotate ▸ Exclude / Resegment** replace all of the section's rows with one row.
+- **Reset annotations** sets the selected segmentations back to undecided: their rows and the section's `exclude` / `resegment` row go; a section left without rows gets one empty row.
+- **On section level** (e.g. grouping by `decision`): `done` (at least one segmentation goes downstream), `exclude`, `resegment` or `NaN`.
 - The viewer asks before it replaces or removes a non-empty decision. Empty (NaN) rows are replaced silently.
 - **Rule file** (one per Apply, shared by all sections of that action):
 
@@ -90,7 +92,7 @@ section_06,,
   ```
 
   `rules` is in the view-state format. `pct_kept` is the % of kept cells over all sections at that time, and `sections` gives it per applied section and segmentation.
-- **Saving:** after every action through the data server (`scripts/serve_cors.py`: `GET` / `POST <site>/api/decisions`). The previous `decisions.csv` is first copied to `decisions_backup/`. "Download decisions.csv" works with any data source.
+- **Saving:** after every action through the data server (`scripts/serve_cors.py`: `GET` / `POST <site>/api/decisions`). The previous `decisions.csv` is first copied to `decisions_backup/`. **Download** gives one zip with `decisions.csv` and `filter/*.json` (`GET <site>/api/decisions.zip`, or built in the page if saving failed).
 
 ## 3. Annotations (later)
 
