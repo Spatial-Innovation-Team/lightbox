@@ -29,7 +29,7 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
   "group":  ["tissue", "decision"],
   "charts": [
     { "id": "c1", "type": "bubble", "x": "pct_excluded",
-      "y": { "stat": "median", "metric": "spoqc_mean_hqcr_hqtr_hqpr" }, "size": "cells" }
+      "y": { "stat": "median", "metric": "spoqc_mean_hqcr_hqtr_hqpr" }, "size": "cells", "best": "colour" }
   ]
 }
 ```
@@ -43,7 +43,7 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
 | `sort.by` | `name`, `cells`, `pct_excluded` or `median` (with `metric`); `dir`: `asc` / `desc` |
 | `score` | section score for ranking and "best only" (several segmentations per object): `by` = `pct_kept` (default), `kept` or `median` (with `metric`, over the kept cells); higher = better |
 | `group` | grouping levels, outermost first: `"decision"` (section level: `done` / `exclude` / `resegment` / `NaN`), `"segmentation"` (one group per segmentation, e.g. cell / nucleus / cellpose), `"id"` (one group per section, all its segmentations together) or samplesheet column names; `[]` = no grouping. In the URL as `?group=segmentation,decision` |
-| `charts` | the bubble chart for now; more types later |
+| `charts` | the bubble chart for now; more types later. `best` (several segmentations per section): how the best segmentation of each section is shown: `"colour"` (default; best in a highlight colour, the others muted), `"remove"` (only the best one's bubble) or `"none"` (all alike). In the URL as `chart_best=` |
 
 When read, the state also contains a read-only `computed` part:
 

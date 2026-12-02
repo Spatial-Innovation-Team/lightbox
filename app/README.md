@@ -78,6 +78,9 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
 - **Sections chart:** one bubble per section: x = % excluded, y = median of the first histogram's metric over the kept
   cells, size = cells. Hollow while a section's cell data is still loading (the value is then a lower bound from the
   counts). Click a bubble or a tile to select the section. With grouping, bubbles are coloured by the first group level.
+  With several segmentations per section, the chart's **Best** option sets how the best segmentation of each section
+  is shown: **colour** (default; best highlighted, the others muted), **remove others** (only the best one's bubble) or
+  **none** (all alike). The histograms follow the **best only** switch, not this option.
 - **Best only** (several segmentations per section): shows only the best-scoring segmentation of each section, and
   only those count in the charts (histograms, % excluded, totals, bubbles). Best follows the scores live, also while a
   threshold is dragged; a change of best swaps that section's per-section counts in the charts (no cell-level work).
