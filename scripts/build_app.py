@@ -9,7 +9,7 @@ Any other columns are optional metadata of the section, kept as they are (string
 
 Each section must have the viewer data of scripts/precompute_viewer.py (uns/qc_viewer); sections without it are left
 out with a message. <out_dir>/sdata/<id> links to each section's folder, the app's files are copied into <out_dir>,
-and <out_dir>/sections.json = {samplesheet, columns, sections: [{id, name, path, meta: {column: value}}]}.
+and <out_dir>/sections.json = {samplesheet, columns, ids, sections: [{id, name, path, meta: {column: value}}]}.
 
 Several segmentations per object: a SpatialData precomputed with --tables (tables other than "table", e.g.
 cell_table, nucleus_table) gives one entry per (object, table), with id "<id>:<table>", sdata = <id> (the link),
@@ -91,7 +91,8 @@ def main():
         for t in tables:  # one entry per segmentation table
             sections.append({"id": f"{sid}:{t}", "name": f"{sid} · {t}", "path": str(p.resolve()), "meta": meta,
                              "sdata": sid, "table": t, "object": sid, "segmentation": t})
-    doc = {"samplesheet": str(sheet), "columns": extra, "sections": sections}
+    # ids: every samplesheet id in order (also those left out), so decisions.csv can give each one a row
+    doc = {"samplesheet": str(sheet), "columns": extra, "ids": [r["id"] for r in rows], "sections": sections}
     (out / "sections.json").write_text(json.dumps(doc, indent=1))
     for f in ("index.html", "main.js", "worker.js"):
         shutil.copy(app / f, out / f)

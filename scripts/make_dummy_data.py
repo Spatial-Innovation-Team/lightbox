@@ -3,7 +3,8 @@
 usage: make_dummy_data.py OUT_DIR [--n-objects 100] [--min-cells 20000] [--max-cells 500000] [--seed 0]
                           [--part I --parts K]   (generate only objects with index % K == I, for array jobs)
 
-Writes OUT_DIR/data/sample_<NNN>/ (zarr v3 SpatialData) and OUT_DIR/samplesheet.csv (id, path). Each object:
+Writes OUT_DIR/data/sample_<NNN>/ (zarr v3 SpatialData) and OUT_DIR/samplesheet.csv (id, path, plus two example
+metadata columns: tissue (text) and batch (1-6), drawn per object). Each object:
   images/morphology_focus  DAPI-like image (uint16, 2 µm per pixel, multiscale) rendered from the cell positions
   shapes/<seg>_boundaries  circles at the cell centroids (µm; identity to global)
   tables/<seg>_table       obs: cell_id, region, cell_area, transcript_counts, control_probe_counts,
@@ -131,9 +132,11 @@ def main():
     if args.part == 0:  # the samplesheet lists all objects (id, path); written by part 0
         with open(args.out / "samplesheet.csv", "w", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["id", "path"])
+            w.writerow(["id", "path", "tissue", "batch"])
             for k in range(args.n_objects):
-                w.writerow([f"sample_{k + 1:03d}", str((args.out / "data" / f"sample_{k + 1:03d}").resolve())])
+                meta = np.random.default_rng([args.seed, k, 1])  # independent of the data, so it can be rewritten
+                w.writerow([f"sample_{k + 1:03d}", str((args.out / "data" / f"sample_{k + 1:03d}").resolve()),
+                            meta.choice(["Breast", "Skin", "Lung", "Brain", "Colon"]), int(meta.integers(1, 7))])
 
 
 if __name__ == "__main__":

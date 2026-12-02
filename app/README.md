@@ -53,7 +53,9 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
    empty or duplicate id, or a path that doesn't exist. A section without the precomputed viewer data is left out
    with a message. It links `<site_dir>/sdata/<id>` to each section and writes `sections.json` (the samplesheet
    path, its extra columns, and per section `{id, path, meta}`).
-   Open `http://localhost:8798/index.html` (through an SSH tunnel when it runs on a cluster node).
+   Open `http://localhost:8798/index.html` (through an SSH tunnel when it runs on a cluster node). `serve_cors.py`
+   also reads and writes the decision table (`decisions.csv` and `filter/*.json` next to the samplesheet, the previous
+   `decisions.csv` backed up in `decisions_backup/` on every write); nothing else is ever written.
 
 ## Use
 
@@ -72,12 +74,28 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
   snap to the 1,000 bucket edges. Bars: 10, 100 or 1,000. **+ Add histogram** adds a rule; a cell is excluded if it
   fails any rule. Cells without a value are never excluded.
 - **Sort:** name, cells, % excluded, or the median of a histogram's metric over the kept cells; ↓/↑ for the direction.
-  Sorting by a value that thresholds change re-sorts 0.3 s after the last change.
+  Sorting by a value that thresholds change re-sorts live while a threshold is dragged.
 - **Sections chart:** one bubble per section: x = % excluded, y = median of the first histogram's metric over the kept
   cells, size = cells. Hollow while a section's cell data is still loading (the value is then a lower bound from the
-  counts). Click a bubble or a tile to select the section.
+  counts). Click a bubble or a tile to select the section. With grouping, bubbles are coloured by the first group level.
+- **Selection:** click = select one tile, **Shift**-click = a range (in display order), **⌘/Ctrl**-click = add or
+  remove one, **Esc** = none. The toolbar shows how many tiles are selected.
+- **Decisions** (right-click on the selection): **Apply current rule** writes one row per selected tile to
+  `decisions.csv`: the segmentation shown in the tile goes downstream with the current rules, saved as
+  `filter/<datetime>.json` (one file per action). **Exclude** and **Resegment** replace all of a section's rows with
+  one row. The menu shows the number of sections, the current rule (`metric ≥ x`) and % kept cells. The viewer asks
+  before it replaces a decision; undecided rows are replaced silently. Saved after every action and loaded at
+  start-up; **Download decisions.csv** gives the table as it is. Format: [API_SPECS.md](../API_SPECS.md) section 2.
+- **Group:** one dropdown per level (1., 2., …; **+** adds a level, **×** removes one; **Expand all** / **Collapse
+  all**). Columns: `decision` and the samplesheet's extra columns (text, and numeric with at most 12 values that aren't
+  QC metrics). Headers `› tissue: Skin   12 sections`, nested levels indented; groups ordered by value (numbers
+  numerically), empty values in `(missing)` at the end. For `decision` the groups are each downstream segmentation
+  ("ready for downstream", showing that segmentation's tile; a section with two is in both), then resegment, exclude
+  and NaN. Inside a group the sort order is kept and tiles per row applies per group; click a header to collapse it.
+  The grouping and tiles per row are in the URL (`?group=tissue,decision&cols=6`).
 - **Selected section:** cells, excluded cells, µm per pixel, the SpatialData path, the samplesheet's extra columns
-  (in the samplesheet's order), and a command to open it in napari.
+  (in the samplesheet's order), its rows in `decisions.csv` (segmentation and rule file), and a command to open it in
+  napari.
 
 ## How it works
 
