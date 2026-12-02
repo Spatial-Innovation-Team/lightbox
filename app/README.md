@@ -80,11 +80,17 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
   counts). Click a bubble or a tile to select the section. With grouping, bubbles are coloured by the first group level.
   With several segmentations per section, the chart's **Best** option sets how the best segmentation of each section
   is shown: **colour** (default; best highlighted, the others muted), **remove others** (only the best one's bubble) or
-  **none** (all alike). The histograms follow the **best only** switch, not this option.
-- **Best only** (several segmentations per section): shows only the best-scoring segmentation of each section, and
-  only those count in the charts (histograms, % excluded, totals, bubbles). Best follows the scores live, also while a
-  threshold is dragged; a change of best swaps that section's per-section counts in the charts (no cell-level work).
-  Thresholds → scores → best → which segmentations count; the charts never change the thresholds. Off: all count.
+  **none** (all alike). Each histogram has its own Best option; the **best only** switch only affects which tiles are shown.
+- **Best** (several segmentations per section): the best segmentation of a section is the one with the highest
+  section score, recomputed live, also while a threshold is dragged. Three separate settings use it:
+  - the toolbar switch **best only** decides which tiles are **shown** (only the best one per section);
+  - each histogram's **Best** option decides what it **counts**: **none** (all segmentations, default) or **remove
+    others** (only the best one per section; a change of best swaps that section's stored per-section counts, no
+    cell-level work);
+  - the bubble chart's **Best** option: **colour** / **remove others** / **none** (below).
+
+  Thresholds → scores → best → what is shown and counted; the charts never change the thresholds. The totals at the
+  top always count every segmentation.
 - **Selection:** click = select one tile, **Shift**-click = a range (in display order), **⌘/Ctrl**-click = add or
   remove one, **Esc** = none. The toolbar shows how many tiles are selected. Only selected tiles are marked (no hover
   frame).
