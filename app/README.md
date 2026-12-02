@@ -63,6 +63,11 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
 
 ## Use
 
+- **Toolbar** (as in the v0.1.0 viewer): a transparent row of icon-only buttons; hover one for its name and current
+  value, click it for a small popover (click outside or Esc closes). **Sort** (key and direction), **Best** (best only
+  and the section score; several segmentations per section only), **Layers**, **Group**, **Download** (the decisions
+  zip), the **+ | −** pill for tiles per row, **back to top**, and **(i)** to show or hide the selected-section info.
+
 - **Grid:** every section is a square tile of the same size, with its name, its % excluded cells and a scale bar.
   Zoom works like a photos app: **+** makes the tiles bigger (fewer per row), **−** smaller (more per row); keys
   **+**, **−**, **0** (back to the top). The grid only scrolls vertically; there is no horizontal panning.
