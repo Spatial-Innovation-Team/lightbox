@@ -10,6 +10,10 @@ Any other columns are optional metadata of the section, kept as they are (string
 Each section must have the viewer data of scripts/precompute_viewer.py (uns/qc_viewer); sections without it are left
 out with a message. <out_dir>/sdata/<id> links to each section's folder, the app's files are copied into <out_dir>,
 and <out_dir>/sections.json = {samplesheet, columns, sections: [{id, name, path, meta: {column: value}}]}.
+
+Several segmentations per object: a SpatialData precomputed with --tables (tables other than "table", e.g.
+cell_table, nucleus_table) gives one entry per (object, table), with id "<id>:<table>", sdata = <id> (the link),
+table, object = <id>, segmentation = <table>, and the row's metadata. The app then shows one tile per segmentation.
 Serve <out_dir> (scripts/serve_cors.py) and open index.html. Read-only on the SpatialData.
 """
 import csv, json, os, re, shutil, sys
@@ -69,7 +73,8 @@ def main():
     sections, left_out = [], []
     for r in rows:
         sid, p = r["id"], r["_dir"]
-        if not (p / "tables/table/uns/qc_viewer/zarr.json").exists():
+        tables = sorted(z.parents[2].name for z in (p / "tables").glob("*/uns/qc_viewer/zarr.json"))
+        if not tables:
             left_out.append(sid)
             print(f"left out {sid}: no uns/qc_viewer in {p} (run scripts/precompute_viewer.py)")
             continue
@@ -79,12 +84,18 @@ def main():
                 fail(f"{link} already links to {link.resolve()}, not to {p.resolve()}; remove the link or rename the id")
         else:
             os.symlink(p.resolve(), link)
-        sections.append({"id": sid, "name": sid, "path": str(p.resolve()), "meta": {c: r.get(c, "") for c in extra}})
+        meta = {c: r.get(c, "") for c in extra}
+        if tables == ["table"]:
+            sections.append({"id": sid, "name": sid, "path": str(p.resolve()), "meta": meta})
+            continue
+        for t in tables:  # one entry per segmentation table
+            sections.append({"id": f"{sid}:{t}", "name": f"{sid} · {t}", "path": str(p.resolve()), "meta": meta,
+                             "sdata": sid, "table": t, "object": sid, "segmentation": t})
     doc = {"samplesheet": str(sheet), "columns": extra, "sections": sections}
     (out / "sections.json").write_text(json.dumps(doc, indent=1))
     for f in ("index.html", "main.js", "worker.js"):
         shutil.copy(app / f, out / f)
-    print(f"{len(sections)} sections ({len(left_out)} left out) from {sheet} -> {out}/sections.json; "
+    print(f"{len(sections)} tiles ({len(left_out)} sections left out) from {sheet} -> {out}/sections.json; "
           f"metadata columns: {', '.join(extra) or 'none'}; serve {out} and open index.html")
 
 

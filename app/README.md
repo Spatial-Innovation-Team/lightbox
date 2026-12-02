@@ -28,6 +28,10 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
 [`examples/samplesheet_44.csv`](../examples/samplesheet_44.csv) is the samplesheet of our 44 sections. Its
 `experiment` and `tissue` columns are **only an example** of extra columns; only `id` and `path` are needed.
 
+**Several segmentations per object:** one samplesheet row per object. If its SpatialData was precomputed with
+`--tables` (e.g. `cell_table nucleus_table`), every table becomes its own tile, ranked by the section score. See
+[DATA_SPECS.md](../DATA_SPECS.md) section 3b.
+
 ## Run
 
 1. Precompute once per section, on the cluster (add-only; backs up obs/uns first):
