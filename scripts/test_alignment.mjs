@@ -15,10 +15,12 @@ await page.locator('#hists canvas').first().focus(); for (let k = 0; k < 56; k++
 const results = [];
 for (const cols of [4, 3, 2, 1]) {
   await page.evaluate(n => window.qcView.cols(n), cols); await page.waitForTimeout(500);
-  for (const [layer, dapi, cells] of [['dapi', true, false], ['cells', false, true]]) {
-    await page.evaluate(([a, b]) => window.qcView.show(a, b), [dapi, cells]); await page.waitForTimeout(400);
+  for (const [layer, dapi, cells, pick] of [['dapi', true, false, ''], ['cells', false, true, ''],
+                                            ['map hqcr', false, false, 'map:viewer_spoqc_maps:hqcr'], ['mask hqtr', false, false, 'mask:viewer_spoqc_masks:hqtr']]) {
+    await page.evaluate(([a, b]) => window.qcView.show(a, b), [dapi, cells]);
+    await page.locator('#layerPick').selectOption(pick); await page.waitForTimeout(pick ? 1500 : 400);
     await page.evaluate(() => { document.getElementById('overlay').style.visibility = 'hidden'; });  // names, scale bars
-    const png = await page.screenshot({ path: `${tag}_c${cols}_${layer}.png` });
+    const png = await page.screenshot({ path: `${tag}_c${cols}_${layer.replace(' ', '_')}.png` });
     await page.evaluate(() => { document.getElementById('overlay').style.visibility = ''; });
     const tiles = await page.evaluate(() => window.qcView.tiles());
     const r = await page.evaluate(async ({ src, tiles }) => {
