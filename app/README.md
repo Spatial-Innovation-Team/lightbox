@@ -53,7 +53,9 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
    empty or duplicate id, or a path that doesn't exist. A section without the precomputed viewer data is left out
    with a message. It links `<site_dir>/sdata/<id>` to each section and writes `sections.json` (the samplesheet
    path, its extra columns, and per section `{id, path, meta}`).
-   Open `http://localhost:8798/index.html` (through an SSH tunnel when it runs on a cluster node).
+   Open `http://localhost:8798/index.html` (through an SSH tunnel when it runs on a cluster node). `serve_cors.py`
+   also reads and writes the decision table (`decisions.csv` and `filter/*.json` next to the samplesheet, the previous
+   `decisions.csv` backed up in `decisions_backup/` on every write); nothing else is ever written.
 
 ## Use
 
@@ -65,19 +67,53 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
   up. Bigger tiles draw the same pixels bigger; nothing is reloaded.
 - **Cells:** each cell belongs to the one pixel that contains its centroid. A pixel is a light grey tint when all
   its cells are kept and turns red with the share of excluded cells.
-- **Layers:** DAPI and Excluded cells on/off; **SpoQC**: one map (mean probability per pixel, purple = low, yellow =
+- **Layers** (toolbar button, popover): DAPI and Excluded cells on/off; **SpoQC**: one map (mean probability per pixel, purple = low, yellow =
   high) or mask (share of mask pixels, magenta) at a time, loaded only when picked.
 - **Filter cells:** each histogram is a rule on one metric, over all sections (sum of the stored per-section counts;
   coloured = kept cells). Click or drag to move the nearer threshold; ←/→ (Shift: 10) move the lower one. Thresholds
   snap to the 1,000 bucket edges. Bars: 10, 100 or 1,000. **+ Add histogram** adds a rule; a cell is excluded if it
   fails any rule. Cells without a value are never excluded.
 - **Sort:** name, cells, % excluded, or the median of a histogram's metric over the kept cells; ↓/↑ for the direction.
-  Sorting by a value that thresholds change re-sorts 0.3 s after the last change.
+  Sorting by a value that thresholds change re-sorts live while a threshold is dragged.
 - **Sections chart:** one bubble per section: x = % excluded, y = median of the first histogram's metric over the kept
   cells, size = cells. Hollow while a section's cell data is still loading (the value is then a lower bound from the
-  counts). Click a bubble or a tile to select the section.
+  counts). Click a bubble or a tile to select the section. With grouping, bubbles are coloured by the first group level.
+  With several segmentations per section, the chart's **Best** option sets how the best segmentation of each section
+  is shown: **colour** (default; best highlighted, the others muted), **remove others** (only the best one's bubble) or
+  **none** (all alike). Each histogram has its own Best option; the **best only** switch only affects which tiles are shown.
+- **Best** (several segmentations per section): the best segmentation of a section is the one with the highest
+  section score, recomputed live, also while a threshold is dragged. Three separate settings use it:
+  - the toolbar switch **best only** decides which tiles are **shown** (only the best one per section);
+  - each histogram's **Best** option decides what it **counts**: **none** (all segmentations, default) or **remove
+    others** (only the best one per section; a change of best swaps that section's stored per-section counts, no
+    cell-level work);
+  - the bubble chart's **Best** option: **colour** / **remove others** / **none** (below).
+
+  Thresholds → scores → best → what is shown and counted; the charts never change the thresholds. The totals at the
+  top always count every segmentation.
+- **Selection:** click = select one tile, **Shift**-click = a range (in display order), **⌘/Ctrl**-click = add or
+  remove one, **Esc** = none. The toolbar shows how many tiles are selected. Only selected tiles are marked (no hover
+  frame).
+- **Decisions** (right-click on the selection; a selection is a set of displayed tiles = section + segmentation):
+  **Annotate ▸ Apply current rule** writes one row per selected tile to `decisions.csv`: the segmentation shown in the
+  tile goes downstream with the current rules, saved as `filter/<datetime>.json` (one file per action). **Annotate ▸
+  Exclude / Resegment** replace all of a section's rows with one row. **Reset annotations** sets the selected
+  segmentations back to undecided (their rows and the section's exclude / resegment row). The menu shows the number
+  selected, the current rule (`metric ≥ x`) and % kept cells. The viewer asks before it replaces or removes a decision;
+  undecided rows are replaced silently. Saved after every action and loaded at start-up. **Download** (toolbar) gives
+  one zip with `decisions.csv` and the `filter/*.json` rule files. Format: [API_SPECS.md](../API_SPECS.md) section 2.
+- **Group:** one dropdown per level (1., 2., …; **+** adds a level, **×** removes one; **Expand all** / **Collapse
+  all**). Columns: `decision`, `segmentation` (one group per segmentation type), `id` (one group per section, its
+  segmentations together) and the samplesheet's extra columns (text, and numeric with at most 12 values that aren't
+  QC metrics). Headers show the value and the count (`› Skin   12 sections`), nested levels indented; groups ordered
+  by value (numbers numerically), empty values in `(missing)` at the end. `decision` groups on section level: **done**
+  (at least one segmentation goes downstream), **exclude**, **resegment**, **NaN**. Inside a group the sort order is
+  kept and tiles per row applies per group; click a header to collapse it.
+  The grouping and tiles per row are in the URL (`?group=tissue,decision&cols=6`).
 - **Selected section:** cells, excluded cells, µm per pixel, the SpatialData path, the samplesheet's extra columns
-  (in the samplesheet's order), and a command to open it in napari.
+  (in the samplesheet's order), its rows in `decisions.csv` (segmentation and rule file), and a command to open it in
+  napari. Every selected tile is ringed in the bubble chart; with "best only", only the displayed segmentations can be
+  selected.
 
 ## How it works
 
