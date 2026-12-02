@@ -3,6 +3,9 @@
 // Every layer of a section (DAPI, threshold colours, SpoQC maps and masks) is ONE 128x128 grid over the same square
 // extent, so the layers always line up. Zoom works like a photos app: + / − change the tiles per row and the same
 // 128² pixels are drawn bigger or smaller (nearest neighbour); the grid only scrolls vertically.
+// Several segmentations of one object (sections.json entries with a table and a segmentation): every (object,
+// segmentation) is one tile with its own table, all in one grid; the same thresholds apply live to all of them. Tiles
+// are sorted by score() (all panels look the same; no highlight), and "best only" shows only the best tile of each object.
 const N_BUCKETS = 1000, MISSING = 65535, TILE = 128;
 const DEFAULT_METRIC = 'spoqc_mean_hqcr_hqtr_hqpr';
 const HIST_COLORS = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2', '#D55E00', '#CC79A7'];
@@ -10,13 +13,13 @@ const $ = id => document.getElementById(id);
 
 // ---- measurements (window.qcPerf.report() in the console; used by the perf script) ----------------------------
 const perf = {
-  startupMs: null, firstTilesMs: null, metric: [], threshold: [],
+  startupMs: null, firstTilesMs: null, visibleTilesMs: null, metric: [], threshold: [],
   report() {
     const q = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : null; };
     const upd = this.threshold.map(t => t.update), frame = this.threshold.map(t => t.frame).filter(x => x != null);
     return {
       sections: S.sections.length, cells: S.sections.reduce((a, s) => a + (s.n || 0), 0),
-      startupMs: this.startupMs, firstTilesMs: this.firstTilesMs, metric: this.metric,
+      startupMs: this.startupMs, firstTilesMs: this.firstTilesMs, visibleTilesMs: this.visibleTilesMs, metric: this.metric,
       threshold: { n: upd.length, updateMedianMs: q(upd, 0.5), updateP95Ms: q(upd, 0.95), frameMedianMs: q(frame, 0.5), frameP95Ms: q(frame, 0.95),
                    cellsTouchedMedian: q(this.threshold.map(t => t.cells), 0.5) },
       memory: memory(),
@@ -52,6 +55,7 @@ const S = {
   sections: [], metricNames: [], edges: new Map(), scales: new Map(),
   hists: [], sort: { key: 'name', dir: 'asc' }, cols: 6, selected: null, hover: null,
   show: { dapi: true, cells: true }, layer: null, dataset: { samplesheet: null, columns: [] },
+  segMode: false, bestOnly: false, best: new Set(), score: { by: 'pct_kept', metric: null },
 };
 let nextHistId = 0;
 
@@ -113,7 +117,7 @@ async function loadMetric(metric) {
   let done = 0, doneVisible = 0;
   await Promise.all(order.map(s => limit(async () => {
     if (s.metrics.has(metric) || !s.ready) { done++; return; }
-    const { bucket, starts, order: ord } = await call('metric', { base: s.base, metric });
+    const { bucket, starts, order: ord } = await call('metric', { base: s.base, table: s.table, metric });
     if (!bucket || s.metrics.has(metric)) return;
     const kept = new Uint32Array(N_BUCKETS);
     for (let i = 0; i < bucket.length; i++) { const b = bucket[i]; if (b !== MISSING && s.fail[i] === 0) kept[b]++; }
@@ -122,7 +126,7 @@ async function loadMetric(metric) {
     for (const h of S.hists) if (h.metric === metric && inRule(h, s)) moveRange(s, md, 0, N_BUCKETS, h.lo, h.hi);
     if (s.visible && ++doneVisible === nVisible) visibleDone = performance.now() - t0;
     done++;
-    schedule();
+    if (S.segMode) requestSort(); else schedule();
   })));
   const rec = { metric, ms: performance.now() - t0, visibleMs: visibleDone ?? performance.now() - t0, sections: done };
   schedule(() => { rec.drawnMs = performance.now() - t0; perf.metric.push(rec); });
@@ -130,7 +134,7 @@ async function loadMetric(metric) {
 }
 // A metric no histogram uses any more: its rule is undone (it should be at 0..1000 already) and its data dropped.
 function dropMetric(metric) {
-  if (S.hists.some(h => h.metric === metric)) return;
+  if (S.hists.some(h => h.metric === metric) || (S.score.by === 'median' && S.score.metric === metric)) return;
   for (const s of S.sections) {
     const md = s.metrics.get(metric);
     if (!md) continue;
@@ -174,8 +178,8 @@ const edgeValue = (metric, b) => S.edges.get(metric)?.[b];
 // ---- sections: loading -------------------------------------------------------------------------------------------
 async function loadSection(s) {
   const [unsMeta, obsMeta] = await Promise.all([
-    fetch(`${s.base}tables/table/uns/qc_viewer/zarr.json`).then(r => (r.ok ? r.json() : null)),
-    fetch(`${s.base}tables/table/obs/zarr.json`).then(r => (r.ok ? r.json() : null)),
+    fetch(`${s.base}tables/${s.table}/uns/qc_viewer/zarr.json`).then(r => (r.ok ? r.json() : null)),
+    fetch(`${s.base}tables/${s.table}/obs/zarr.json`).then(r => (r.ok ? r.json() : null)),
   ]);
   const summary = unsMeta?.attributes?.summary;
   if (!summary) { s.error = 'no precomputed viewer data (uns/qc_viewer)'; return; }
@@ -185,23 +189,24 @@ async function loadSection(s) {
     if (!S.scales.has(m)) { S.scales.set(m, d.scale); S.metricNames.push(m); }
   }
   const metric = S.hists[0]?.metric || DEFAULT_METRIC;
-  const [sec, cnt] = await Promise.all([call('section', { base: s.base }), call('counts', { base: s.base, metric })]);
+  const [sec, cnt] = await Promise.all([call('section', { base: s.base, table: s.table }), call('counts', { base: s.base, table: s.table, metric })]);
   s.key = sec.key; s.nCells = sec.nCells; s.preview = sec.preview;
   s.counts.set(metric, cnt.counts);
   s.fail = new Uint8Array(s.n); s.nExcl = new Uint32Array(TILE * TILE); s.nExclTotal = 0;
   s.state = new Uint8Array(TILE * TILE);
   for (let i = 0; i < s.state.length; i++) s.state[i] = s.nCells[i] ? 0 : 255;
   s.ready = true;
+  if (perf.visibleTilesMs == null && S.sections.every(x => !x.visible || x.ready || x.error)) perf.visibleTilesMs = performance.now(); // first screen drawn
   gpu.uploadSection(s);
   schedule();
 }
 async function ensureCounts(metric) {
   await Promise.all(S.sections.filter(s => s.ready && !s.counts.has(metric)).map(s => limit(async () => {
-    s.counts.set(metric, (await call('counts', { base: s.base, metric })).counts);
+    s.counts.set(metric, (await call('counts', { base: s.base, table: s.table, metric })).counts);
   })));
   if (!S.edges.has(metric)) {
     const s = S.sections.find(x => x.counts.get(metric));
-    if (s) S.edges.set(metric, (await call('edges', { base: s.base, metric })).edges);
+    if (s) S.edges.set(metric, (await call('edges', { base: s.base, table: s.table, metric })).edges);
   }
   schedule();
 }
@@ -211,8 +216,36 @@ async function ensureCounts(metric) {
 const PITCH_GAP = 14, LABEL_H = 18, MARGIN = 12, TOP = 44;
 const cam = { x: -MARGIN, y: 0, z: 1 }; // world -> screen: (p - cam) * z; z stays 1, x stays fixed
 let order = [];
+// Section score (higher = better), chosen in the "Section score" picker; view state: "score": {by, metric}.
+//   pct_kept  % of the section's cells kept under the current thresholds (default)
+//   kept      number of kept cells
+//   median    median of a metric over the kept cells (bucket midpoint; needs that metric's cell data)
+// The ranking, "best only" and the tile header all use it, and it updates live with the thresholds.
+function score(s) {
+  const e = sectionExcluded(s);
+  if (e.n == null || !s.n) return NaN;
+  if (S.score.by === 'kept') return s.n - e.n;
+  if (S.score.by === 'median') { const c = s.ready && keptCounts(s, S.score.metric); const b = c && medianBucket(c); return b == null ? NaN : bucketValue(S.score.metric, b) ?? b; }
+  return 100 * (1 - e.n / s.n);
+}
+function scoreText(s, exact = true) {
+  const v = score(s);
+  if (Number.isNaN(v)) return '';
+  if (S.score.by === 'kept') return `${count(v)}${exact ? '' : '≤'}`;
+  if (S.score.by === 'median') return fmt(v);
+  return `${v.toFixed(1)} %${exact ? '' : '≤'}`;
+}
+const scoreName = () => (S.score.by === 'kept' ? 'kept cells' : S.score.by === 'median' ? `median ${S.score.metric} (kept cells)` : '% kept cells');
+async function setScore(by, metric = null) {
+  const old = S.score;
+  S.score = { by, metric: by === 'median' ? metric : null };
+  if (old.by === 'median' && old.metric !== S.score.metric) dropMetric(old.metric);
+  if (by === 'median') { await ensureCounts(metric); await loadMetric(metric); }
+  requestSort();
+}
 function sortValue(s) {
   const k = S.sort.key;
+  if (k === 'score') return score(s);
   if (k === 'name') return s.name;
   if (k === 'cells') return s.n ?? NaN;
   if (k === 'pct') { const e = sectionExcluded(s); return e.n == null ? NaN : e.n / s.n; }
@@ -222,25 +255,40 @@ function sortValue(s) {
 function applySort() {
   const vals = new Map(S.sections.map(s => [s, sortValue(s)]));
   const dir = S.sort.dir === 'asc' ? 1 : -1;
+  // best tile of each object = highest score
+  S.best = new Set();
+  if (S.segMode) {
+    const top = new Map();
+    for (const s of S.sections) { const v = score(s), b = top.get(s.object); if (!Number.isNaN(v) && (!b || v > b.v)) top.set(s.object, { s, v }); }
+    for (const { s } of top.values()) S.best.add(s);
+  }
   order = [...S.sections].sort((a, b) => {
     const x = vals.get(a), y = vals.get(b);
     if (typeof x === 'string') return dir * x.localeCompare(y);
     if (Number.isNaN(x) || Number.isNaN(y)) return Number.isNaN(x) - Number.isNaN(y);
     return dir * (x - y) || a.name.localeCompare(b.name);
   });
+  if (S.segMode && S.bestOnly) order = order.filter(s => S.best.has(s) || !S.sections.some(x => x.object === s.object && S.best.has(x)));
   layout();
 }
-let settleTimer = 0;
+// Re-sorting (and "best only") follows the thresholds LIVE: a threshold move asks for a sort, and the next animation
+// frame sorts before drawing (at most once per frame, no waiting for the mouse to be released).
+let sortWanted = false;
+function requestSort() { sortWanted = true; schedule(); }
 function settleSort() {
-  if (S.sort.key === 'name' || S.sort.key === 'cells') return;
-  clearTimeout(settleTimer); settleTimer = setTimeout(applySort, 300);
+  if (!S.segMode && (S.sort.key === 'name' || S.sort.key === 'cells')) return;
+  requestSort();
 }
 function tileSize() { const { width } = stageSize(); return Math.max(24, (width - 2 * MARGIN - (S.cols - 1) * PITCH_GAP) / S.cols); }
-function contentHeight() { return Math.ceil(order.length / S.cols) * (tileSize() + PITCH_GAP + LABEL_H) + TOP; }
+let nRows = 0;
+function contentHeight() { return nRows * (tileSize() + PITCH_GAP + LABEL_H) + TOP; }
 function clampScroll() { const { height } = stageSize(); cam.y = Math.max(-TOP, Math.min(cam.y, contentHeight() - height - TOP + 16)); }
 function layout() {
   const T = tileSize();
+  for (const s of S.sections) { s.wx = -1e6; s.wy = -1e6; s.wsize = 0; } // tiles not in the order are hidden
+  // one grid for all tiles (every object x segmentation), filled left to right
   order.forEach((s, k) => { s.wx = (k % S.cols) * (T + PITCH_GAP); s.wy = Math.floor(k / S.cols) * (T + PITCH_GAP + LABEL_H) + LABEL_H; s.wsize = T; });
+  nRows = Math.ceil(order.length / S.cols);
   clampScroll();
   gpu.updateInstances();
   schedule();
@@ -249,9 +297,9 @@ function layout() {
 function setCols(n) {
   n = Math.max(1, Math.min(16, n));
   if (n === S.cols) return;
-  const T = tileSize(), topIndex = Math.max(0, Math.floor((cam.y + TOP) / (T + PITCH_GAP + LABEL_H))) * S.cols;
+  const T = tileSize(), topRow = Math.max(0, Math.floor((cam.y + TOP) / (T + PITCH_GAP + LABEL_H)));
+  const s = order.find(x => Math.round((x.wy - LABEL_H) / (T + PITCH_GAP + LABEL_H)) >= topRow);
   S.cols = n; layout();
-  const s = order[Math.min(topIndex, order.length - 1)];
   if (s) { cam.y = s.wy - LABEL_H - TOP + 8; clampScroll(); }
   schedule();
 }
@@ -261,7 +309,7 @@ function visibleFirst() {
   const { width, height } = stageSize();
   for (const s of S.sections) {
     const x = (s.wx - cam.x) * cam.z, y = (s.wy - cam.y) * cam.z, w = s.wsize * cam.z;
-    s.visible = x + w > 0 && y + w > 0 && x < width && y < height;
+    s.visible = w > 0 && x + w > 0 && y + w > 0 && x < width && y < height;
   }
   return [...S.sections].sort((a, b) => b.visible - a.visible);
 }
@@ -438,13 +486,14 @@ function drawOverlay() {
     if (!s.visible) continue;
     const x = (s.wx - cam.x) * cam.z, y = (s.wy - cam.y) * cam.z, w = s.wsize * cam.z;
     const e = sectionExcluded(s);
+    if (S.segMode) { drawSegLabel(s, x, y, w, e); if (s.error) { octx.fillStyle = '#e5484d'; octx.fillText(s.error, x + 4, y + 16); continue; } }
     const pctText = e.n == null ? '' : ` · ${(100 * e.n / s.n).toFixed(1)}%${e.exact ? '' : '≥'}`;
     octx.fillStyle = s.error ? '#e5484d' : '#bbb';
     let label = s.name;
     const room = w - octx.measureText(pctText).width;
     while (label.length > 4 && octx.measureText(label).width > room) label = label.slice(0, -2);
     if (label !== s.name) label = `${label.slice(0, -1)}…`;
-    octx.fillText(label + pctText, x, y - 3);
+    if (!S.segMode) octx.fillText(label + pctText, x, y - 3);
     if (s.error) { octx.fillText(s.error, x + 4, y + 16); continue; }
     // scale bar: the tile spans the grid extent (image pixels) × µm per pixel
     if (s.summary && s.umPerPx) {
@@ -453,11 +502,46 @@ function drawOverlay() {
       octx.fillStyle = '#eee'; octx.fillRect(x + w - px - 6, y + w - 8, px, 2);
       octx.textAlign = 'right'; octx.fillText(len >= 1000 ? `${len / 1000} mm` : `${len} µm`, x + w - 6, y + w - 10); octx.textAlign = 'left';
     }
+    if (S.segMode) { octx.strokeStyle = '#555'; octx.lineWidth = 1; octx.strokeRect(x - 0.5, y - 0.5, w + 1, w + 1); } // same plain frame for every panel
     if (S.selected === s || S.hover === s) {
       octx.strokeStyle = S.selected === s ? '#ff7bff' : '#fff'; octx.lineWidth = S.selected === s ? 2.5 : 1;
       octx.strokeRect(x - 2, y - 2, w + 4, w + 4);
     }
   }
+}
+
+// Segmentation mode: header on top ("ID <n>" left, score right, in the segmentation's colour if it is the best of its
+// object); the segmentation's name as a pill in the bottom-left corner inside the panel (white fill, coloured outline,
+// dark text, as in the mock-up).
+// Name = the table name without its suffix (cell_table -> cell, cellpose_boundaries -> cellpose).
+const segLabel = s => (s.table || '').replace(/_(boundaries|table|labels|shapes)$/, '') || s.table;
+const SEG_COLORS = ['#2bb5b8', '#f5a54a', '#8b7cf6', '#e5484d', '#46a758', '#d6409f'];
+const segColors = new Map();
+function segColor(s) {
+  const k = segLabel(s);
+  if (!segColors.has(k)) segColors.set(k, SEG_COLORS[segColors.size % SEG_COLORS.length]);
+  return segColors.get(k);
+}
+function drawSegLabel(s, x, y, w, e) {
+  const col = segColor(s);
+  const right = scoreText(s, e.exact);
+  octx.textBaseline = 'bottom';
+  // the same for every tile of a given size: "ID 7" (big tiles), "7" with a smaller font, or the score only
+  const id = w >= 120 ? `ID ${s.objIdx + 1}` : w >= 75 ? String(s.objIdx + 1) : '';
+  octx.font = `bold ${w >= 120 ? 13 : w >= 75 ? 10 : 9}px system-ui, sans-serif`;
+  octx.textAlign = 'right'; octx.fillStyle = '#ccc'; octx.fillText(right, x + w, y - 3);
+  octx.textAlign = 'left'; octx.fillStyle = '#ddd'; octx.fillText(id, x, y - 3);
+  // pill, bottom-left inside the panel
+  const fs = Math.max(10, Math.min(14, w / 22)), label = segLabel(s);
+  octx.font = `${fs}px system-ui, sans-serif`;
+  const pw = octx.measureText(label).width + fs * 1.6, ph = fs * 1.9, px = x + 8, py = y + w - ph - 8;
+  if (w > 80) {
+    octx.beginPath(); octx.roundRect(px, py, pw, ph, ph / 2);
+    octx.fillStyle = '#fff'; octx.fill(); octx.lineWidth = 2; octx.strokeStyle = col; octx.stroke();
+    octx.fillStyle = '#1c2b3a'; octx.textBaseline = 'middle'; octx.fillText(label, px + fs * 0.8, py + ph / 2 + 0.5);
+    octx.textBaseline = 'bottom';
+  }
+  octx.font = '11px system-ui, sans-serif';
 }
 
 // ---- histograms ----------------------------------------------------------------------------------------------------
@@ -619,7 +703,8 @@ function renderInfo() {
   box.textContent = '';
   if (!s) { box.textContent = 'Click a section or a bubble.'; return; }
   const e = sectionExcluded(s);
-  const lines = [s.name, `${count(s.n)} cells · excluded ${count(e.n)}${e.exact ? '' : ' (at least)'} (${e.n == null ? '–' : (100 * e.n / s.n).toFixed(1)}%)`,
+  const lines = [s.name, S.segMode ? `${segLabel(s)} · table ${s.table}` : '',
+                 S.segMode ? `score ${scoreText(s)} (${scoreName()})` : '', `${count(s.n)} cells · excluded ${count(e.n)}${e.exact ? '' : ' (at least)'} (${e.n == null ? '–' : (100 * e.n / s.n).toFixed(1)}%)`,
                  s.umPerPx ? `${s.umPerPx.toFixed(4)} µm per image pixel` : '', s.path || ''];
   for (const t of lines.filter(Boolean)) { const d = document.createElement('div'); d.textContent = t; if (t !== s.name) d.className = 'muted'; box.append(d); }
   // the samplesheet's extra columns, in its column order (none are hard-coded)
@@ -637,7 +722,6 @@ function renderInfo() {
   btn.onclick = async () => { try { await navigator.clipboard.writeText(cmd); btn.textContent = 'Copied'; } catch { btn.textContent = 'Select the text above to copy'; } };
   box.append(code, btn);
 }
-
 // ---- stage interaction: wheel scrolls vertically (no horizontal panning), click selects -----------------------------
 {
   const stage = $('gl');
@@ -659,17 +743,31 @@ function renderInfo() {
 }
 function tileAt(ev) {
   const r = $('gl').getBoundingClientRect(), wx = cam.x + (ev.clientX - r.left) / cam.z, wy = cam.y + (ev.clientY - r.top) / cam.z;
-  return S.sections.find(s => wx >= s.wx && wx <= s.wx + s.wsize && wy >= s.wy && wy <= s.wy + s.wsize) || null;
+  return S.sections.find(s => s.wsize > 0 && wx >= s.wx && wx <= s.wx + s.wsize && wy >= s.wy && wy <= s.wy + s.wsize) || null;
 }
 
 // ---- toolbar -------------------------------------------------------------------------------------------------------
 function renderSortOptions() {
   const sel = $('sortKey'), cur = S.sort.key; sel.textContent = '';
-  const opts = [['name', 'name'], ['cells', 'cells'], ['pct', '% excluded'], ...S.hists.map(h => [`median:${h.metric}`, `median ${h.metric}`])];
+  const opts = [...(S.segMode ? [['score', 'section score']] : []), ['name', 'name'], ['cells', 'cells'], ['pct', '% excluded'], ...S.hists.map(h => [`median:${h.metric}`, `median ${h.metric}`])];
   for (const [v, t] of opts) sel.add(new Option(t, v, false, v === cur));
 }
 $('sortKey').onchange = ev => { S.sort.key = ev.target.value; applySort(); };
 $('sortDir').onclick = () => { S.sort.dir = S.sort.dir === 'asc' ? 'desc' : 'asc'; $('sortDir').textContent = S.sort.dir === 'asc' ? '↓' : '↑'; applySort(); };
+// "Section score" picker: % kept, kept cells, median of a metric over the kept cells; custom (later) shown disabled
+function renderScoreOptions() {
+  const sel = $('scoreBy'); sel.textContent = '';
+  sel.add(new Option('% kept cells', 'pct_kept')); sel.add(new Option('number of kept cells', 'kept'));
+  const g = document.createElement('optgroup'); g.label = 'median over kept cells';
+  const names = [...S.metricNames].sort((a, b) => (b === DEFAULT_METRIC) - (a === DEFAULT_METRIC) || a.localeCompare(b));
+  for (const m of names) g.append(new Option(`median ${m}`, `median:${m}`));
+  const custom = new Option('Custom… (not implemented yet)', 'custom'); custom.disabled = true;
+  sel.append(g, custom);
+  sel.value = S.score.by === 'median' ? `median:${S.score.metric}` : S.score.by;
+}
+$('scoreBy').onchange = ev => { const v = ev.target.value; if (v.startsWith('median:')) setScore('median', v.slice(7)); else setScore(v); };
+window.qcView.score = (by, metric) => (by ? setScore(by, metric).then(() => renderScoreOptions()) : { ...S.score });
+$('bestOnly').onchange = ev => { S.bestOnly = ev.target.checked; applySort(); };
 $('bigger').onclick = () => setCols(S.cols - 1);
 $('smaller').onclick = () => setCols(S.cols + 1);
 $('fit').onclick = fit;
@@ -685,6 +783,7 @@ const afterFrame = [];
 function schedule(fn) { if (fn) afterFrame.push(fn); if (!frameQueued) { frameQueued = true; requestAnimationFrame(frame); } }
 function frame() {
   frameQueued = false;
+  if (sortWanted) { sortWanted = false; applySort(); }
   visibleFirst();
   for (const s of S.sections) if (s.ready) gpu.flush(s);
   gpu.draw(); drawOverlay();
@@ -698,6 +797,7 @@ function renderInfoCounts() { const e = sectionExcluded(S.selected), k = `${S.se
 function summaryText() {
   const ready = S.sections.filter(s => s.ready), cells = ready.reduce((a, s) => a + s.n, 0);
   const excl = ready.reduce((a, s) => a + (sectionExcluded(s).n || 0), 0);
+  if (S.segMode) return `${new Set(S.sections.map(s => s.object)).size} object(s) · ${ready.length}/${S.sections.length} segmentations · ${count(cells)} objects · excluded ${count(excl)} (${cells ? (100 * excl / cells).toFixed(1) : '0.0'}%)`;
   return `${ready.length}/${S.sections.length} sections · ${count(cells)} cells · excluded ${count(excl)} (${cells ? (100 * excl / cells).toFixed(1) : '0.0'}%)`;
 }
 function memory() {
@@ -714,16 +814,29 @@ function memory() {
 
 // ---- start -------------------------------------------------------------------------------------------------------
 async function start() {
-  // sections.json from scripts/build_app.py: {samplesheet, columns, sections: [{id, name, path, meta}]} (or a plain list)
+  // sections.json from scripts/build_app.py: {samplesheet, columns, sections: [{id, name, path, meta, ...}]} (or a plain
+  // list). With several segmentations per object an entry also has sdata (the link name), table, object, segmentation.
   const doc = await (await fetch('sections.json')).json();
   const list = Array.isArray(doc) ? doc : doc.sections;
   S.dataset = { samplesheet: doc.samplesheet || null, columns: doc.columns || [] };
+  const objects = [...new Set(list.map(d => d.object || d.sdata || d.id))];
   S.sections = list.map((d, k) => ({
-    slot: k, id: d.id, name: d.name || d.id, path: d.path, meta: d.meta || {}, base: new URL(`sdata/${encodeURIComponent(d.id)}/`, location.href).href,
+    slot: k, id: d.id, name: d.name || d.id, path: d.path, meta: d.meta || {}, base: new URL(`sdata/${encodeURIComponent(d.sdata || d.id)}/`, location.href).href,
+    table: d.table || 'table', object: d.object || d.sdata || d.id, objIdx: objects.indexOf(d.object || d.sdata || d.id),
+    segmentation: d.segmentation,
     ready: false, metrics: new Map(), keptList: [], counts: new Map(), dirty: [], dirtyFlag: new Uint8Array(TILE * TILE), layerCache: new Map(),
   }));
+  S.segMode = list.some(d => d.segmentation);
+  S.sections.forEach(segColor); // one fixed colour per segmentation name, in sections.json order
+  if (S.segMode) {
+    S.sort = { key: 'score', dir: 'desc' }; $('sortDir').textContent = '↑';
+    document.body.classList.add('seg');
+    document.title = 'Segmentations QC';
+    for (const h of document.querySelectorAll('#side h2')) h.textContent = h.textContent.replace(/^Sections$/, 'Segmentations').replace(/^Selected section$/, 'Selected segmentation');
+    $('side').querySelector('h1').textContent = 'Segmentations QC';
+  }
   gpu.init(S.sections.length);
-  S.cols = Math.max(2, Math.round(Math.sqrt(S.sections.length * stageSize().width / stageSize().height)));
+  S.cols = Math.min(16, Math.max(2, Math.round(Math.sqrt(S.sections.length * stageSize().width / stageSize().height))));
   S.hists.push({ id: nextHistId++, metric: DEFAULT_METRIC, lo: 0, hi: N_BUCKETS, level: 100, sections: 'all', color: HIST_COLORS[0] });
   applySort(); fit(); layout();
   $('status').textContent = `Loading ${S.sections.length} sections…`;
@@ -731,12 +844,12 @@ async function start() {
   await Promise.all(visibleFirst().map(s => limit(() => loadSection(s).catch(err => { s.error = err.message; }))));
   if (!S.metricNames.includes(DEFAULT_METRIC) && S.metricNames.length) S.hists[0].metric = S.metricNames[0];
   await ensureCounts(S.hists[0].metric);
-  renderHistCards(); renderSortOptions(); renderLayerOptions();
+  renderHistCards(); renderSortOptions(); renderLayerOptions(); if (S.segMode) renderScoreOptions(); applySort();
   schedule(() => {
     if (!firstAll) { firstAll = true; perf.firstTilesMs = performance.now(); perf.startupMs = performance.now(); }
-    $('status').textContent = `${S.sections.filter(s => s.ready).length} sections in ${(perf.startupMs / 1000).toFixed(2)} s · loading cell data of ${S.hists[0].metric}…`;
+    $('status').textContent = `${S.sections.filter(s => s.ready).length} ${S.segMode ? 'segmentations' : 'sections'} in ${(perf.startupMs / 1000).toFixed(2)} s · loading cell data of ${S.hists[0].metric}…`;
   });
   const rec = await loadMetric(S.hists[0].metric);
-  schedule(() => { $('status').textContent = `${S.sections.filter(s => s.ready).length} sections in ${(perf.startupMs / 1000).toFixed(2)} s · ${S.hists[0].metric} cell data in ${(rec.ms / 1000).toFixed(2)} s`; });
+  schedule(() => { $('status').textContent = `${S.sections.filter(s => s.ready).length} ${S.segMode ? 'segmentations' : 'sections'} in ${(perf.startupMs / 1000).toFixed(2)} s · ${S.hists[0].metric} cell data in ${(rec.ms / 1000).toFixed(2)} s`; });
 }
 start().catch(err => { $('status').textContent = `Could not load: ${err.message}`; console.error(err); });

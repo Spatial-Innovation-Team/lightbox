@@ -1,5 +1,6 @@
 // Reads the precomputed viewer data of a section (DATA_SPECS.md) with zarrita and does the per-cell work off the main
-// thread. Every request carries the section's absolute base URL (…/sdata/<id>/); results are transferred, not copied.
+// thread. Every request carries the section's absolute base URL (…/sdata/<id>/) and its table (one per segmentation,
+// default 'table'); results are transferred, not copied.
 import * as zarr from 'https://cdn.jsdelivr.net/npm/zarrita@0.7.5/+esm';
 
 const N_BUCKETS = 1000, MISSING = 65535;
@@ -18,8 +19,8 @@ const compact = v => {
 
 const handlers = {
   // Start-up: the pixel of every cell and the 128² preview. n_cells per 128² pixel comes from a counting pass.
-  async section({ base }) {
-    const [key, preview] = await Promise.all([readArray(base, 'tables/table/obs/viewer_cell_key'), readArray(base, 'images/viewer_preview/0')]);
+  async section({ base, table }) {
+    const [key, preview] = await Promise.all([readArray(base, `tables/${table}/obs/viewer_cell_key`), readArray(base, 'images/viewer_preview/0')]);
     const keys = key instanceof Uint32Array ? key : Uint32Array.from(key);
     const nCells = new Uint32Array(128 * 128);
     for (let i = 0; i < keys.length; i++) {
@@ -30,9 +31,9 @@ const handlers = {
     return { result: { key: keys, nCells, preview: prev }, transfer: [keys.buffer, nCells.buffer, prev.buffer] };
   },
   // The stored histogram of one metric in this section (null if the section doesn't have the metric).
-  async counts({ base, metric }) {
+  async counts({ base, table, metric }) {
     try {
-      const c = await readArray(base, `tables/table/uns/qc_viewer/metrics/${metric}/counts`);
+      const c = await readArray(base, `tables/${table}/uns/qc_viewer/metrics/${metric}/counts`);
       const counts = Uint32Array.from(c);
       return { result: { counts }, transfer: [counts.buffer] };
     } catch { return { result: { counts: null } }; }
@@ -43,15 +44,15 @@ const handlers = {
     const data = raw instanceof Uint8Array ? raw : Uint8Array.from(raw);
     return { result: { data }, transfer: [data.buffer] };
   },
-  async edges({ base, metric }) {
-    const e = Float32Array.from(await readArray(base, `tables/table/uns/qc_viewer/metrics/${metric}/edges`));
+  async edges({ base, table, metric }) {
+    const e = Float32Array.from(await readArray(base, `tables/${table}/uns/qc_viewer/metrics/${metric}/edges`));
     return { result: { edges: e }, transfer: [e.buffer] };
   },
   // Selecting a metric: the bucket of every cell, then a counting sort -> starts[1001] (+ missing at the end) and
   // order[n] (cell indices grouped by bucket).
-  async metric({ base, metric }) {
+  async metric({ base, table, metric }) {
     let raw;
-    try { raw = await readArray(base, `tables/table/obs/${metric}__bucket`); } catch { return { result: { bucket: null } }; }
+    try { raw = await readArray(base, `tables/${table}/obs/${metric}__bucket`); } catch { return { result: { bucket: null } }; }
     const bucket = raw instanceof Uint16Array ? raw : Uint16Array.from(raw);
     const n = bucket.length;
     const starts = new Uint32Array(N_BUCKETS + 2); // [0..999] buckets, [1000] missing, [1001] = n
