@@ -31,6 +31,17 @@
   #info code { display: block; white-space: pre-wrap; word-break: break-all; background: #0d0d0d; padding: 6px; border-radius: 6px; font-size: 11px; margin: 4px 0; }
   table.meta { border-collapse: collapse; margin: 6px 0; font-size: 12px; } table.meta td { padding: 1px 8px 1px 0; vertical-align: top; } table.meta td:first-child { color: var(--muted); }
   .segonly { display: none; } body.seg .segonly { display: inline; }
+  #ctx, #groupPop { position: fixed; display: none; z-index: 10; background: #1f1f1f; border: 1px solid #444; border-radius: 8px; padding: 6px; box-shadow: 0 6px 24px #0008; min-width: 220px; }
+  #ctx .ctx-head { font-weight: 600; padding: 4px 8px 6px; border-bottom: 1px solid #333; margin-bottom: 4px; }
+  #ctx .ctx-item { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; border-radius: 5px; }
+  #ctx .ctx-item:hover { background: #333; }
+  #ctx .ctx-sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 8px 8px 2px; border-top: 1px solid #333; margin-top: 4px; }
+  #ctx .ctx-rule { font-size: 12px; padding: 1px 8px; color: #ccc; }
+  #groupPop .grow { display: flex; gap: 6px; align-items: center; margin: 4px 2px; } #groupPop select { flex: 1; }
+  .sel { color: var(--sel); font-weight: 600; }
+  .warn { color: #f5a524; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .decrows { margin: 6px 0; }
   #tip { position: fixed; pointer-events: none; background: #000d; border: 1px solid #444; border-radius: 6px; padding: 4px 7px; font-size: 12px; display: none; z-index: 9; white-space: pre; }
 </style>
 </head>
@@ -46,6 +57,8 @@
       <span class="muted segonly">Section score</span>
       <select id="scoreBy" class="segonly" aria-label="Section score" style="max-width:190px"></select>
       <label class="segonly" title="Only the best-scoring segmentation of each object"><input type="checkbox" id="bestOnly"> best only</label>
+      <button id="groupBtn" title="Group by: none">Group</button>
+      <span id="selCount" class="sel" style="display:none"></span>
       <span class="muted">Tiles</span>
       <button id="smaller" title="Smaller tiles, more per row (−)">−</button>
       <button id="bigger" title="Bigger tiles, fewer per row (+)">+</button>
@@ -68,12 +81,19 @@
     <div class="card">
       <canvas id="bubbles" height="200" aria-label="One bubble per section"></canvas>
       <div class="hist-foot"><span id="bubbleX">x: % excluded</span><span id="bubbleY"></span></div>
+      <div id="bubbleLegend" class="legend"></div>
     </div>
+    <h2>Decisions</h2>
+    <div id="decStatus" class="muted">not loaded</div>
+    <div class="row" style="margin-top:6px"><button id="decDownload" title="decisions.csv as it is now (also when saving to the server failed)">Download decisions.csv</button></div>
+    <div class="muted" style="font-size:11px;margin-top:4px">Select tiles (click, Shift-click, ⌘/Ctrl-click), then right-click: Apply current rule, Exclude or Resegment.</div>
     <h2>Selected section</h2>
     <div id="info" class="muted">Click a section or a bubble.</div>
   </aside>
 </div>
 <div id="tip"></div>
+<div id="ctx" role="menu"></div>
+<div id="groupPop" role="dialog" aria-label="Group"></div>
 <script type="module" src="main.js"></script>
 </body>
 </html>

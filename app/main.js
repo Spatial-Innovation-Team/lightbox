@@ -56,6 +56,8 @@ const S = {
   hists: [], sort: { key: 'name', dir: 'asc' }, cols: 6, selected: null, hover: null,
   show: { dapi: true, cells: true }, layer: null, dataset: { samplesheet: null, columns: [] },
   segMode: false, bestOnly: false, best: new Set(), score: { by: 'pct_kept', metric: null },
+  sel: new Set(), anchor: null,                  // selected tiles (click, Shift-click range, Cmd/Ctrl-click toggle)
+  group: [], groups: null, collapsed: new Set(),  // group levels, e.g. ['tissue', 'decision']; view state "group"
 };
 let nextHistId = 0;
 
@@ -184,6 +186,11 @@ async function loadSection(s) {
   const summary = unsMeta?.attributes?.summary;
   if (!summary) { s.error = 'no precomputed viewer data (uns/qc_viewer)'; return; }
   s.summary = summary; s.columns = obsMeta?.attributes?.['column-order'] || [];
+  s.region = summary.region;
+  if (!s.region) { // older summaries: the table's region attribute (e.g. cell_circles)
+    const r = (await fetch(`${s.base}tables/${s.table}/zarr.json`).then(x => (x.ok ? x.json() : null)))?.attributes?.region;
+    s.region = Array.isArray(r) ? r[0] : r;
+  }
   s.n = summary.n_cells; s.umPerPx = summary.um_per_px;
   for (const [m, d] of Object.entries(summary.metrics)) {
     if (!S.scales.has(m)) { S.scales.set(m, d.scale); S.metricNames.push(m); }
@@ -268,7 +275,9 @@ function applySort() {
     if (Number.isNaN(x) || Number.isNaN(y)) return Number.isNaN(x) - Number.isNaN(y);
     return dir * (x - y) || a.name.localeCompare(b.name);
   });
+  const full = order;
   if (S.segMode && S.bestOnly) order = order.filter(s => S.best.has(s) || !S.sections.some(x => x.object === s.object && S.best.has(x)));
+  S.groups = S.group.length ? buildGroups(full, order) : null;
   layout();
 }
 // Re-sorting (and "best only") follows the thresholds LIVE: a threshold move asks for a sort, and the next animation
@@ -280,15 +289,27 @@ function settleSort() {
   requestSort();
 }
 function tileSize() { const { width } = stageSize(); return Math.max(24, (width - 2 * MARGIN - (S.cols - 1) * PITCH_GAP) / S.cols); }
-let nRows = 0;
-function contentHeight() { return nRows * (tileSize() + PITCH_GAP + LABEL_H) + TOP; }
+const GROUP_H = 30;
+let contentH = 0, shown = []; // shown = the tiles in display order (for Shift-click ranges)
+function contentHeight() { return contentH + TOP; }
 function clampScroll() { const { height } = stageSize(); cam.y = Math.max(-TOP, Math.min(cam.y, contentHeight() - height - TOP + 16)); }
 function layout() {
   const T = tileSize();
   for (const s of S.sections) { s.wx = -1e6; s.wy = -1e6; s.wsize = 0; } // tiles not in the order are hidden
-  // one grid for all tiles (every object x segmentation), filled left to right
-  order.forEach((s, k) => { s.wx = (k % S.cols) * (T + PITCH_GAP); s.wy = Math.floor(k / S.cols) * (T + PITCH_GAP + LABEL_H) + LABEL_H; s.wsize = T; });
-  nRows = Math.ceil(order.length / S.cols);
+  // one grid for all tiles (every object x segmentation), filled left to right; with "Group by", one such grid per group
+  // under a collapsible header
+  const rowH = T + PITCH_GAP + LABEL_H;
+  let y = 0; shown = [];
+  let hiddenUnder = null; // key of a collapsed header: its whole subtree is hidden
+  for (const g of S.groups || [{ key: null, tiles: order }]) {
+    if (hiddenUnder && g.key.startsWith(hiddenUnder)) { g.wy = null; continue; }
+    hiddenUnder = null;
+    if (g.key !== null) { g.wy = y; y += GROUP_H; if (S.collapsed.has(g.key)) { hiddenUnder = g.key + '|'; continue; } }
+    if (!g.tiles) continue;
+    g.tiles.forEach((s, k) => { s.wx = (k % S.cols) * (T + PITCH_GAP); s.wy = y + Math.floor(k / S.cols) * rowH + LABEL_H; s.wsize = T; shown.push(s); });
+    y += Math.ceil(g.tiles.length / S.cols) * rowH;
+  }
+  contentH = y;
   clampScroll();
   gpu.updateInstances();
   schedule();
@@ -297,9 +318,8 @@ function layout() {
 function setCols(n) {
   n = Math.max(1, Math.min(16, n));
   if (n === S.cols) return;
-  const T = tileSize(), topRow = Math.max(0, Math.floor((cam.y + TOP) / (T + PITCH_GAP + LABEL_H)));
-  const s = order.find(x => Math.round((x.wy - LABEL_H) / (T + PITCH_GAP + LABEL_H)) >= topRow);
-  S.cols = n; layout();
+  const s = shown.find(x => x.wy + x.wsize > cam.y + TOP);
+  S.cols = n; layout(); writeURL();
   if (s) { cam.y = s.wy - LABEL_H - TOP + 8; clampScroll(); }
   schedule();
 }
@@ -503,18 +523,23 @@ function drawOverlay() {
       octx.textAlign = 'right'; octx.fillText(len >= 1000 ? `${len / 1000} mm` : `${len} µm`, x + w - 6, y + w - 10); octx.textAlign = 'left';
     }
     if (S.segMode) { octx.strokeStyle = '#555'; octx.lineWidth = 1; octx.strokeRect(x - 0.5, y - 0.5, w + 1, w + 1); } // same plain frame for every panel
-    if (S.selected === s || S.hover === s) {
-      octx.strokeStyle = S.selected === s ? '#ff7bff' : '#fff'; octx.lineWidth = S.selected === s ? 2.5 : 1;
+    if (S.sel.has(s) || S.hover === s) {
+      octx.strokeStyle = S.sel.has(s) ? '#ff7bff' : '#fff'; octx.lineWidth = S.sel.has(s) ? 2.5 : 1;
       octx.strokeRect(x - 2, y - 2, w + 4, w + 4);
     }
   }
+  drawGroupHeaders(width, height);
 }
 
 // Segmentation mode: header on top ("ID <n>" left, score right, in the segmentation's colour if it is the best of its
 // object); the segmentation's name as a pill in the bottom-left corner inside the panel (white fill, coloured outline,
 // dark text, as in the mock-up).
 // Name = the table name without its suffix (cell_table -> cell, cellpose_boundaries -> cellpose).
-const segLabel = s => (s.table || '').replace(/_(boundaries|table|labels|shapes)$/, '') || s.table;
+const stripSeg = n => (n || '').replace(/_(boundaries|circles|polygons|table|labels|shapes)$/, '');
+const segLabel = s => stripSeg(s.table) || s.table;
+// The segmentation a decision names: the table's shapes element without its suffix (cell_boundaries -> cell,
+// cell_circles -> cell, cellpose_boundaries -> cellpose); the table name if the region is unknown.
+const segName = s => stripSeg(s.region) || segLabel(s);
 const SEG_COLORS = ['#2bb5b8', '#f5a54a', '#8b7cf6', '#e5484d', '#46a758', '#d6409f'];
 const segColors = new Map();
 function segColor(s) {
@@ -671,9 +696,19 @@ function drawBubbles() {
   }
   for (const b of bubbles.sort((a, c) => c.r - a.r)) {
     g.beginPath(); g.arc(b.x, b.y, b.r, 0, 2 * Math.PI);
-    if (b.exact) { g.globalAlpha = 0.75; g.fillStyle = '#5fd0c0'; g.fill(); g.globalAlpha = 1; } else { g.strokeStyle = '#5fd0c0'; g.lineWidth = 1; g.stroke(); }
+    const bc = bubbleGroupColor(b.s) || '#5fd0c0';
+    if (b.exact) { g.globalAlpha = 0.75; g.fillStyle = bc; g.fill(); g.globalAlpha = 1; } else { g.strokeStyle = bc; g.lineWidth = 1; g.stroke(); }
     if (S.selected === b.s || S.hover === b.s) { g.strokeStyle = S.selected === b.s ? '#ff7bff' : '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(b.x, b.y, b.r + 3, 0, 2 * Math.PI); g.stroke(); }
   }
+}
+// legend of the bubble colours (first group level)
+let legendKey = '';
+function renderBubbleLegend() {
+  const tops = (S.groups || []).filter(g => g.depth === 0), key = S.group[0] + '|' + tops.map(g => g.value).join('|');
+  if (key === legendKey) return; legendKey = key;
+  const box = $('bubbleLegend'); box.textContent = '';
+  if (!S.group.length) return;
+  tops.forEach((g, k) => { const sp = document.createElement('span'); sp.innerHTML = '<b>●</b> '; sp.firstChild.style.color = GROUP_COLORS[k % GROUP_COLORS.length]; sp.append(g.value); box.append(sp); });
 }
 function bubbleAt(ev) {
   const r = bub.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
@@ -692,7 +727,23 @@ bub.addEventListener('pointerleave', () => { S.hover = null; showTip(null); sche
 bub.addEventListener('click', ev => { const b = bubbleAt(ev); select(b?.s || null); if (b) reveal(b.s); });
 
 // ---- selection and info --------------------------------------------------------------------------------------------
-function select(s) { S.selected = s; renderInfo(); schedule(); }
+function select(s) { S.sel = new Set(s ? [s] : []); S.anchor = s; S.selected = s; selectionChanged(); }
+function selectionChanged() { renderInfo(); renderSelCount(); schedule(); }
+function renderSelCount() { const n = S.sel.size; $('selCount').textContent = n ? `${n} selected` : ''; $('selCount').style.display = n ? '' : 'none'; }
+// click = select one, Shift-click = range (in display order, from the last clicked tile), Cmd/Ctrl-click = add/remove one
+function clickTile(s, ev) {
+  if (!s) { if (!ev.shiftKey && !ev.metaKey && !ev.ctrlKey) select(null); return; }
+  if (ev.shiftKey && S.anchor && shown.includes(S.anchor)) {
+    const a = shown.indexOf(S.anchor), b = shown.indexOf(s);
+    const range = shown.slice(Math.min(a, b), Math.max(a, b) + 1);
+    S.sel = new Set(ev.metaKey || ev.ctrlKey ? [...S.sel, ...range] : range);
+  } else if (ev.metaKey || ev.ctrlKey) {
+    if (S.sel.has(s)) S.sel.delete(s); else S.sel.add(s);
+    S.anchor = s;
+  } else { S.sel = new Set([s]); S.anchor = s; }
+  S.selected = S.sel.has(s) ? s : [...S.sel].at(-1) || null;
+  selectionChanged();
+}
 function reveal(s) {
   const { height } = stageSize(), y = (s.wy - cam.y) * cam.z;
   if (y < 40 || y + s.wsize * cam.z > height) cam.y = s.wy - (height / 2 - s.wsize * cam.z / 2) / cam.z;
@@ -716,6 +767,14 @@ function renderInfo() {
     }
     box.append(tbl);
   }
+  // the section's rows in decisions.csv
+  const rows = decisionRows(s.object), dec = document.createElement('div'); dec.className = 'decrows';
+  const down = rows.filter(r => isDownstream(r.decision));
+  const head = document.createElement('div');
+  head.textContent = `decision: ${down.length ? `${down.length} segmentation${down.length > 1 ? 's' : ''} downstream` : rows[0]?.decision || 'NaN (undecided)'}`;
+  dec.append(head);
+  for (const r of down) { const d = document.createElement('div'); d.className = 'muted'; d.textContent = `${r.decision} · ${r.rule_set || '(no rule file)'}`; dec.append(d); }
+  box.append(dec);
   const cmd = `python -c "import spatialdata as sd, napari_spatialdata as ns; ns.Interactive(sd.read_zarr('${s.path || s.base}'))"`;
   const code = document.createElement('code'); code.textContent = cmd;
   const btn = document.createElement('button'); btn.textContent = 'Copy "open in napari" command';
@@ -728,7 +787,20 @@ function renderInfo() {
   let down = null;
   stage.addEventListener('pointerdown', ev => { down = { x: ev.clientX, y: ev.clientY }; });
   stage.addEventListener('pointermove', ev => { const s = tileAt(ev); if (s !== S.hover) { S.hover = s; schedule(); } });
-  stage.addEventListener('pointerup', ev => { if (down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) <= 4) select(tileAt(ev)); down = null; });
+  stage.addEventListener('pointerup', ev => {
+    if (ev.button === 0 && down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) <= 4) {
+      const g = groupAt(ev);
+      if (g) { if (S.collapsed.has(g.key)) S.collapsed.delete(g.key); else S.collapsed.add(g.key); layout(); } else clickTile(tileAt(ev), ev);
+    }
+    down = null;
+  });
+  // right-click: context menu on the selection (a tile outside the selection is selected first)
+  stage.addEventListener('contextmenu', ev => {
+    ev.preventDefault();
+    const s = tileAt(ev);
+    if (s && !S.sel.has(s)) select(s);
+    if (S.sel.size) openMenu(ev.clientX, ev.clientY);
+  });
   stage.addEventListener('wheel', ev => {
     ev.preventDefault(); // also stops the browser's page zoom on Ctrl/⌘ + wheel
     if (ev.ctrlKey || ev.metaKey) return;
@@ -739,6 +811,7 @@ function renderInfo() {
     if (ev.key === '+' || ev.key === '=') setCols(S.cols - 1);
     if (ev.key === '-') setCols(S.cols + 1);
     if (ev.key === '0') fit();
+    if (ev.key === 'Escape') { closeMenu(); select(null); }
   });
 }
 function tileAt(ev) {
@@ -777,6 +850,293 @@ $('layerPick').onchange = ev => { const [kind, element, channel] = ev.target.val
 $('addHist').onclick = () => { const shown = new Set(S.hists.map(h => h.metric)); const m = S.metricNames.find(n => !shown.has(n)); if (m) addHist(m); renderSortOptions(); };
 window.addEventListener('resize', () => layout());
 
+// ---- decisions (decisions.csv next to the samplesheet; DATA_SPECS / API_SPECS) -------------------------------------
+// One row per decision: id (samplesheet id), decision, rule_set. decision = a segmentation name (goes downstream, with
+// its rule file filter/<datetime>.json), 'exclude', 'resegment', or empty (undecided, NaN). Every samplesheet id has at
+// least one row. Saved through the server (scripts/serve_cors.py, POST api/decisions) after every action.
+const D = { rows: [], ids: [], status: 'not loaded', saved: null };
+const isDownstream = d => !!d && d !== 'exclude' && d !== 'resegment';
+const decisionRows = id => { const r = D.rows.filter(x => x.id === id); return r.length ? r : [{ id, decision: '', rule_set: '' }]; };
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => x !== ''));
+}
+const csvField = v => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+function toCSV() {
+  const pos = new Map(D.ids.map((id, k) => [id, k]));
+  const rows = [...D.rows].map((r, k) => ({ r, k })).sort((a, b) => (pos.get(a.r.id) ?? 1e9) - (pos.get(b.r.id) ?? 1e9) || a.k - b.k).map(x => x.r);
+  return ['id,decision,rule_set', ...rows.map(r => [r.id, r.decision, r.rule_set].map(csvField).join(','))].join('\n') + '\n';
+}
+// every samplesheet id gets at least one row (an empty decision = NaN)
+function fillUndecided() { const have = new Set(D.rows.map(r => r.id)); for (const id of D.ids) if (!have.has(id)) D.rows.push({ id, decision: '', rule_set: '' }); }
+async function loadDecisions() {
+  try {
+    const r = await fetch('api/decisions', { cache: 'no-store' });
+    if (r.status === 204 || r.status === 404) D.status = 'no decisions.csv yet (written on the first decision)';
+    else if (r.ok) {
+      const [head, ...body] = parseCSV(await r.text());
+      const ix = ['id', 'decision', 'rule_set'].map(c => head.indexOf(c));
+      if (ix[0] < 0 || ix[1] < 0) throw new Error('decisions.csv needs the columns id, decision, rule_set');
+      D.rows = body.map(x => ({ id: x[ix[0]], decision: x[ix[1]] || '', rule_set: ix[2] >= 0 ? x[ix[2]] || '' : '' }));
+      D.status = `loaded decisions.csv (${D.rows.length} rows)`;
+    } else D.status = `could not read decisions (${r.status}); use Download`;
+  } catch (err) { D.status = `could not read decisions (${err.message}); use Download`; }
+  fillUndecided(); renderDecisionStatus();
+}
+async function saveDecisions(filters = {}) {
+  D.status = 'saving…'; renderDecisionStatus();
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await fetch('api/decisions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csv: toCSV(), filters }) });
+      const res = await r.json().catch(() => ({}));
+      if (r.ok) { D.saved = new Date(); D.status = `saved ${D.saved.toLocaleTimeString()} → ${res.decisions}`; renderDecisionStatus(); return true; }
+      if (r.status === 409 && Object.keys(filters).length) { // a rule file of that name exists: new name, same content
+        const rename = n => n.replace(/\.json$/, `_${attempt + 2}.json`);
+        for (const r2 of D.rows) if (filters[r2.rule_set]) r2.rule_set = rename(r2.rule_set);
+        filters = Object.fromEntries(Object.entries(filters).map(([k, v]) => [rename(k), v]));
+        continue;
+      }
+      throw new Error(res.error || r.status);
+    } catch (err) { D.status = `NOT saved (${err.message}); use "Download decisions.csv"`; renderDecisionStatus(); return false; }
+  }
+  return false;
+}
+function renderDecisionStatus() { const el = $('decStatus'); if (el) { el.textContent = D.status; el.className = D.status.startsWith('NOT') || D.status.startsWith('could') ? 'warn' : 'muted'; } }
+function downloadDecisions() {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([toCSV()], { type: 'text/csv' }));
+  a.download = 'decisions.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// The current rules in the view-state format ({id, metric, keep: [lo, hi], sections, bars}; null = open end) and as text.
+function currentRules() {
+  const rules = S.hists.map((h, k) => ({ id: `r${k + 1}`, metric: h.metric, keep: [h.lo > 0 ? edgeValue(h.metric, h.lo) : null, h.hi < N_BUCKETS ? edgeValue(h.metric, h.hi) : null], sections: h.sections, bars: h.level }));
+  const text = [];
+  for (const r of rules) { if (r.keep[0] != null) text.push(`${r.metric} ≥ ${fmt(r.keep[0])}`); if (r.keep[1] != null) text.push(`${r.metric} ≤ ${fmt(r.keep[1])}`); }
+  return { rules, text: text.length ? text : ['no thresholds (all cells kept)'] };
+}
+function pctKept(tiles) {
+  let n = 0, ex = 0;
+  for (const s of tiles) { const e = sectionExcluded(s); if (e.n == null) continue; n += s.n; ex += e.n; }
+  return n ? 100 * (1 - ex / n) : null;
+}
+const stamp = () => { const d = new Date(), p = x => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`; };
+const describe = rows => rows.map(r => r.decision + (r.rule_set ? ` (${r.rule_set})` : '')).join(', ');
+// Apply current rule: one row per selected tile = the segmentation shown in it, all with one new rule file. Replaces the
+// section's row of the same segmentation and its exclude / resegment row (asks first); NaN rows are replaced silently.
+async function applyRule(tiles) {
+  const file = `filter/${stamp()}.json`;
+  const pairs = new Map(); // id -> Set of segmentations
+  for (const s of tiles) { if (!pairs.has(s.object)) pairs.set(s.object, new Set()); pairs.get(s.object).add(segName(s)); }
+  const replaced = [];
+  for (const [id, segs] of pairs) {
+    const old = D.rows.filter(r => r.id === id && r.decision && (segs.has(r.decision) || !isDownstream(r.decision)));
+    if (old.length) replaced.push(`${id}: ${describe(old)} → ${[...segs].join(', ')}`);
+  }
+  if (replaced.length && !window.confirm(`This replaces existing decisions:\n\n${replaced.join('\n')}\n\nContinue?`)) return false;
+  for (const [id, segs] of pairs) {
+    D.rows = D.rows.filter(r => r.id !== id || (r.decision && isDownstream(r.decision) && !segs.has(r.decision)));
+    for (const seg of segs) D.rows.push({ id, decision: seg, rule_set: file });
+  }
+  const { rules } = currentRules();
+  const content = { version: 1, saved: new Date().toISOString(), dataset: { samplesheet: S.dataset.samplesheet }, rules,
+                    pct_kept: pctKept(S.sections.filter(s => s.ready)),
+                    sections: Object.fromEntries([...pairs].map(([id, segs]) => [id, Object.fromEntries([...segs].map(g => [g, pctKept(tiles.filter(s => s.object === id && segName(s) === g))]))])) };
+  decisionsChanged();
+  return saveDecisions({ [file]: content });
+}
+// Exclude / Resegment: all of the section's rows become one row (asks first if a non-empty decision would change).
+async function decideSections(tiles, decision) {
+  const ids = [...new Set(tiles.map(s => s.object))];
+  const replaced = [];
+  for (const id of ids) {
+    const old = D.rows.filter(r => r.id === id && r.decision);
+    if (old.length && !(old.length === 1 && old[0].decision === decision)) replaced.push(`${id}: ${describe(old)} → ${decision}`);
+  }
+  if (replaced.length && !window.confirm(`This replaces existing decisions:\n\n${replaced.join('\n')}\n\nContinue?`)) return false;
+  for (const id of ids) { D.rows = D.rows.filter(r => r.id !== id); D.rows.push({ id, decision, rule_set: '' }); }
+  decisionsChanged();
+  return saveDecisions();
+}
+function decisionsChanged() { fillUndecided(); if (S.group.length) applySort(); renderInfo(); schedule(); }
+
+// ---- context menu ----
+const menu = $('ctx');
+function openMenu(x, y) {
+  const tiles = [...S.sel], ids = new Set(tiles.map(s => s.object)), { text } = currentRules(), kept = pctKept(tiles);
+  menu.textContent = '';
+  const add = (tag, cls, txt) => { const el = document.createElement(tag); if (cls) el.className = cls; el.textContent = txt; menu.append(el); return el; };
+  add('div', 'ctx-head', `${ids.size} section${ids.size === 1 ? '' : 's'} selected${tiles.length !== ids.size ? ` (${tiles.length} tiles)` : ''}`);
+  const act = (label, fn) => { const b = add('button', 'ctx-item', label); b.onclick = async () => { closeMenu(); await fn(); }; return b; };
+  act('Apply current rule', () => applyRule(tiles)).dataset.action = 'apply';
+  act('Exclude', () => decideSections(tiles, 'exclude')).dataset.action = 'exclude';
+  act('Resegment', () => decideSections(tiles, 'resegment')).dataset.action = 'resegment';
+  add('div', 'ctx-sub', 'Current rule');
+  for (const r of text) add('div', 'ctx-rule', r);
+  add('div', 'ctx-rule', `kept: ${kept == null ? '–' : kept.toFixed(1)} % of cells`);
+  menu.style.display = 'block';
+  const r = menu.getBoundingClientRect();
+  menu.style.left = `${Math.min(x, innerWidth - r.width - 8)}px`; menu.style.top = `${Math.min(y, innerHeight - r.height - 8)}px`;
+}
+function closeMenu() { menu.style.display = 'none'; }
+window.addEventListener('pointerdown', ev => { if (!menu.contains(ev.target)) closeMenu(); });
+$('gl').addEventListener('wheel', closeMenu);
+
+// ---- grouping (as in v0.1.0): one or more levels, each 'decision' or a samplesheet column ----
+// Headers "› tissue: Skin   12 sections", nested levels indented; groups ordered by value (numbers numerically),
+// empty values in '(missing)' at the end. decision: one group per downstream segmentation (showing that segmentation's
+// tile; a section with two downstream segmentations is in both groups, "— ready for downstream"), then resegment,
+// exclude and NaN (showing the section's tiles, after "best only"). Inside a group the current sort order is kept and
+// tiles per row applies per group. Collapsed groups aren't drawn. Counts are sections.
+const MISSING_V = '(missing)';
+const isNum = v => v !== '' && v != null && !Number.isNaN(Number(v));
+function groupColumns() { // 'decision' + text columns + numeric columns with <= 12 distinct values that aren't QC metrics
+  const out = ['decision'];
+  for (const c of S.dataset.columns) {
+    const vals = [...new Set(S.sections.map(s => s.meta[c] ?? '').filter(v => v !== ''))];
+    if (!vals.length) continue;
+    if (vals.every(isNum) && (vals.length > 12 || S.metricNames.includes(c))) continue;
+    out.push(c);
+  }
+  return out;
+}
+const DECISION_TAIL = { resegment: 1, exclude: 2, NaN: 3 };
+function compareValues(col, a, b) {
+  if (a === b) return 0;
+  if (col === 'decision') return (DECISION_TAIL[a] || 0) - (DECISION_TAIL[b] || 0) || a.localeCompare(b);
+  if (a === MISSING_V || b === MISSING_V) return a === MISSING_V ? 1 : -1;
+  if (isNum(a) && isNum(b)) return Number(a) - Number(b);
+  return a.localeCompare(b, undefined, { numeric: true });
+}
+// The value(s) of one section for a column, each with the tiles it shows: [{value, tiles, downstream}].
+function valuesOf(col, item, tilesOf) {
+  if (col !== 'decision') return [{ value: item.tiles[0]?.meta[col] || item.meta[col] || MISSING_V, tiles: item.tiles }];
+  const rows = decisionRows(item.id), down = rows.filter(r => isDownstream(r.decision));
+  if (!down.length) return [{ value: rows[0].decision || 'NaN', tiles: item.tiles }];
+  return down.map(r => {
+    const all = tilesOf.get(item.id), seg = all.filter(s => segName(s) === r.decision);
+    return { value: r.decision, tiles: (seg.length ? seg : all).slice(0, 1), downstream: true };
+  });
+}
+function buildGroups(full, visible) {
+  const rank = new Map(full.map((s, k) => [s, k])), vis = new Set(visible), tilesOf = new Map();
+  for (const s of S.sections) { if (!tilesOf.has(s.object)) tilesOf.set(s.object, []); tilesOf.get(s.object).push(s); }
+  const items = [...tilesOf].map(([id, tiles]) => ({ id, meta: tiles[0].meta, tiles: tiles.filter(s => vis.has(s)) }));
+  const out = [], placed = new Set();
+  const walk = (items, depth, prefix) => {
+    const col = S.group[depth], byVal = new Map();
+    for (const it of items) for (const v of valuesOf(col, it, tilesOf)) {
+      if (!byVal.has(v.value)) byVal.set(v.value, { items: [], downstream: v.downstream });
+      byVal.get(v.value).items.push({ ...it, tiles: v.tiles });
+    }
+    for (const value of [...byVal.keys()].sort((a, b) => compareValues(col, a, b))) {
+      const g = byVal.get(value), key = `${prefix}${col}=${value}`, n = new Set(g.items.map(i => i.id)).size;
+      const node = { key, depth, col, value, title: `${col}: ${value}   ${n} section${n === 1 ? '' : 's'}${g.downstream ? ' — ready for downstream' : ''}` };
+      out.push(node);
+      if (depth + 1 < S.group.length) walk(g.items, depth + 1, key + '|');
+      else {
+        node.tiles = [];
+        for (const it of g.items) for (const s of it.tiles) if (!placed.has(s)) { placed.add(s); node.tiles.push(s); }
+        node.tiles.sort((a, b) => rank.get(a) - rank.get(b));
+      }
+    }
+  };
+  walk(items, 0, '');
+  return out;
+}
+function drawGroupHeaders(width, height) {
+  if (!S.groups) return;
+  for (const g of S.groups) {
+    if (g.wy == null) continue;
+    const y = g.wy - cam.y;
+    if (y + GROUP_H < 0 || y > height) continue;
+    const x = MARGIN + g.depth * 20;
+    octx.textBaseline = 'middle'; octx.textAlign = 'left';
+    octx.font = '13px system-ui, sans-serif'; octx.fillStyle = '#999';
+    octx.fillText(S.collapsed.has(g.key) ? '›' : '⌄', x, y + GROUP_H / 2 - 1);
+    const [label, rest] = g.title.split('   ');
+    octx.font = 'bold 13px system-ui, sans-serif'; octx.fillStyle = '#ddd'; octx.fillText(label, x + 16, y + GROUP_H / 2);
+    octx.font = '12px system-ui, sans-serif'; octx.fillStyle = '#8a8a8a'; octx.fillText(rest, x + 28 + octx.measureText(label).width + 12, y + GROUP_H / 2);
+    octx.textBaseline = 'bottom'; octx.font = '11px system-ui, sans-serif';
+  }
+}
+function groupAt(ev) {
+  if (!S.groups) return null;
+  const r = $('gl').getBoundingClientRect(), wy = cam.y + (ev.clientY - r.top);
+  return S.groups.find(g => g.wy != null && wy >= g.wy && wy < g.wy + GROUP_H) || null;
+}
+// Group popover: one dropdown per level (1., 2., …), + adds a level, × removes one; Expand all / Collapse all.
+function setGroup(levels) {
+  const seen = new Set();
+  S.group = levels.filter(c => c && !seen.has(c) && seen.add(c));
+  S.collapsed.clear(); writeURL(); renderGroupPopover(); applySort(); fit();
+}
+function renderGroupPopover() {
+  const pop = $('groupPop'), cols = groupColumns(); pop.textContent = '';
+  const levels = S.group.length ? S.group : [''];
+  levels.forEach((c, k) => {
+    const row = document.createElement('div'); row.className = 'grow';
+    const num = document.createElement('span'); num.textContent = `${k + 1}.`; num.className = 'muted';
+    const sel = document.createElement('select'); sel.setAttribute('aria-label', `Group level ${k + 1}`);
+    sel.add(new Option('none', ''));
+    for (const col of cols) if (col === c || !S.group.slice(0, k).includes(col)) sel.add(new Option(col, col, false, col === c));
+    sel.onchange = () => { const next = [...S.group]; if (sel.value) next[k] = sel.value; else next.splice(k); setGroup(next); };
+    const rm = document.createElement('button'); rm.textContent = '×'; rm.title = 'Remove this level'; rm.disabled = !c;
+    rm.onclick = () => { const next = [...S.group]; next.splice(k, 1); setGroup(next); };
+    row.append(num, sel, rm); pop.append(row);
+  });
+  const foot = document.createElement('div'); foot.className = 'grow';
+  const add = document.createElement('button'); add.textContent = '+'; add.title = 'Add a level';
+  add.disabled = !S.group.length || S.group.length >= cols.length;
+  add.onclick = () => { const next = cols.find(c => !S.group.includes(c)); if (next) setGroup([...S.group, next]); };
+  const ex = document.createElement('button'); ex.textContent = 'Expand all'; ex.onclick = () => { S.collapsed.clear(); layout(); };
+  const co = document.createElement('button'); co.textContent = 'Collapse all'; co.onclick = () => { S.collapsed = new Set((S.groups || []).map(g => g.key)); layout(); };
+  foot.append(add, ex, co); pop.append(foot);
+  $('groupBtn').textContent = S.group.length ? `Group: ${S.group.join(' → ')}` : 'Group';
+  $('groupBtn').title = `Group by: ${S.group.join(' → ') || 'none'}`;
+}
+$('groupBtn').onclick = ev => {
+  const pop = $('groupPop'), open = pop.style.display !== 'block';
+  pop.style.display = open ? 'block' : 'none';
+  if (open) { renderGroupPopover(); const r = ev.currentTarget.getBoundingClientRect(); pop.style.left = `${r.left}px`; pop.style.top = `${r.bottom + 6}px`; }
+};
+window.addEventListener('pointerdown', ev => { if (!$('groupPop').contains(ev.target) && ev.target !== $('groupBtn')) $('groupPop').style.display = 'none'; });
+window.addEventListener('keydown', ev => { if (ev.key === 'Escape') { $('groupPop').style.display = 'none'; closeMenu(); } });
+// The grouping (and tiles per row) in the URL: ?group=tissue,decision&cols=4
+function writeURL() {
+  const u = new URL(location.href);
+  if (S.group.length) u.searchParams.set('group', S.group.join(',')); else u.searchParams.delete('group');
+  u.searchParams.set('cols', S.cols);
+  history.replaceState(null, '', u);
+}
+function readURL() {
+  const u = new URL(location.href), g = u.searchParams.get('group'), c = Number(u.searchParams.get('cols'));
+  if (g) S.group = g.split(',').filter(Boolean);
+  if (c >= 1 && c <= 16) S.cols = c;
+}
+// bubble colour by the first group level (as in v0.1.0)
+const GROUP_COLORS = ['#5fd0c0', '#E69F00', '#56B4E9', '#CC79A7', '#F0E442', '#0072B2', '#D55E00', '#009E73', '#b0b0b0'];
+function bubbleGroupColor(s) {
+  if (!S.groups || !S.group.length) return null;
+  const col = S.group[0], tops = S.groups.filter(g => g.depth === 0);
+  const v = col === 'decision' ? (decisionRows(s.object).find(r => isDownstream(r.decision))?.decision || decisionRows(s.object)[0].decision || 'NaN') : (s.meta[col] || MISSING_V);
+  const k = tops.findIndex(g => g.value === v);
+  return k < 0 ? '#666' : GROUP_COLORS[k % GROUP_COLORS.length];
+}
+$('decDownload').onclick = downloadDecisions;
+window.qcView.decisions = () => ({ rows: D.rows.map(r => ({ ...r })), status: D.status, csv: toCSV() });
+window.qcView.groups = () => (S.groups || []).map(g => ({ key: g.key, depth: g.depth, title: g.title, tiles: (g.tiles || []).map(s => s.id), collapsed: S.collapsed.has(g.key), y: g.wy == null ? null : g.wy - cam.y }));
+window.qcView.selection = () => [...S.sel].map(s => s.id);
+window.qcView.reveal = id => { const s = S.sections.find(x => x.id === id); if (s && s.wsize) reveal(s); };
+window.qcView.group = levels => (levels ? setGroup(levels) : [...S.group]);
+
 // ---- frame -------------------------------------------------------------------------------------------------------
 let frameQueued = false;
 const afterFrame = [];
@@ -787,7 +1147,7 @@ function frame() {
   visibleFirst();
   for (const s of S.sections) if (s.ready) gpu.flush(s);
   gpu.draw(); drawOverlay();
-  S.hists.forEach(drawHist); drawBubbles();
+  S.hists.forEach(drawHist); drawBubbles(); renderBubbleLegend();
   if (S.selected) renderInfoCounts();
   $('summary').textContent = summaryText();
   const cbs = afterFrame.splice(0); cbs.forEach(fn => fn());
@@ -819,6 +1179,7 @@ async function start() {
   const doc = await (await fetch('sections.json')).json();
   const list = Array.isArray(doc) ? doc : doc.sections;
   S.dataset = { samplesheet: doc.samplesheet || null, columns: doc.columns || [] };
+  D.ids = doc.ids || [...new Set(list.map(d => d.object || d.sdata || d.id))];
   const objects = [...new Set(list.map(d => d.object || d.sdata || d.id))];
   S.sections = list.map((d, k) => ({
     slot: k, id: d.id, name: d.name || d.id, path: d.path, meta: d.meta || {}, base: new URL(`sdata/${encodeURIComponent(d.sdata || d.id)}/`, location.href).href,
@@ -837,6 +1198,7 @@ async function start() {
   }
   gpu.init(S.sections.length);
   S.cols = Math.min(16, Math.max(2, Math.round(Math.sqrt(S.sections.length * stageSize().width / stageSize().height))));
+  readURL();
   S.hists.push({ id: nextHistId++, metric: DEFAULT_METRIC, lo: 0, hi: N_BUCKETS, level: 100, sections: 'all', color: HIST_COLORS[0] });
   applySort(); fit(); layout();
   $('status').textContent = `Loading ${S.sections.length} sections…`;
@@ -844,7 +1206,8 @@ async function start() {
   await Promise.all(visibleFirst().map(s => limit(() => loadSection(s).catch(err => { s.error = err.message; }))));
   if (!S.metricNames.includes(DEFAULT_METRIC) && S.metricNames.length) S.hists[0].metric = S.metricNames[0];
   await ensureCounts(S.hists[0].metric);
-  renderHistCards(); renderSortOptions(); renderLayerOptions(); if (S.segMode) renderScoreOptions(); applySort();
+  await loadDecisions();
+  renderHistCards(); renderSortOptions(); renderLayerOptions(); S.group = S.group.filter(c => groupColumns().includes(c)); renderGroupPopover(); if (S.segMode) renderScoreOptions(); applySort();
   schedule(() => {
     if (!firstAll) { firstAll = true; perf.firstTilesMs = performance.now(); perf.startupMs = performance.now(); }
     $('status').textContent = `${S.sections.filter(s => s.ready).length} ${S.segMode ? 'segmentations' : 'sections'} in ${(perf.startupMs / 1000).toFixed(2)} s · loading cell data of ${S.hists[0].metric}…`;
