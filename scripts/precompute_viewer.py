@@ -2,6 +2,14 @@
 
 usage:
   precompute_viewer.py SDATA [SDATA ...] --backup-dir DIR [--only NAME ...] [--dry-run] [--preview-png DIR]
+                       [--tables TABLE ...]
+
+--tables (default: table): one table per segmentation (e.g. cell_table nucleus_table); a section may have only some
+of them. Everything below is done per
+table (tables/<TABLE>/obs, tables/<TABLE>/uns/qc_viewer); the bucket edges are shared over all tables of all sections,
+so their histograms are comparable, and the tables of one section share one grid extent (over all their centroids)
+and one set of 128² layers. The summary also names the table, its region and, if the table has
+uns["segmentation"] = {name, synthetic, description}, that.
 
 Pass 1 (read-only, over ALL given sections): the global min/max of every numeric QC metric, so the bucket edges
 are identical in every section. Pass 2 (per section, or only the --only sections):
@@ -47,7 +55,17 @@ N_BUCKETS, MISSING, GRID = 1000, 65535, 1024
 COMBINED = ("spoqc_mean_hqcr_hqtr_hqpr", ["spoqc_hqcr_mean", "spoqc_hqtr_mean", "spoqc_hqpr_mean"])
 NOT_A_METRIC = re.compile(r"^(cell_id|cell_labels|z_level|x_centroid|y_centroid|region|viewer_.*|.*__bucket)$"
                           r"|(_id|_ids|_idx|_idxs|_index|_label|_labels)$")
-ALLOWED_CHANGES = {"zarr.json", "tables/table/obs/zarr.json"}
+TBL, TNAME = "tables/table", "table"  # the table being processed (--tables: one per segmentation)
+
+
+def use_table(name):
+    global TBL, TNAME
+    TBL, TNAME = f"tables/{name}", name
+
+
+def allowed():
+    """The only pre-existing files this script changes: the root's consolidated metadata and the table's obs list."""
+    return {"zarr.json", f"{TBL}/obs/zarr.json"}
 
 
 def log(*a):
@@ -57,7 +75,7 @@ def log(*a):
 # ---- reading --------------------------------------------------------------------------------------------------
 def obs_columns(sd: Path):
     """column -> (encoding, dtype) for every obs column, from the zarr metadata only."""
-    obs = sd / "tables/table/obs"
+    obs = sd / f"{TBL}/obs"
     order = json.loads((obs / "zarr.json").read_text())["attributes"]["column-order"]
     cols = {}
     for c in order:
@@ -68,7 +86,7 @@ def obs_columns(sd: Path):
 
 def numeric_candidates(sd: Path, extra_skip=()):
     order, cols = obs_columns(sd)
-    tattrs = json.loads((sd / "tables/table/zarr.json").read_text())["attributes"]
+    tattrs = json.loads((sd / f"{TBL}/zarr.json").read_text())["attributes"]
     skip = {tattrs.get("instance_key"), tattrs.get("region_key"), *extra_skip}
     out = []
     for c in order:
@@ -81,7 +99,7 @@ def numeric_candidates(sd: Path, extra_skip=()):
 
 
 def read_column(sd: Path, name):
-    return np.asarray(zarr.open_array(sd / "tables/table/obs" / name, mode="r")[:], dtype=np.float64)
+    return np.asarray(zarr.open_array(sd / f"{TBL}/obs" / name, mode="r")[:], dtype=np.float64)
 
 
 def combined_values(sd: Path, have):
@@ -134,16 +152,20 @@ def image_to_global(sd: Path, name, kind="images"):
     return ngff_matrix(gl[:1] if gl else [])
 
 
+def table_region(sd: Path):
+    tattrs = json.loads((sd / f"{TBL}/zarr.json").read_text())["attributes"]
+    return tattrs["region"][0] if isinstance(tattrs["region"], list) else tattrs["region"]
+
+
 def centroids_px(sd: Path, img):
     """Cell centroids in the image's pixel space (level 0): obsm/spatial in the table's region element's space ->
     global (that element's transform) -> image pixels (inverse of the image's transform)."""
-    tattrs = json.loads((sd / "tables/table/zarr.json").read_text())["attributes"]
-    region = tattrs["region"][0] if isinstance(tattrs["region"], list) else tattrs["region"]
+    region = table_region(sd)
     sattrs = json.loads((sd / "shapes" / region / "zarr.json").read_text())["attributes"]
     gl = [t for t in sattrs.get("coordinateTransformations", []) if t.get("output", {}).get("name") == "global"]
     to_global = ngff_matrix(gl[:1])
     m = np.linalg.inv(image_to_global(sd, img)) @ to_global
-    xy = zarr.open_array(sd / "tables/table/obsm/spatial", mode="r")[:].astype(np.float64)
+    xy = zarr.open_array(sd / f"{TBL}/obsm/spatial", mode="r")[:].astype(np.float64)
     # obsm["spatial"] is in µm (Xenium), so one image pixel is 1 / (the linear scale of m) µm.
     um_per_px = 1 / np.sqrt(abs(np.linalg.det(m[:2, :2])))
     return xy @ m[:2, :2].T + m[:2, 2], float(um_per_px)
@@ -325,22 +347,24 @@ def manifest(sd: Path):
 def backup(sd: Path, dest: Path):
     import anndata as ad
     dest.mkdir(parents=True, exist_ok=False)
-    tg = zarr.open_group(sd / "tables/table", mode="r")
+    tg = zarr.open_group(sd / f"{TBL}", mode="r")
     obs = ad.io.read_elem(tg["obs"])
-    obs.to_parquet(dest / "table.obs.parquet")
+    obs.to_parquet(dest / f"{TNAME}.obs.parquet")
     uns = ad.io.read_elem(tg["uns"])
-    (dest / "table.uns.json").write_text(json.dumps(uns, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o), indent=1))
-    for rel in ALLOWED_CHANGES:
+    (dest / f"{TNAME}.uns.json").write_text(json.dumps(uns, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o), indent=1))
+    for rel in allowed():
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(sd / rel, dest / rel)
     return dest
 
 
 # ---- main -------------------------------------------------------------------------------------------------------
-def global_stats(paths):
-    """metric -> {min, max, flag} over all sections."""
-    stats = {}
+def global_stats(paths, stats=None, final=True):
+    """metric -> {min, max, flag} over all sections (and, called once per table with final=False, over all tables)."""
+    stats = {} if stats is None else stats
     for sd in paths:
+        if not (sd / TBL).exists():  # --tables: a section needn't have every table
+            continue
         _, cands = numeric_candidates(sd)
         cols = {c: read_column(sd, c) for c in cands}
         comb = combined_values(sd, cands)
@@ -354,7 +378,9 @@ def global_stats(paths):
             s["min"], s["max"] = min(s["min"], float(f.min())), max(s["max"], float(f.max()))
             s["flag"] = s["flag"] and bool(np.isin(f, (0, 1)).all())
             s["sections"] += 1
-        log(f"pass 1 {sd.name}: {len(cols)} numeric columns")
+        log(f"pass 1 {sd.name} {TNAME}: {len(cols)} numeric columns")
+    if not final:
+        return stats
     return {c: s for c, s in stats.items() if not s["flag"] and s["max"] > s["min"]}
 
 
@@ -366,11 +392,14 @@ def write_array(group, name, data, attrs):
     a.attrs.update(attrs)
 
 
-def process(sd: Path, stats, args):
+def process(sd: Path, stats, args, extent=None, layer_entry=None):
+    """One table of a section. extent: the grid extent shared by all tables of the section (default: from this
+    table's centroids). layer_entry: the 128² layers were already written for an earlier table of this section; they
+    are shared, not written again. Returns the summary's layers entry."""
     order, cands = numeric_candidates(sd)
     img = image_element(sd)
     xy, um_per_px = centroids_px(sd, img)
-    extent = square_extent(xy)
+    extent = extent or square_extent(xy)
     keys = cell_keys(xy, extent)
     values = {c: read_column(sd, c) for c in cands if c in stats}
     comb = combined_values(sd, cands)
@@ -386,20 +415,20 @@ def process(sd: Path, stats, args):
         metrics[c] = {"scale": scale, "min": s["min"], "max": s["max"], "edges": e.astype(np.float32),
                       "counts": counts, "n_missing": int((b == MISSING).sum())}
         bucket_cols[f"{c}__bucket"] = b
-    layers = grid_layers(sd, img, extent)
+    layers = grid_layers(sd, img, extent) if layer_entry is None else {}
     n = len(keys)
     pix = np.bincount(keys >> 6, minlength=LAYER * LAYER)
-    log(f"{sd.name}: {n} cells, {um_per_px:.4f} µm/px, image {img}, layers {list(layers)}, extent "
+    log(f"{sd.name} {TNAME}: {n} cells, {um_per_px:.4f} µm/px, image {img}, layers {list(layers)}, extent "
         f"{[round(v) for v in extent]}, {len(metrics)} metrics, occupied 128² pixels {int((pix > 0).sum())}, "
         f"max cells per 128² pixel {int(pix.max())}")
-    if args.preview_png:
+    if args.preview_png and layers:
         from PIL import Image
         Path(args.preview_png).mkdir(parents=True, exist_ok=True)
         Image.fromarray(layers["viewer_preview"][0][0]).save(Path(args.preview_png) / f"{sd.name}.png")
     if args.dry_run:
         for c, m in list(metrics.items())[:80]:
             print(f"    {c:40s} {m['scale']:6s} [{m['min']:.4g}, {m['max']:.4g}] missing {m['n_missing']}")
-        return
+        return layer_entry or {}
     # ---- write (add-only) ----
     order_now, _ = obs_columns(sd)
     if order_now != order:
@@ -408,18 +437,20 @@ def process(sd: Path, stats, args):
     clash = [c for c in new_cols if c in order]
     if clash:
         raise RuntimeError(f"columns already exist (run once only): {clash[:5]}")
-    if (sd / "tables/table/uns/qc_viewer").exists() or any((sd / "images" / l).exists() for l in layers):
+    if (sd / f"{TBL}/uns/qc_viewer").exists() or any((sd / "images" / l).exists() for l in layers):
         raise RuntimeError("uns/qc_viewer or a viewer_* image already exists")
     before = manifest(sd)
-    dest = backup(sd, Path(args.backup_dir) / sd.name / datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+    dest = backup(sd, Path(args.backup_dir) / sd.name / (datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+                                                       + ("" if TNAME == "table" else f"-{TNAME}")))
     log(f"  backup in {dest}")
-    added = [f"tables/table/obs/{c}" for c in new_cols] + ["tables/table/uns/qc_viewer"] + [f"images/{l}" for l in layers]
+    added = [f"{TBL}/obs/{c}" for c in new_cols] + [f"{TBL}/uns/qc_viewer"] + [f"images/{l}" for l in layers]
     try:
-        write_all(sd, keys, values, metrics, bucket_cols, extent, img, layers, n, order, new_cols, um_per_px)
+        entry = write_all(sd, keys, values, metrics, bucket_cols, extent, img, layers, n, order, new_cols, um_per_px, layer_entry)
     except BaseException:
         rollback(sd, dest, added)
         raise
     verify(sd, before, new_cols)
+    return entry
 
 
 def rollback(sd: Path, dest: Path, added):
@@ -430,42 +461,42 @@ def rollback(sd: Path, dest: Path, added):
         if (sd / rel).exists():
             (out / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(sd / rel), str(out / rel))
-    for rel in ALLOWED_CHANGES:
+    for rel in allowed():
         shutil.copy2(dest / rel, sd / rel)
     log(f"  ROLLED BACK: new paths moved to {out}, metadata restored")
 
 
 def undo(sd: Path, backups: Path):
-    dest = sorted(d for d in backups.iterdir() if (d / "table.obs.parquet").exists())[-1]
-    old = json.loads((dest / "tables/table/obs/zarr.json").read_text())["attributes"]["column-order"]
-    now = json.loads((sd / "tables/table/obs/zarr.json").read_text())["attributes"]["column-order"]
+    dest = sorted(d for d in backups.iterdir() if (d / f"{TNAME}.obs.parquet").exists())[-1]
+    old = json.loads((dest / f"{TBL}/obs/zarr.json").read_text())["attributes"]["column-order"]
+    now = json.loads((sd / f"{TBL}/obs/zarr.json").read_text())["attributes"]["column-order"]
     added_cols = now[len(old):]
     if now[:len(old)] != old or not added_cols or not all(
             c == "viewer_cell_key" or c == COMBINED[0] or c.endswith("__bucket") for c in added_cols):
         raise RuntimeError(f"{sd.name}: obs is not in the state this script left it in; not undone")
     before = manifest(sd)
-    added = [f"tables/table/obs/{c}" for c in added_cols] + ["tables/table/uns/qc_viewer"] + \
+    added = [f"{TBL}/obs/{c}" for c in added_cols] + [f"{TBL}/uns/qc_viewer"] + \
         [f"images/{l}" for l in ("viewer_preview", "viewer_spoqc_maps", "viewer_spoqc_masks")]
     out = dest / "undone"
     for rel in added:
         if (sd / rel).exists():
             (out / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(sd / rel), str(out / rel))
-    for rel in ALLOWED_CHANGES:
+    for rel in allowed():
         shutil.copy2(dest / rel, sd / rel)
     after = manifest(sd)
-    changed = [p for p, v in after.items() if p not in ALLOWED_CHANGES and before.get(p) != v]
+    changed = [p for p, v in after.items() if p not in allowed() and before.get(p) != v]
     if changed:
         raise RuntimeError(f"{sd.name}: unexpected changes {changed[:5]}")
     log(f"{sd.name}: undone ({len(added_cols)} columns, uns/qc_viewer, viewer_preview moved to {out}; metadata restored)")
 
 
-def write_all(sd, keys, values, metrics, bucket_cols, extent, img, layers, n, order, new_cols, um_per_px):
+def write_all(sd, keys, values, metrics, bucket_cols, extent, img, layers, n, order, new_cols, um_per_px, layer_entry=None):
     # Without the consolidated metadata (zarr refuses to edit a store opened through it); it is rebuilt at the end.
     # The new arrays and groups come first; the obs column list (which makes them part of the table) and the
     # consolidated metadata are switched last.
     root = zarr.open_group(sd, mode="r+", use_consolidated=False)
-    obs = root["tables/table/obs"]
+    obs = root[f"{TBL}/obs"]
     enc = {"encoding-type": "array", "encoding-version": "0.2.0"}
     write_array(obs, "viewer_cell_key", keys, enc)
     if COMBINED[0] in metrics:
@@ -477,16 +508,24 @@ def write_all(sd, keys, values, metrics, bucket_cols, extent, img, layers, n, or
            "grid": {"size": GRID, "extent": np.array(extent, np.float64)},
            "metric_names": np.array(list(metrics), dtype=object),
            "metrics": {c: {k: (np.float64(v) if k in ("min", "max") else v) for k, v in m.items()} for c, m in metrics.items()}}
-    ad.io.write_elem(root["tables/table/uns"], "qc_viewer", uns)
+    ad.io.write_elem(root[f"{TBL}/uns"], "qc_viewer", uns)
     summary = {"version": VERSION, "n_buckets": N_BUCKETS, "missing": MISSING, "n_cells": n,
                "grid": {"size": GRID, "extent": extent}, "image": img, "um_per_px": um_per_px,
                "preview": {"path": "images/viewer_preview/0", "size": LAYER, "extent": extent},
                "metrics": {c: {"scale": m["scale"], "min": m["min"], "max": m["max"], "n_missing": m["n_missing"]}
                            for c, m in metrics.items()}}
-    summary["layers"] = write_layers(sd, img, extent, layers)
-    root["tables/table/uns/qc_viewer"].attrs["summary"] = summary
+    summary["table"], summary["region"] = TNAME, table_region(sd)
+    try:
+        seg = root[f"{TBL}/uns/segmentation"]
+    except KeyError:
+        seg = None
+    if seg is not None:  # optional uns["segmentation"] = {name, synthetic, description}: shown in the viewer
+        summary["segmentation"] = {k: (v.item() if hasattr(v, "item") else v) for k, v in ad.io.read_elem(seg).items()}
+    summary["layers"] = layer_entry if layer_entry is not None else write_layers(sd, img, extent, layers)
+    root[f"{TBL}/uns/qc_viewer"].attrs["summary"] = summary
     obs.attrs["column-order"] = order + new_cols
     zarr.consolidate_metadata(zarr.storage.LocalStore(sd))
+    return summary["layers"]
 
 
 def migrate_layers(sd: Path, backups: Path, dry_run=False):
@@ -494,7 +533,7 @@ def migrate_layers(sd: Path, backups: Path, dry_run=False):
     grid extent) and adds viewer_spoqc_maps / viewer_spoqc_masks, all on the cell grid. Backs up the two metadata files
     that change (root zarr.json, uns/qc_viewer/zarr.json) and MOVES the old viewer_preview into the backup; rolls back
     on failure; then checks that no other pre-existing file changed."""
-    uns = sd / "tables/table/uns/qc_viewer/zarr.json"
+    uns = sd / f"{TBL}/uns/qc_viewer/zarr.json"
     summary = json.loads(uns.read_text())["attributes"]["summary"]
     if "layers" in summary:
         log(f"{sd.name}: layers already written; skipped"); return
@@ -508,7 +547,7 @@ def migrate_layers(sd: Path, backups: Path, dry_run=False):
         raise RuntimeError("a viewer_spoqc_* element already exists")
     before = manifest(sd)
     dest = backups / sd.name / (datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + "-layers")
-    changed = ["zarr.json", "tables/table/uns/qc_viewer/zarr.json"]
+    changed = ["zarr.json", f"{TBL}/uns/qc_viewer/zarr.json"]
     for rel in changed:
         (dest / rel).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(sd / rel, dest / rel)
     (dest / "moved/images").mkdir(parents=True)
@@ -516,7 +555,7 @@ def migrate_layers(sd: Path, backups: Path, dry_run=False):
     try:
         zarr.consolidate_metadata(zarr.storage.LocalStore(sd))  # without the moved element
         entry = write_layers(sd, img, extent, layers)
-        g = zarr.open_group(sd / "tables/table/uns/qc_viewer", mode="r+", use_consolidated=False)
+        g = zarr.open_group(sd / f"{TBL}/uns/qc_viewer", mode="r+", use_consolidated=False)
         s = dict(g.attrs["summary"])
         s["preview"] = {"path": "images/viewer_preview/0", "size": LAYER, "extent": extent}
         s["layers"] = entry
@@ -548,12 +587,12 @@ def migrate_layers(sd: Path, backups: Path, dry_run=False):
 
 def verify(sd: Path, before, new_cols):
     after = manifest(sd)
-    changed = [p for p, v in before.items() if p not in ALLOWED_CHANGES and after.get(p) != v]
+    changed = [p for p, v in before.items() if p not in allowed() and after.get(p) != v]
     if changed:
         raise RuntimeError(f"pre-existing files changed: {changed[:10]}")
     import spatialdata as sdlib
     both = sdlib.read_zarr(sd, selection=("tables", "images"))
-    t = both["table"]
+    t = both[TNAME]
     if "viewer_preview" not in both.images:
         raise RuntimeError("viewer_preview not readable back")
     missing = [c for c in new_cols if c not in t.obs.columns]
@@ -574,7 +613,11 @@ def main():
     p.add_argument("--undo", nargs="*", help="undo this script's additions in these sections (see above)")
     p.add_argument("--layers", action="store_true",
                    help="sections written before the 128² layers: replace viewer_preview, add viewer_spoqc_maps/masks")
+    p.add_argument("--tables", nargs="+", default=["table"],
+                   help="one table per segmentation (default: table). Bucket edges are shared over all tables of all "
+                        "sections; the grid extent and the 128² layers are shared by the tables of a section")
     args = p.parse_args()
+    use_table(args.tables[0])
     if args.layers:
         for sd in args.sdata:
             if args.only and sd.name not in args.only:
@@ -590,7 +633,11 @@ def main():
     if args.stats and Path(args.stats).exists():
         stats = json.loads(Path(args.stats).read_text())
     else:
-        stats = global_stats(paths)
+        raw = {}
+        for t in args.tables:
+            use_table(t)
+            global_stats(paths, raw, final=False)
+        stats = {c: s for c, s in raw.items() if not s["flag"] and s["max"] > s["min"]}
         if args.stats:
             Path(args.stats).write_text(json.dumps(stats, indent=1))
     log(f"{len(stats)} metrics over {len(paths)} sections")
@@ -601,7 +648,21 @@ def main():
         if args.only and sd.name not in args.only:
             continue
         try:
-            process(sd, stats, args)
+            extent = None
+            tables = [t for t in args.tables if (sd / "tables" / t).exists()]
+            if not tables:
+                raise RuntimeError(f"none of the tables {args.tables}")
+            if len(tables) > 1:  # one grid for all segmentations of the section: over all their centroids
+                img = image_element(sd)
+                xy = []
+                for t in tables:
+                    use_table(t)
+                    xy.append(centroids_px(sd, img)[0])
+                extent = square_extent(np.concatenate(xy))
+            entry = None
+            for t in tables:
+                use_table(t)
+                entry = process(sd, stats, args, extent, entry)
         except Exception as err:
             failed.append(sd.name)
             log(f"FAILED {sd.name}: {err}")
