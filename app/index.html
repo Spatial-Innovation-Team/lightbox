@@ -15,7 +15,7 @@
   #stage { position: relative; flex: 1; min-width: 0; }
   #gl, #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
   #overlay { pointer-events: none; }
-  #status { position: absolute; left: 10px; bottom: 8px; color: var(--muted); font-size: 12px; pointer-events: none; }
+  #status { position: absolute; left: 10px; bottom: 8px; color: #e5484d; font-size: 12px; pointer-events: none; }
   /* Toolbar as in v0.1.0: the row itself is invisible and lets clicks through; only the pills take the mouse. */
   #toolbar { position: absolute; top: 6px; left: 0; right: 0; z-index: 5; display: grid; grid-template-columns: 1fr auto 1fr;
              gap: 8px; align-items: center; padding: 0 12px; pointer-events: none; font: 13px system-ui, sans-serif; }
@@ -33,10 +33,27 @@
   .pop { min-width: 260px; } .pop-label { color: #aaa; font-size: 12px; display: block; margin: 6px 0 3px; }
   .pop select { width: 100%; } .pop-row { display: flex; gap: 6px; margin-top: 6px; } .pop-row button { flex: 1; border-radius: 999px; }
   .pop-check { display: flex; gap: 6px; align-items: center; color: #ddd; }
-  body.noinfo #infoHead, body.noinfo #info, body.noinfo #selCount { display: none; }
+  body.noinfo #infoPane { display: none; } body.noside #side { display: none; }
+  .add-wrap { position: relative; display: flex; justify-content: center; margin-top: 4px; }
+  #addMenu { display: none; position: absolute; top: calc(100% + 6px); z-index: 12; background: #262626; border: 1px solid #4a4a4a; border-radius: 12px; padding: 4px; box-shadow: 0 4px 14px #0006; }
+  #addMenu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 12px; border-radius: 8px; white-space: nowrap; }
+  #addMenu button:hover { background: #333; }
+  .plot { position: relative; } .plot canvas { display: block; width: 100%; }
+  .gear { position: absolute; top: 4px; right: 4px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+          color: #cfcfcf; background: #212121; border: 1px solid #4a4a4a; border-radius: 999px; opacity: 0; transition: opacity .12s; }
+  .plot:hover .gear, .gear:focus-visible { opacity: 1; }
+  #plotPop { width: 300px; max-height: 80vh; overflow-y: auto; } #plotPop input[type=search], #plotPop select, #layersPop input[type=search] { width: 100%; }
+  #plotPop .pop-row input[type=number] { width: 6em; } #plotPop .thr { flex-wrap: wrap; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .swatch { width: 18px; height: 18px; padding: 0; border: 1px solid #555; border-radius: 999px; } .swatch[aria-checked="true"] { outline: 2px solid #eee; outline-offset: 1px; }
+  .swatches input[type=color] { width: 26px; height: 20px; padding: 0; }
+  .ticks { display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow-y: auto; }
+  i.grad { display: inline-block; width: 90px; height: 8px; border-radius: 4px; background: linear-gradient(to right, #450054, #219189, #fde824); vertical-align: middle; }
+  #colourLegend { align-items: center; margin-top: 6px; }
+  #toast { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: none; z-index: 20; background: #2a1d0d; color: #f5c27a; border: 1px solid #6b4a1a; border-radius: 8px; padding: 6px 12px; font-size: 12px; }
   .brand { display: inline-flex; align-items: center; gap: 6px; pointer-events: auto; }
   .brand b { font-size: 14px; letter-spacing: .01em; color: #fff; }
-  #side { width: 360px; flex: none; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 10px 12px 20px; }
+  #side { width: 360px; flex: none; position: relative; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 10px 12px 20px; }
   h1 { font-size: 14px; margin: 2px 0 2px; } h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
   .muted { color: var(--muted); } .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   select, button, input { background: #262626; color: var(--text); border: 1px solid #3a3a3a; border-radius: 6px; padding: 3px 6px; font: inherit; }
@@ -84,40 +101,34 @@
       <div class="tb-center">
         <button class="pill" id="sortBtn" data-pop="sortPop" aria-haspopup="dialog" aria-expanded="false" title="Sort"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg></button>
         <button class="pill segonly" id="bestBtn" data-pop="bestPop" aria-haspopup="dialog" aria-expanded="false" title="Best"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/></svg></button>
-        <button class="pill" id="layersBtn" data-pop="layersPop" aria-haspopup="dialog" aria-expanded="false" title="Layers"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0"/><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6"/></svg></button>
+        <button class="pill" id="layersBtn" data-pop="layersPop" aria-haspopup="dialog" aria-expanded="false" title="Layers"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg></button>
         <button class="pill" id="groupBtn" data-pop="groupPop" aria-haspopup="dialog" aria-expanded="false" title="Group by"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg></button>
         <button class="pill" id="decDownload" title="Download the decisions: one zip with decisions.csv and the filter/*.json rule files"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></button>
         <div class="pill split" role="group" id="colsPill" title="Tiles per row">
           <button id="bigger" title="Bigger tiles, fewer per row (+)" aria-label="Bigger tiles"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button><span class="split-divider" aria-hidden="true"></span><button id="smaller" title="Smaller tiles, more per row (−)" aria-label="Smaller tiles"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
         </div>
-        <button class="pill" id="fit" title="Back to the top (0)"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/></svg></button>
-        <button class="pill" id="infoBtn" aria-pressed="true" title="Selected section info: shown"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button>
+        <button class="pill" id="infoBtn" aria-pressed="false" title="Selected section info: hidden"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button>
       </div>
-      <div class="tb-end"></div>
+      <div class="tb-end">
+        <button class="pill" id="sideBtn" aria-pressed="false" title="Sidebar (plots): closed"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M15 3v18"/></svg></button>
+      </div>
     </div>
-    <div id="status">Loading…</div>
+    <div id="status"></div>
   </div>
   <aside id="side">
-    <h1>Lightbox</h1>
-    <div id="summary" class="muted">Loading sections…</div>
-    <h2>Filter cells</h2>
-    <div id="hists"></div>
-    <button id="addHist">+ Add histogram</button>
-    <h2>Sections</h2>
-    <div class="card">
-      <canvas id="bubbles" height="200" aria-label="One bubble per section"></canvas>
-      <div class="hist-foot"><span id="bubbleX">x: % excluded</span><span id="bubbleY"></span></div>
-      <div id="bubbleLegend" class="legend"></div>
-      <div class="row segonly-row" style="margin-top:4px"><span class="muted">Best</span>
-        <select id="chartBest" aria-label="How the best segmentation of each section is shown">
-          <option value="colour">colour</option><option value="remove">remove others</option><option value="none">none</option></select></div>
+    <div id="infoPane">
+      <h2 id="infoHead">Selected section</h2>
+      <div id="selCount" class="sel" style="display:none"></div>
+      <div id="info" class="muted"></div>
     </div>
-    <h2>Decisions</h2>
-    <div id="decStatus" class="muted">not loaded</div>
-    <div class="muted" style="font-size:11px;margin-top:4px">Select tiles (click, Shift-click, ⌘/Ctrl-click), then right-click: Apply current rule, Exclude or Resegment.</div>
-    <h2 id="infoHead">Selected section</h2>
-    <div id="selCount" class="sel" style="display:none"></div>
-    <div id="info" class="muted">Click a section or a bubble.</div>
+    <div id="plots"></div>
+    <div class="add-wrap">
+      <button class="pill" id="addPlot" title="Add a plot" aria-label="Add a plot" aria-haspopup="menu"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+      <div id="addMenu" role="menu">
+        <button id="addHistBtn" role="menuitem">Filter cells</button>
+        <button id="addChartBtn" role="menuitem">Overview</button>
+      </div>
+    </div>
   </aside>
 </div>
 <div id="tip"></div>
@@ -136,9 +147,15 @@
 <div id="layersPop" class="pop" role="dialog" aria-label="Layers">
   <div class="grow"><label><input type="checkbox" id="showDapi" checked> DAPI</label>
     <label><input type="checkbox" id="showCells" checked> Excluded cells</label></div>
-  <div class="grow"><span class="muted">SpoQC</span>
-    <select id="layerPick" aria-label="SpoQC map or mask" style="flex:1"><option value="">none</option></select></div>
+  <label class="pop-label" for="obsPick">Colour cells by an obs column</label>
+  <input type="search" id="obsPick" list="obsList" placeholder="search obs columns…" autocomplete="off"><datalist id="obsList"></datalist>
+  <div id="geneRow"><label class="pop-label" for="genePick">or a gene</label>
+  <input type="search" id="genePick" list="geneList" placeholder="search genes…" autocomplete="off"><datalist id="geneList"></datalist></div>
+  <div class="pop-row"><button id="colourNone">no colour layer</button></div>
+  <div id="colourLegend" class="legend"></div>
 </div>
+<div id="plotPop" class="pop" role="dialog" aria-label="Plot settings"></div>
+<div id="toast" role="status"></div>
 <script type="module" src="main.js"></script>
 </body>
 </html>

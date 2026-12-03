@@ -14,21 +14,23 @@ await page.waitForFunction(() => window.qcPerf?.startupMs, null, { timeout: 1800
 const startup = await page.evaluate(() => window.qcPerf.startupMs);
 const startBytes = bytes, startReqs = reqs;
 await page.screenshot({ path: `${tag}_startup.png` });
+// No plots at start: add a Filter cells histogram (opens the sidebar) and wait for its metric's cell data.
+await page.evaluate(() => window.qcView.addPlot('hist'));
 await page.waitForFunction(() => window.qcPerf.metric.length >= 1, null, { timeout: 180000 });
 const m1 = await page.evaluate(() => window.qcPerf.metric[0]);
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${tag}_loaded.png` });
 // Threshold: drag the first histogram's lower threshold across 0..60 % of the range in 60 steps.
-const hb = await page.locator('#hists canvas').first().boundingBox();
+const hb = await page.locator('#plots canvas').first().boundingBox();
 const nBefore = await page.evaluate(() => window.qcPerf.threshold.length);
 await page.mouse.move(hb.x + 6, hb.y + hb.height / 2); await page.mouse.down();
 for (let k = 1; k <= 60; k++) { await page.mouse.move(hb.x + 6 + (hb.width - 12) * 0.6 * k / 60, hb.y + hb.height / 2); await page.waitForTimeout(16); }
 await page.mouse.up(); await page.waitForTimeout(500);
 const thr = await page.evaluate(n => window.qcPerf.threshold.slice(n), nBefore);
 await page.screenshot({ path: `${tag}_threshold.png` });
-// A second metric: change the histogram's metric (cold load of its buckets in all sections).
+// A second metric: a second histogram (cold load of its buckets in all sections).
 const before = await page.evaluate(() => window.qcPerf.metric.length);
-await page.locator('#hists select.metric').first().selectOption('transcript_counts');
+await page.evaluate(() => window.qcView.addPlot('hist', { metric: 'transcript_counts' }));
 await page.waitForFunction(n => window.qcPerf.metric.length > n, before, { timeout: 180000 });
 const m2 = await page.evaluate(() => window.qcPerf.metric.at(-1));
 // '+' twice: bigger tiles (photos-style zoom; the same 128² pixels drawn bigger).

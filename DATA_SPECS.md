@@ -74,7 +74,8 @@ Tables
 
 - Per-cell data goes in `obs`, because each obs column is its own zarr array and loads lazily. Not `obsm`: a cells × metrics matrix is chunked by rows.
 - SpatialData without these parts: see #18.
-- Start-up reads only `viewer_preview` (16 KB raw per section); a SpoQC map or mask is read only when it is picked.
+- Start-up reads only `viewer_preview` (16 KB raw per section) and the cell keys; nothing else until a plot or a colour layer is picked.
+- `viewer_spoqc_maps` / `viewer_spoqc_masks` are still written by the precompute but no longer shown by the app (its Layers offer a colour layer from any obs column or gene instead).
 
 ## 3b. Several segmentations of one object (prototype)
 
@@ -93,6 +94,8 @@ Tables
 | section loads | `pixel[i]` from `viewer_cell_key`; cells grouped by pixel; `n_cells` per pixel | 4 MB |
 | metric selected | `bucket[i]`, then counting sort → `starts[1001]` + `order[n]` | 2 + 4 MB |
 | thresholds | `fail[i]`: number of rules a cell fails; `n_excl` per pixel | 1 MB |
+| flag / category picked in Filter cells | the obs column per cell → value codes, counting sort by value (as for buckets) | 2 + 4 MB |
+| colour layer picked | an obs column (`obs/<column>`, or `codes` + `categories`) or a gene (`X` + `var/_index`) per cell → mean (or most frequent category) per 128² pixel | 4 MB while loading, then 64 KB |
 
 - Charts (histograms, medians, % excluded, section sorting) are drawn from the stored `counts`, before any cell data is loaded.
 - Cell data loads per section, visible sections first, and can be dropped again (least recently used).
