@@ -93,7 +93,9 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
   obs column (e.g. `doublet`, `region`) is loaded per cell when picked and shows one bar per value; the settings have
   **tick boxes** (ticked = excluded; a click on a bar also toggles it). A cell is excluded if it fails any rule. Cells
   without a value are never excluded.
-- **Sort:** name, cells, % excluded, or the median of a histogram's metric over the kept cells; ↓/↑ for the direction.
+- **Sort:** name, cells, % excluded, the section score (several segmentations), or the median of a histogram's metric over the
+  kept cells; ↓/↑ for the direction. **Default: by name, ascending** (also with several segmentations); a sort in the
+  URL (`?sort=score&dir=desc`) wins.
   Sorting by a value that thresholds change re-sorts live while a threshold is dragged.
 - **Overview** (bubble chart): one bubble per tile, size = cells, hollow while a section's cell data is still loading.
   Settings: **x** and **y** (% excluded, % kept, cells, kept cells, section score, the median / mean / min / max of any
