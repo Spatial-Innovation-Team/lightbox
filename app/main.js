@@ -1234,10 +1234,11 @@ function tileAt(ev) {
 function renderSortOptions() {
   const sel = $('sortKey'), cur = S.sort.key; sel.textContent = '';
   const opts = [...(S.segMode ? [['score', 'section score']] : []), ['name', 'name'], ['cells', 'cells'], ['pct', '% excluded'], ...S.hists.map(h => [`median:${h.metric}`, `median ${h.metric}`])];
+  if (cur.startsWith('median:') && !opts.some(([v]) => v === cur)) opts.push([cur, `median ${cur.slice(7)}`]);   // e.g. from the URL
   for (const [v, t] of opts) sel.add(new Option(t, v, false, v === cur));
 }
-$('sortKey').onchange = ev => { S.sort.key = ev.target.value; applySort(); };
-$('sortDir').onclick = () => { S.sort.dir = S.sort.dir === 'asc' ? 'desc' : 'asc'; renderSortDir(); applySort(); };
+$('sortKey').onchange = ev => { S.sort.key = ev.target.value; applySort(); writeURL(); };
+$('sortDir').onclick = () => { S.sort.dir = S.sort.dir === 'asc' ? 'desc' : 'asc'; renderSortDir(); applySort(); writeURL(); };
 // "Section score" picker: % kept, kept cells, median of a metric over the kept cells; custom (later) shown disabled
 function renderScoreOptions() {
   const sel = $('scoreBy'); sel.textContent = '';
@@ -1615,11 +1616,13 @@ function updateToolbarTitles() {
   $('sideBtn').title = `Sidebar (plots): ${S.side ? 'open' : 'closed'}`;
 }
 const renderSortDir = () => { $('sortDir').textContent = S.sort.dir === 'asc' ? '↓ Ascending' : '↑ Descending'; };
-// In the URL: ?group=tissue,decision&cols=4&side=1&info=1&layer=obs:transcript_counts (or gene:ACTB)
+// In the URL: ?group=tissue,decision&cols=4&sort=score&dir=desc&side=1&info=1&layer=obs:transcript_counts (or gene:ACTB)
 function writeURL() {
   if (!S.started) return;
   const u = new URL(location.href), set = (k, v) => (v ? u.searchParams.set(k, v) : u.searchParams.delete(k));
   set('group', S.group.join(',')); u.searchParams.set('cols', S.cols);
+  const defaultSort = S.sort.key === 'name' && S.sort.dir === 'asc';   // the default isn't written
+  set('sort', defaultSort ? '' : S.sort.key); set('dir', defaultSort ? '' : S.sort.dir);
   set('side', S.side ? '1' : ''); set('info', S.info ? '1' : '');
   set('layer', S.colour ? `${S.colour.kind}:${S.colour.name}` : '');
   u.searchParams.delete('chart_best');
@@ -1629,6 +1632,10 @@ function readURL() {
   const u = new URL(location.href), g = u.searchParams.get('group'), c = Number(u.searchParams.get('cols'));
   if (g) S.group = g.split(',').filter(Boolean);
   if (c >= 1 && c <= 16) S.cols = c;
+  // sort: by name, ascending, unless the URL gives one (?sort=score&dir=desc, ?sort=median:<metric>)
+  const sk = u.searchParams.get('sort'), sd = u.searchParams.get('dir');
+  S.sort = { key: sk || 'name', dir: sd === 'desc' || sd === 'asc' ? sd : 'asc' };
+  renderSortDir();
   const layer = u.searchParams.get('layer');
   return { side: u.searchParams.get('side') === '1', info: u.searchParams.get('info') === '1',
            layer: layer && /^(obs|gene):./.test(layer) ? { kind: layer.slice(0, layer.indexOf(':')), name: layer.slice(layer.indexOf(':') + 1) } : null };
@@ -1713,7 +1720,6 @@ async function start() {
   S.segMode = list.some(d => d.segmentation);
   S.sections.forEach(segColor); // one fixed colour per segmentation name, in sections.json order
   if (S.segMode) {
-    S.sort = { key: 'score', dir: 'desc' }; renderSortDir();
     document.body.classList.add('seg');
     for (const h of document.querySelectorAll('#side h2')) h.textContent = h.textContent.replace(/^Sections$/, 'Segmentations').replace(/^Selected section$/, 'Selected segmentation');
   }
@@ -1730,6 +1736,9 @@ async function start() {
   if (url.side) setSide(true);
   if (url.info) setInfo(true);
   if (url.layer) setColour(url.layer);
+  if (S.sort.key.startsWith('median:') && S.metricNames.includes(S.sort.key.slice(7))) { // sort from the URL by a metric's median
+    const m = S.sort.key.slice(7); ensureCounts(m).then(() => loadMetric(m)).then(() => requestSort());
+  }
   writeURL();
   schedule(() => { perf.firstTilesMs = perf.startupMs = performance.now(); });
 }
