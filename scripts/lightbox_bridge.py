@@ -4,6 +4,7 @@
 One small program (Python 3.9+, standard library only) with the SAME tools twice: as an MCP server (stdio) and as a CLI.
 
     lightbox_bridge.py open <samplesheet.csv | http://...lightbox url>   open Lightbox in the default browser
+    lightbox_bridge.py connect K7F-3QX       connect a tab the user has open (the code from "Connect agent" in its plug menu)
     lightbox_bridge.py state | sections | section <id> | histogram <metric> | screenshot --out x.jpg
     lightbox_bridge.py threshold <metric> --min 0.5 | sort score --dir desc | select <id> | group decision | ...
     lightbox_bridge.py tools                 every tool with its parameters (the same list the MCP offers)
@@ -48,7 +49,8 @@ TOOLS = [
     dict(name="open_lightbox", cli="open", level="bridge", pos="target",
          description="Open Lightbox in the user's browser and connect to it. target = a samplesheet CSV (local paths; the "
                      "site is built and served on localhost) or the URL of a running Lightbox (e.g. a cluster server through "
-                     "an SSH tunnel). Waits until the page has connected (the page asks nothing; the user can change the "
+                     "an SSH tunnel; a URL the user pasted opens that view, with its sort / group / tiles per row, in a new "
+                     "tab). Waits until the page has connected (the page asks nothing; the user can change the "
                      "access level with the plug icon). Returns the tab id.",
          params={"target": dict(S, description="samplesheet.csv path or http(s) URL of a Lightbox index.html"),
                  "browser": dict(S, description="'default' (default), an app name on macOS (e.g. 'Safari', 'Google Chrome', "
@@ -60,6 +62,15 @@ TOOLS = [
                           "{\"by\": \"score\", \"dir\": \"desc\"}, \"view\": {\"tiles_per_row\": 3}}); counts as the "
                           "agent's first action (the user can undo it)"}},
          required=["target"]),
+    dict(name="connect_tab", cli="connect", level="bridge", pos="code",
+         description="Connect a Lightbox tab the user already has open (one the agent didn't open). When the user pastes a "
+                     "Lightbox code (e.g. 'Lightbox code K7F-3QX', from 'Connect agent' in the plug menu of Lightbox's top "
+                     "bar), call this with the code; the tab connects without a reload (access Read + View; the user can "
+                     "change it). If the user pastes a Lightbox URL instead, call open_lightbox with that URL: it opens the "
+                     "same view in a new, connected tab. Returns the tab id.",
+         params={"code": dict(S, description="the 6-character code shown in the tab, e.g. K7F-3QX"),
+                 "wait": dict(N, description="seconds to wait for the tab to offer the code (default 20)")},
+         required=["code"]),
     dict(name="list_tabs", cli="tabs", level="bridge", description="The connected Lightbox tabs: id, URL, title, browser, access level.", params={}),
     dict(name="get_state", cli="state", level="read",
          description="The view state (API_SPECS.md: rules with real threshold values, sort, group, layers, charts, view) "
@@ -268,12 +279,14 @@ class Helper:
         self.control_token = old.get("token") or secrets.token_urlsafe(24)
         self.page_token = old.get("page_token") or secrets.token_urlsafe(18).replace("-", "_")
         self.tabs, self.lock, self.changed = {}, threading.Lock(), threading.Condition()
-        self.origins = set()          # origins of Lightbox URLs opened with `open` (besides loopback)
+        self.origins = set(old.get("origins") or [])   # origins of Lightbox URLs opened or connected (besides loopback)
         self.servers = {}             # samplesheet -> {port, proc, site}
         self.call_id = 0
         self.port = None
         self.stopped = False
         self.started = time.time()
+        self.pairs = {}               # code -> {ws, hello, origin, tab, since}: tabs showing a code (pairing)
+        self.failed = []              # times of wrong codes (connect_tab), for a simple rate limit
         self.views = {}               # tab id -> initial view of open_lightbox, applied when the tab connects
         self.view_done = {}           # tab id -> {"event", "result"}
 
@@ -311,6 +324,12 @@ class Helper:
             hello = json.loads(ws.recv() or "{}")
         except (ValueError, ConnectionError, OSError):
             return
+        if hello.get("type") == "pair":
+            return self.pair(ws, origin, hello)
+        if hello.get("type") == "hello" and not self.origin_ok(origin):
+            self.log(f"rejected a page from {origin}: not a Lightbox the helper opened or connected")
+            ws.close(4003)
+            return
         if hello.get("type") != "hello" or not secrets.compare_digest(str(hello.get("token", "")), self.page_token):
             self.log(f"rejected a page from {origin}: wrong or old token")
             ws.close(4001)
@@ -339,9 +358,15 @@ class Helper:
             threading.Thread(target=self.apply_view, args=(tid, view), daemon=True).start()
         with self.changed:
             self.changed.notify_all()
+        self.serve_tab(tab)
+
+    def serve_tab(self, tab, first=None):
+        """Read a connected tab's messages (answers, level changes, heartbeats) until it disconnects."""
+        ws, tid = tab.ws, tab.id
         try:
             while True:
-                text = ws.recv()
+                text = first if first is not None else ws.recv()
+                first = None
                 if text is None:
                     break
                 try:
@@ -352,7 +377,7 @@ class Helper:
                     ws.send(json.dumps({"type": "hb"}))
                 elif msg.get("type") == "level" and msg.get("level") in ("read", "view", "annotate"):
                     tab.level = msg["level"]
-                    self.log(f"tab {tid}: the user set access {tab.level}")
+                    self.log(f"tab {tab.id}: the user set access {tab.level}")
                 elif msg.get("type") == "result":
                     with tab.lock:
                         slot = tab.pending.get(msg.get("id"))
@@ -363,13 +388,83 @@ class Helper:
             pass
         finally:
             with self.lock:
-                if self.tabs.get(tid) is tab:
-                    del self.tabs[tid]
+                if self.tabs.get(tab.id) is tab:
+                    del self.tabs[tab.id]
             with tab.lock:
                 for slot in tab.pending.values():
                     slot["msg"] = {"ok": False, "error": "the Lightbox tab disconnected (closed, reloaded or disconnected by the user)"}
                     slot["event"].set()
-            self.log(f"tab {tid} disconnected")
+            self.log(f"tab {tab.id} disconnected")
+
+    # pairing: a Lightbox tab the agent didn't open shows a one-time code; connect_tab(code) accepts it
+    def pair(self, ws, origin, hello):
+        code = norm_code(hello.get("code"))
+        if not code or not str(origin).startswith(("http://", "https://")):
+            ws.close(4002)
+            return
+        with self.lock:
+            if len(self.pairs) >= 20 or code in self.pairs:
+                ws.close(4002)
+                return
+            entry = {"ws": ws, "hello": hello, "origin": origin, "tab": None, "since": time.time()}
+            self.pairs[code] = entry
+        with self.changed:
+            self.changed.notify_all()
+        try:
+            ws.send(json.dumps({"type": "pairing"}))
+            while True:   # until the agent uses the code (connect_tab makes entry["tab"]) or the page gives up
+                text = ws.recv()
+                if text is None:
+                    return
+                if entry["tab"] is not None:
+                    return self.serve_tab(entry["tab"], first=text)
+                try:
+                    if json.loads(text).get("type") == "hb":
+                        ws.send(json.dumps({"type": "hb"}))
+                except ValueError:
+                    pass
+        except (ConnectionError, OSError):
+            pass
+        finally:
+            with self.lock:
+                if self.pairs.get(code) is entry:
+                    del self.pairs[code]
+
+    def connect_tab(self, code, wait=20):
+        code = norm_code(code)
+        if not code:
+            raise ValueError("a Lightbox code has 6 letters or digits, e.g. K7F-3QX")
+        now = time.time()
+        self.failed = [t for t in self.failed if now - t < 600]
+        if len(self.failed) >= 10:
+            raise ValueError("too many wrong codes; try again in a few minutes")
+        end = now + float(wait)   # the page retries every 2 s: a helper that has just started has to wait for it
+        with self.changed:
+            while code not in self.pairs and time.time() < end:
+                self.changed.wait(timeout=0.5)
+        with self.lock:
+            entry = self.pairs.pop(code, None) if code in self.pairs and time.time() - self.pairs[code]["since"] < 900 else None
+        if entry is None:
+            self.failed.append(time.time())
+            raise LookupError(f"no Lightbox tab is showing the code {code[:3]}-{code[3:]} (it is shown in the tab after "
+                              "'Connect agent' in the plug menu, for 10 minutes; check the code or press Connect agent again)")
+        hello, ws, origin = entry["hello"], entry["ws"], entry["origin"]
+        u = urllib.parse.urlsplit(origin)
+        if u.hostname not in LOOPBACK and origin not in self.origins:
+            self.origins.add(origin)   # so this tab can reconnect (reload) with its token
+            self.save()
+        with self.lock:
+            tid = secrets.token_hex(4)
+            tab = Tab(tid, ws, dict(hello, level=hello.get("level") or "view"))
+            self.tabs[tid] = tab
+            entry["tab"] = tab
+        ws.send(json.dumps({"type": "welcome", "tab": tid, "port": self.port, "token": self.page_token, "helper": VERSION}))
+        self.log(f"tab {tid} connected with a code: {tab.browser()} {tab.url} (access {tab.level})")
+        with self.changed:
+            self.changed.notify_all()
+        res = tab.info()
+        res["note"] = "connected; the user can change the access level or disconnect with the plug icon"
+        return res
 
     def apply_view(self, tid, view):
         try:
@@ -440,6 +535,8 @@ class Helper:
                     return {"ok": True, "result": [t.info() for t in sorted(self.tabs.values(), key=lambda t: t.since)]}
             if tool == "open_lightbox":
                 return {"ok": True, "result": self.open(**args)}
+            if tool == "connect_tab":
+                return {"ok": True, "result": self.connect_tab(**args)}
             return self.forward(tool, args, tid)
         except (LookupError, ValueError, OSError, subprocess.SubprocessError) as err:
             return {"ok": False, "error": str(err)}
@@ -477,7 +574,9 @@ class Helper:
         if str(target).startswith(("http://", "https://")):
             url = target
             u = urllib.parse.urlsplit(url)
-            self.origins.add(f"{u.scheme}://{u.netloc}")
+            if f"{u.scheme}://{u.netloc}" not in self.origins:
+                self.origins.add(f"{u.scheme}://{u.netloc}")
+                self.save()
             if u.scheme == "https" and u.hostname not in LOOPBACK:
                 self.log("note: an https page connecting to ws://127.0.0.1 works in Chrome (after a local-network prompt) "
                          "and Firefox, but Safari blocks it (API_SPECS.md)")
@@ -520,7 +619,7 @@ class Helper:
         return res
 
     def save(self):
-        write_state({"pid": os.getpid(), "port": self.port, "token": self.control_token, "page_token": self.page_token, "version": VERSION,
+        write_state({"pid": os.getpid(), "port": self.port, "token": self.control_token, "page_token": self.page_token, "origins": sorted(self.origins), "version": VERSION,
                      "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
                      "servers": [{"samplesheet": k, "port": v["port"], "pid": v["proc"].pid, "site": v["site"]} for k, v in self.servers.items()]})
 
@@ -531,6 +630,15 @@ class Helper:
         with self.lock:
             for t in self.tabs.values():
                 t.ws.close(1001)
+
+
+CODE_ALPHA = set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+
+
+def norm_code(code):
+    """'k7f-3qx', 'Lightbox code K7F 3QX' -> 'K7F3QX' (None if it isn't a code)"""
+    s = str(code or "").upper().replace("LIGHTBOX CODE", "").replace("-", "").replace(" ", "").strip()
+    return s if len(s) == 6 and set(s) <= CODE_ALPHA else None
 
 
 def free_port():
@@ -563,7 +671,7 @@ def make_handler(helper):
                 return self._json(200, {"ok": True, "lightbox_bridge": VERSION})
             if self.path.split("?")[0] == "/page" and self.headers.get("Upgrade", "").lower() == "websocket":
                 origin = self.headers.get("Origin")
-                if not helper.origin_ok(origin):
+                if not (helper.origin_ok(origin) or str(origin).startswith(("http://", "https://"))):
                     helper.log(f"refused a WebSocket from origin {origin}")
                     return self._json(403, {"error": "origin not allowed"})
                 key = self.headers.get("Sec-WebSocket-Key", "")

@@ -193,8 +193,54 @@ try {
   check(refused === 'refused', `a page from another origin (about:blank) can't connect: ${refused}`);
   await other.close();
   await page.click('#agentBtn'); await page.click('#agentPop button:has-text("Disconnect")');
-  check(!!await poll(async () => !(await tool('list_tabs')).length, 5000), 'Disconnect: the tab is gone from the helper');
-  check(await page.locator('#agentBtn').count() === 0 && await page.evaluate(() => !sessionStorage.getItem('lb-bridge')), 'Disconnect: icon and sessionStorage cleared');
+  check(!!await poll(async () => !(await tool('list_tabs')).some(t => t.tab.startsWith(opened.tab)), 5000), 'Disconnect: the tab is gone from the helper');
+  check(await page.getAttribute('#agentBtn', 'data-state') === 'idle' && await page.evaluate(() => !sessionStorage.getItem('lb-bridge')), 'Disconnect: back to "not connected" (grey plug), sessionStorage cleared');
+
+  // --- a tab the agent didn't open: "Connect agent" shows a code, connect_tab(code) connects it (no reload) ---
+  const plain = opened.url; // the Lightbox URL without the bridge parameters
+  const pairPage = async () => {
+    const p = await ctx.newPage(); p.on('pageerror', e => errors.push(String(e)));
+    await p.addInitScript(port => localStorage.setItem('lb-bridge-port', port), env.LIGHTBOX_BRIDGE_PORT);
+    await p.goto(plain); await p.waitForSelector('#agentBtn'); if (shots) await p.waitForTimeout(5000);
+    return p;
+  };
+  const showCode = async p => {
+    await p.click('#agentBtn'); await p.click('#agentPop button:has-text("Connect agent")');
+    return (await p.textContent('#agentPop .pair-code')).trim();
+  };
+  const p3 = await pairPage();
+  check(await p3.getAttribute('#agentBtn', 'data-state') === 'idle', 'a Lightbox tab without the bridge parameters: grey plug icon');
+  const pcode = await showCode(p3);
+  check(/^[A-Z2-9]{3}-[A-Z2-9]{3}$/.test(pcode), `Connect agent shows a code (${pcode})`);
+  if (shots) await p3.screenshot({ path: join(shots, 'agent_pair_code.png') });
+  const wrong = await tool('connect_tab', { code: pcode === 'AAA-AAA' ? 'BBB-BBB' : 'AAA-AAA', wait: 1 }, { expectError: true });
+  check(/no Lightbox tab is showing the code/.test(wrong), 'a wrong code is refused');
+  await p3.waitForTimeout(2500); // the page offers its code to the helper (every 2 s until it is there)
+  const nav0 = await p3.evaluate(() => performance.getEntriesByType('navigation').length + ':' + performance.timeOrigin);
+  const ct = await tool('connect_tab', { code: `Lightbox code ${pcode.toLowerCase()}` });
+  check(!!ct.tab && ct.access === 'view', `connect_tab: tab ${ct.tab} connected (${ct.url})`);
+  check(!!await poll(async () => (await p3.getAttribute('#agentBtn', 'data-state')) === 'on', 10000), 'the page shows "connected" (no reload)');
+  check(await p3.evaluate(() => performance.getEntriesByType('navigation').length + ':' + performance.timeOrigin) === nav0, 'no reload happened');
+  await tool('set_tiles_per_row', { tab: ct.tab, n: 2 });
+  check(await p3.evaluate(() => window.qcViewer.getState({ computed: false }).view.tiles_per_row) === 2, 'the agent changes the paired tab');
+  check(/needs Read \+ View \+ Annotate/.test(await tool('set_decision', { tab: ct.tab, action: 'exclude', sections: ['x'] }, { expectError: true })), 'paired tab: Read + View by default (Annotate refused)');
+  const again = await tool('connect_tab', { code: pcode, wait: 1 }, { expectError: true });
+  check(/no Lightbox tab is showing/.test(again), 'a code works once');
+  await p3.reload();
+  check(!!await poll(async () => (await tool('list_tabs')).some(t => t.tab === ct.tab)), 'the paired tab reconnects after a reload');
+  if (shots) { await p3.waitForTimeout(5000); await p3.click('#agentBtn'); await p3.screenshot({ path: join(shots, 'agent_paired.png') }); await p3.keyboard.press('Escape'); }
+  // the helper is not running yet when the user presses Connect agent: it starts when the agent uses the code
+  process.kill(JSON.parse(readFileSync(join(home, 'bridge.json'), 'utf8')).pid, 'SIGKILL');
+  const p4 = await pairPage();
+  const code4 = await showCode(p4);
+  await p4.waitForTimeout(3000);
+  const ct4 = await tool('connect_tab', { code: code4 });
+  check(!!ct4.tab && !!await poll(async () => (await p4.getAttribute('#agentBtn', 'data-state')) === 'on', 10000), `no helper running at "Connect agent": connect_tab starts it and connects (${ct4.tab})`);
+  // a pasted Lightbox URL: open_lightbox opens that view in a new connected tab
+  const viewUrl = await p3.evaluate(() => location.href);
+  const o5 = await tool('open_lightbox', { target: viewUrl, browser: 'none', wait: 0 });
+  check(o5.open_this.startsWith(viewUrl + '#lb-bridge='), `a pasted Lightbox URL opens that view (${viewUrl.split('?')[1] || 'no query'}) in a new tab`);
+  await p3.close(); await p4.close();
   check(!errors.length, `no page errors ${errors.join(' | ')}`);
 } catch (err) { console.error(err); process.exitCode = 1; }
 finally {

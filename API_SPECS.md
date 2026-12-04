@@ -168,11 +168,23 @@ a CLI. It works in Chrome, Safari and Firefox without extensions or browser sett
   long as the tab has the token, at once when the tab becomes visible again or the network comes back). A helper that
   has just started waits up to 15 s for tabs to reconnect before a call fails with "no tab". `status` shows the
   connected tabs and the recent connection events.
-- **Off by default:** the page connects only when it was opened with these parameters. (A "connect agent" button with a
-  pasted code comes later.)
+- **Off by default:** the page connects only when it was opened with these parameters, or when the user connects it
+  (next point).
+- **Connecting a tab the agent didn't open:** the plug icon is always in the top bar (grey = not connected). Its
+  **Connect agent** shows a one-time code (6 characters, e.g. `K7F-3QX`, with a Copy button that copies
+  `Lightbox code K7F-3QX`). The user pastes it into the agent chat; the agent calls `connect_tab <code>` and the tab is
+  connected without a reload (Read + View; the token then goes to sessionStorage as above). Mechanism: the page makes
+  the code itself and offers it to the helper on its fixed port (`{type: 'pair', code}`), retrying every 2 s for 10
+  minutes, so the helper may start only when the agent uses the code (`connect_tab` waits up to 20 s for the page). The
+  helper accepts that connection only when the agent presents the same code; a code works once; 10 wrong codes in 10
+  minutes block `connect_tab` for a while. Any http(s) page may offer a code, but nothing happens unless the user gives
+  that code to the agent; a connected page's origin is remembered (in `bridge.json`) so it can reconnect after a reload.
+  If the user pastes a Lightbox **URL** instead, the agent calls `open_lightbox` with it: the same view (sort, group,
+  tiles per row, … from the URL) opens in a new connected tab.
 - **Security:** the helper listens on `127.0.0.1` only. The page needs the token from the link, and the WebSocket must
   come from a loopback page or from a URL the helper opened. The CLI and the MCP server talk to the helper through a
-  control port with a second token, kept in `~/.lightbox/bridge.json` (mode 0600; port, pid, both tokens). Several tabs are
+  control port with a second token, kept in `~/.lightbox/bridge.json` (mode 0600; port, pid, both tokens, the origins of
+  connected non-local pages). Several tabs are
   told apart by their tab id. `lightbox_bridge.py stop` stops the helper and the servers it started; `status` shows it.
 - **Access levels, enforced in the page:** shown once when the page connects (the plug icon in the top bar). The user
   can change the level, undo the agent's last action or disconnect there at any time.
@@ -183,7 +195,7 @@ a CLI. It works in Chrome, Safari and Firefox without extensions or browser sett
   | View (default, with Read) | `set_threshold`, `remove_rule`, `sort_by`, `select_section`, `group_by`, `set_layer`, `add_plot`, `set_tiles_per_row`, `set_best` (best only, section score), `set_state`, `undo` |
   | Annotate (only if the user picks it) | `set_decision` (`apply_rule`, `exclude`, `resegment`, `reset`), with the usual confirmation before a non-empty decision is replaced |
 
-  The helper's own tools: `open_lightbox`, `list_tabs`. Every agent change is live and is one undo step (the view as it
+  The helper's own tools: `open_lightbox`, `connect_tab`, `list_tabs`. Every agent change is live and is one undo step (the view as it
   was, or the decision rows as they were, saved again with a backup).
 - **Where the helper runs:** on the computer with the browser. An agent on a cluster node can use it through a reverse
   tunnel to the laptop's helper port (e.g. `ssh -R 8765:127.0.0.1:<helper port> <node>`), with the control token from
@@ -200,6 +212,7 @@ python3 scripts/lightbox_bridge.py threshold spoqc_hqcr_mean --min 0.5
 python3 scripts/lightbox_bridge.py sections                          # summaries in display order
 python3 scripts/lightbox_bridge.py sort score --dir desc
 python3 scripts/lightbox_bridge.py open samplesheet.csv --view '{"rules": [{"metric": "spoqc_hqcr_mean", "keep": [0.5, null]}], "view": {"tiles_per_row": 3}}'
+python3 scripts/lightbox_bridge.py connect K7F-3QX                   # the code from "Connect agent" in a Lightbox tab
 python3 scripts/lightbox_bridge.py status                            # tabs and recent connection events
 python3 scripts/lightbox_bridge.py stop
 ```

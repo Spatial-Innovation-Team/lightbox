@@ -4,6 +4,8 @@
 // bar at once and kept in sessionStorage, so a reload reconnects. Every agent call goes through window.qcViewer.
 // Access levels are enforced HERE (not only in the helper): read < view < annotate; Read + View by default, Annotate
 // only if the user picks it. Shown once on connecting (popover of the plug icon: level, undo, disconnect).
+// Without the parameters the plug icon is grey; its "Connect agent" shows a one-time code for the agent's connect_tab
+// tool (a tab the agent didn't open), see pairing below.
 const KEY = 'lb-bridge';
 const LEVELS = ['read', 'view', 'annotate'];
 const LEVEL_NAMES = { read: 'Read', view: 'Read + View', annotate: 'Read + View + Annotate' };
@@ -31,12 +33,17 @@ let cfg = store.get(), fresh = false;
   }
 }
 
-if (cfg) {
+{
+  // the helper's fixed port (lightbox_bridge.py; LIGHTBOX_BRIDGE_PORT there); localStorage 'lb-bridge-port' overrides it
+  // for a helper on another port (tests)
+  const DEFAULT_PORT = (() => { try { return Number(localStorage.getItem('lb-bridge-port')) || 47823; } catch { return 47823; } })();
   const PLUG = '<svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>';
   const css = document.createElement('style');
-  css.textContent = `#agentBtn[data-state="on"] .line-icon { color: #5fd0c0; } #agentBtn[data-state="wait"] .line-icon { color: #f5a524; }
-    #agentBtn[data-state="off"] .line-icon { color: #8a8a8a; } .tb-end { gap: 8px; }
-    #agentPop label { display: flex; gap: 6px; align-items: center; margin: 3px 0; color: #ddd; } #agentPop .pop-row button:disabled { opacity: .4; }`;
+  css.textContent = `#agentBtn[data-state="on"] .line-icon { color: #5fd0c0; } #agentBtn[data-state="wait"] .line-icon, #agentBtn[data-state="pair"] .line-icon { color: #f5a524; }
+    #agentBtn[data-state="off"] .line-icon, #agentBtn[data-state="idle"] .line-icon { color: #8a8a8a; } .tb-end { gap: 8px; }
+    #agentPop label { display: flex; gap: 6px; align-items: center; margin: 3px 0; color: #ddd; } #agentPop .pop-row button:disabled { opacity: .4; }
+    #agentPop .pair-code { font: 600 22px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 2px; color: #fff; margin: 6px 0 2px; user-select: all; }
+    #agentPop .muted { color: #9a9a9a; font-size: 12px; max-width: 230px; }`;
   document.head.append(css);
   const btn = Object.assign(document.createElement('button'), { className: 'pill', id: 'agentBtn', innerHTML: PLUG });
   btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-label', 'Agent');
@@ -45,12 +52,15 @@ if (cfg) {
   pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Agent');
   document.body.append(pop);
 
-  let ws = null, state = 'wait', closedByUser = false, retry = 0, timer = null;
+  // state: idle (no agent), pair (showing a code, waiting for the agent), wait (connecting), on, off (token refused)
+  let ws = null, state = 'idle', closedByUser = false, retry = 0, timer = null, pairing = null;
   const undoStack = []; // [{tool, view} | {tool, rows}], one step per agent action
 
+  const TITLES = { idle: 'Agent: not connected', pair: 'Agent: waiting for the agent to use the code', wait: 'Agent: connecting…', off: 'Agent: not connected (the helper was stopped or the link is old)' };
   const setStateIcon = s => {
     state = s; btn.dataset.state = s;
-    btn.title = `Agent: ${s === 'on' ? `connected (${LEVEL_NAMES[cfg.level]})` : s === 'wait' ? 'connecting…' : 'not connected'}`;
+    btn.title = s === 'on' ? `Agent: connected (${LEVEL_NAMES[cfg.level]})` : TITLES[s];
+    if (pop.style.display === 'block') render();
   };
   function openPop() {
     render(); pop.style.display = 'block'; btn.setAttribute('aria-expanded', 'true');
@@ -61,31 +71,88 @@ if (cfg) {
   btn.onclick = () => (pop.style.display === 'block' ? closePop() : openPop());
   window.addEventListener('pointerdown', ev => { if (!ev.target.closest('#agentPop, #agentBtn')) closePop(); });
   window.addEventListener('keydown', ev => { if (ev.key === 'Escape') closePop(); });
+  const el = (tag, props = {}) => Object.assign(document.createElement(tag), props);
   function render() {
     pop.textContent = '';
-    const lab = Object.assign(document.createElement('span'), { className: 'pop-label', textContent: 'Agent access' });
-    pop.append(lab);
+    if (state === 'idle' || state === 'off' || state === 'pair') return renderPair();
+    pop.append(el('span', { className: 'pop-label', textContent: 'Agent access' }));
     for (const lv of LEVELS) {
-      const r = Object.assign(document.createElement('input'), { type: 'radio', name: 'agentLevel', value: lv, checked: cfg.level === lv, disabled: state === 'off' });
+      const r = el('input', { type: 'radio', name: 'agentLevel', value: lv, checked: cfg.level === lv });
       r.onchange = () => setLevel(lv);
       const l = document.createElement('label'); l.append(r, ` ${LEVEL_NAMES[lv]}`); pop.append(l);
     }
-    const row = Object.assign(document.createElement('div'), { className: 'pop-row' });
+    const row = el('div', { className: 'pop-row' });
     const last = undoStack.at(-1);
-    const undo = Object.assign(document.createElement('button'), { textContent: 'Undo', disabled: !last, title: last ? `Undo the agent's last action (${last.tool})` : 'Nothing to undo' });
+    const undo = el('button', { textContent: 'Undo', disabled: !last, title: last ? `Undo the agent's last action (${last.tool})` : 'Nothing to undo' });
     undo.onclick = async () => { try { await undoLast(); } catch (err) { console.warn(err); } render(); };
-    const disc = Object.assign(document.createElement('button'), { textContent: state === 'off' ? 'Forget' : 'Disconnect' });
+    const disc = el('button', { textContent: 'Disconnect' });
     disc.onclick = () => { disconnect(); closePop(); };
     row.append(undo, disc); pop.append(row);
+  }
+  // not connected: "Connect agent" shows a code to paste into the agent chat (the agent's connect_tab tool)
+  function renderPair() {
+    if (!pairing) {
+      const go = el('button', { textContent: 'Connect agent', title: 'Show a code to give to your agent (Claude Code, Codex, … with the Lightbox tools)' });
+      go.onclick = () => { startPair(); render(); };
+      const row = el('div', { className: 'pop-row' }); row.append(go); pop.append(row);
+      return;
+    }
+    const text = `Lightbox code ${pairing.code}`;
+    pop.append(el('span', { className: 'pop-label', textContent: 'Give your agent this code' }), el('div', { className: 'pair-code', textContent: pairing.code }));
+    pop.append(el('div', { className: 'muted', textContent: 'Paste it into your agent chat.' }));
+    const row = el('div', { className: 'pop-row' });
+    const copy = el('button', { textContent: 'Copy' });
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; } catch { copy.textContent = 'Select the code to copy'; } };
+    const cancel = el('button', { textContent: 'Cancel' });
+    cancel.onclick = () => { stopPair(); render(); };
+    row.append(copy, cancel); pop.append(row);
   }
   function setLevel(lv) {
     cfg.level = lv; store.set(cfg); setStateIcon(state);
     if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'level', level: lv }));
   }
-  function disconnect() {
+  function disconnect() { // back to "not connected" (the icon stays, to connect again)
     closedByUser = true; clearTimeout(timer); clearInterval(hbTimer);
-    try { ws?.close(1000, 'disconnected by the user'); } catch { /* closed */ }
-    store.set(null); btn.remove(); pop.remove();
+    const old = ws; ws = null;
+    try { old?.close(1000, 'disconnected by the user'); } catch { /* closed */ }
+    cfg = null; store.set(null); undoStack.length = 0; setStateIcon('idle');
+  }
+
+  // Pairing (a tab the agent doesn't know): the page makes a one-time code (6 characters, shown to the user, never sent
+  // anywhere else) and offers it to the helper on its fixed port, retrying every 2 s for 10 minutes (the helper may
+  // only start when the agent uses the code). The helper accepts the connection only when the agent presents the same
+  // code (connect_tab); it then sends the tab id and token over this socket, which becomes the tab's connection.
+  const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  function startPair() {
+    stopPair();
+    const r = crypto.getRandomValues(new Uint8Array(6)), c = [...r].map(x => ALPHA[x % 32]).join('');
+    pairing = { code: `${c.slice(0, 3)}-${c.slice(3)}`, until: Date.now() + 600000, sock: null, timer: null, helper: false };
+    closedByUser = false; setStateIcon('pair'); pairTry();
+  }
+  function stopPair() {
+    if (!pairing) return;
+    clearTimeout(pairing.timer); const s = pairing.sock; pairing = null;
+    if (s && s !== ws) try { s.close(); } catch { /* closed */ }
+    if (state === 'pair') setStateIcon(cfg ? 'off' : 'idle');
+  }
+  function pairTry() {
+    const P = pairing; if (!P) return;
+    if (Date.now() > P.until) { stopPair(); return; }
+    let sock;
+    try { sock = new WebSocket(`ws://127.0.0.1:${DEFAULT_PORT}/page`); } catch { P.timer = setTimeout(pairTry, 2000); return; }
+    P.sock = sock;
+    sock.onopen = () => sock.send(JSON.stringify({ type: 'pair', code: P.code, level: 'view', url: location.href, title: document.title, ua: navigator.userAgent }));
+    sock.onmessage = ev => {
+      let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+      if (pairing !== P) return;
+      if (msg.type === 'pairing') { P.helper = true; render(); return; }
+      if (msg.type === 'welcome' && msg.token) { // the agent used the code: this socket is now the tab's connection
+        clearTimeout(P.timer); pairing = null;
+        cfg = { port: msg.port || DEFAULT_PORT, token: msg.token, tab: msg.tab, level: 'view' }; store.set(cfg);
+        closedByUser = false; attach(sock); onWelcome(msg); fresh = false; openPop();
+      }
+    };
+    sock.onclose = () => { if (pairing === P) { P.sock = null; P.helper = false; P.timer = setTimeout(pairTry, 2000); } };
   }
 
   // Connection: reconnects on its own (backoff 1 s .. 10 s, for as long as this tab has the token) and at once when the
@@ -95,32 +162,36 @@ if (cfg) {
   const HB = 15000, DEAD = 50000;
   let lastSeen = 0, hbTimer = null;
   function connect() {
-    if (closedByUser || ws) return;
+    if (closedByUser || ws || !cfg) return;
     clearTimeout(timer);
     setStateIcon('wait');
     let sock;
     try { sock = new WebSocket(`ws://127.0.0.1:${cfg.port}/page`); } catch { return later(); }
-    ws = sock;
+    attach(sock);
     setTimeout(() => { if (ws === sock && sock.readyState === 0) { ws = null; try { sock.close(); } catch { /* */ } later(); } }, 10000);
     sock.onopen = () => { lastSeen = Date.now(); sock.send(JSON.stringify({ type: 'hello', token: cfg.token, tab: cfg.tab, level: cfg.level, url: location.href, title: document.title, ua: navigator.userAgent })); };
+  }
+  function onWelcome(msg) {
+    retry = 0; if (msg.tab && msg.tab !== cfg.tab) { cfg.tab = msg.tab; store.set(cfg); }
+    setStateIcon('on');
+    clearInterval(hbTimer); hbTimer = setInterval(beat, HB);
+    if (fresh) { fresh = false; openPop(); } // shown once when connecting
+  }
+  function attach(sock) {
+    ws = sock; lastSeen = Date.now();
+    if (sock.readyState === 1) { clearInterval(hbTimer); hbTimer = setInterval(beat, HB); }
     sock.onmessage = async ev => {
       lastSeen = Date.now();
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === 'hb') return;
-      if (msg.type === 'welcome') {
-        retry = 0; if (msg.tab && msg.tab !== cfg.tab) { cfg.tab = msg.tab; store.set(cfg); }
-        setStateIcon('on');
-        clearInterval(hbTimer); hbTimer = setInterval(beat, HB);
-        if (fresh) { fresh = false; openPop(); } // shown once when connecting
-        return;
-      }
+      if (msg.type === 'welcome') return onWelcome(msg);
       if (msg.type === 'call') { const res = await run(msg.tool, msg.args || {}); if (ws === sock && sock.readyState === 1) sock.send(JSON.stringify({ type: 'result', id: msg.id, ...res })); }
     };
     sock.onclose = ev => {
       if (ws !== sock) return; // an old connection that was already replaced
       ws = null; clearInterval(hbTimer);
       if (closedByUser) return;
-      if (ev.code === 4001) { setStateIcon('off'); btn.title = 'Agent: the helper was stopped or the link is old; ask the agent to open Lightbox again'; return; }
+      if (ev.code === 4001) { setStateIcon('off'); return; }
       setStateIcon('wait'); later();
     };
   }
@@ -136,7 +207,7 @@ if (cfg) {
   }
   const later = () => { clearTimeout(timer); timer = setTimeout(connect, Math.min(10000, 1000 * 2 ** retry++)); };
   const wake = () => { // back from the background / sleep / offline: check at once
-    if (closedByUser || state === 'off') return;
+    if (closedByUser || !cfg || state === 'off') return;
     if (!ws) { retry = 0; connect(); } else if (ws.readyState === 1 && Date.now() - lastSeen > DEAD) drop();
   };
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
@@ -241,6 +312,5 @@ if (cfg) {
     catch (err) { return { ok: false, error: String(err?.message || err) }; }
   }
 
-  setStateIcon('wait');
-  connect();
+  if (cfg) { setStateIcon('wait'); connect(); } else setStateIcon('idle');
 }
