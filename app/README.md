@@ -115,8 +115,8 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
   - the bubble chart's **Best** option: **colour** / **remove others** / **none** (below).
 
   Thresholds → scores → best → what is shown and counted; the charts never change the thresholds.
-- **Tile header** (several segmentations): ID left, section score right, the segmentation in the middle. With all
-  segmentations shown it is the segmentation's name in its colour. With **best only** it is one small dot per
+- **Tile header** (several segmentations): the samplesheet id left (shortened with … on narrow tiles), section score right, the segmentation in the middle. With all
+  segmentations shown it is the segmentation's name in black on its colour. With **best only** it is one small dot per
   segmentation, overlapping, in its colour, best first (on top), all the same size. Rest the mouse on a dot for
   ~0.3 s to show its name (passing over it or scrolling opens nothing; leaving closes it); a click works too
   (touchscreens). The name opens to the right from its dot, in its place in the stack: better dots stay on top of
