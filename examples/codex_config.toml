@@ -1,0 +1,5 @@
+# Add to ~/.codex/config.toml (Codex CLI); replace /path/to/lightbox with your clone.
+[mcp_servers.lightbox]
+command = "python3"
+args = ["/path/to/lightbox/scripts/lightbox_bridge.py", "mcp"]
+tool_timeout_sec = 300   # open_lightbox waits for the page; a gene colour layer can take a minute

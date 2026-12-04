@@ -19,7 +19,7 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
   "version": 1,
   "dataset": { "samplesheet": "/path/to/samplesheet.csv" },
   "selected": "Skin_A2",
-  "view":   { "tiles_per_row": 6, "first_visible": "Breast", "sidebar": false, "info": false },
+  "view":   { "tiles_per_row": 6, "first_visible": "Breast", "sidebar": false, "info": false, "best_only": false },
   "layers": { "dapi": true, "excluded": true, "colour": { "kind": "obs", "name": "transcript_counts" } },
   "rules": [
     { "id": "r1", "metric": "spoqc_mean_hqcr_hqtr_hqpr", "dir": "below", "keep": [0.5, null], "sections": "all",
@@ -39,7 +39,7 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
 | Field | Meaning |
 |---|---|
 | `selected` | one section ID, or `null` |
-| `view` | zoom as tiles per row; scroll as the section at the top (works on any screen size); `sidebar`: the sidebar with the plots is open (closed at start); `info`: the selected-section info is shown ((i) in the toolbar) |
+| `view` | zoom as tiles per row; scroll as the section at the top (works on any screen size); `sidebar`: the sidebar with the plots is open (closed at start); `info`: the selected-section info is shown ((i) in the toolbar); `best_only` (several segmentations per section): only the best tile of each section is shown |
 | `layers.colour` | `null` or one colour layer: `{"kind": "obs", "name": <obs column>}` or `{"kind": "gene", "name": <gene>}`, per 128² pixel (numbers: mean over the pixel's cells; categories: the most frequent one), the same scale in every section |
 | `rules` | one rule per "Filter cells" histogram, in the sidebar's order. A precomputed metric: `dir` = `"below"` / `"above"` / `"both"` (which side is excluded), `keep` = the kept range, `null` = open end. A flag or categorical obs column: `exclude` = the ticked values. A cell is excluded if it fails any rule. `sections`: `"all"` now, a list of section IDs later. `color`: the histogram's colour. `best` (several segmentations per section): which segmentations the histogram counts: `"none"` (default, all) or `"remove"` (only the best segmentation of each section, recomputed live from the section score). The rule itself always applies to every segmentation's cells; `best` only changes what the histogram shows. The toolbar switch "best only" only changes which tiles are shown |
 | `sort.by` | `name`, `cells`, `pct_excluded`, `score` (several segmentations) or `median` (with `metric`); `dir`: `asc` / `desc`. **Default: `name`, `asc`** when no sort is given. In the URL as `?sort=score&dir=desc` (`sort=median:<metric>` for a median); the default isn't written |
@@ -124,12 +124,82 @@ One file per dataset (e.g. `annotations.json` next to the samplesheet), loaded a
 
 | Layer | For | Status |
 |---|---|---|
-| URL | sharing a view: the view state in the link | first |
-| JS API in the page: `window.qcViewer.getState()`, `setState(patch)`, `getDecisions()`, `getAnnotations()`, `setAnnotation(section, patch)` | browser automation, and the base for everything below | first |
-| Small local helper with a CLI (`qcview state`, `qcview select Skin_A2`, …), connected to the open page | any agent with a shell | next |
-| MCP interface on the same helper | agents without a shell, tool discovery | optional |
+| URL | sharing a view: the view state in the link | done |
+| JS API in the page: `window.qcViewer` | browser automation, and the base for everything below | done |
+| Local helper with a CLI (`scripts/lightbox_bridge.py`), connected to the open page | any agent with a shell | done |
+| MCP server on the same helper (`lightbox_bridge.py mcp`) | agents without a shell, tool discovery | done |
 | Headless CLI over the precomputed data | questions about the data without a browser (pipelines, overnight agents) | later |
 
 - The page is the single source of truth for the view; the helper only passes messages, so it works for every data source.
-- The helper listens on localhost only, with a token; several tabs are told apart by an ID.
-- The API returns summaries, never per-cell data.
+- The API returns summaries, never per-cell data. Sections by ID, metrics by name, thresholds as real values.
+
+### JS API (`window.qcViewer`)
+
+| Call | Returns / does |
+|---|---|
+| `ready()` | a promise, resolved once every section is loaded |
+| `getState({computed = true})` | the view state (section 1) with its `computed` part |
+| `setState(patch)` | sets the given parts (each replaces the current one; e.g. `rules` is the full list of rules); async (loads what it needs); returns the new state. Errors name the valid choices |
+| `options()` | what can be set: metric names, category / colour / group columns, sort and score keys, chart keys |
+| `sections()`, `section(id)`, `histogram(metric, {bins, sections})` | summaries (per section; one section with all its segmentations; binned counts of all and kept cells with quantiles) |
+| `screenshot({maxWidth})` | the grid as a JPEG (base64) |
+| `decide({sections, action, segmentation})` | decisions (section 2): `apply_rule`, `exclude`, `resegment`, `reset`; asks the user before replacing a non-empty decision |
+| `getDecisions()` | the rows of `decisions.csv`, the CSV text and the saving status |
+| `getAnnotations()`, `setAnnotation(section, patch)` | annotations (section 3) come later: an empty document / "not available yet" |
+
+### Agent access (helper, CLI and MCP)
+
+`scripts/lightbox_bridge.py` (Python 3.9+, standard library only) offers the same tools as an MCP server (stdio) and as
+a CLI. It works in Chrome, Safari and Firefox without extensions or browser settings.
+
+- **The page connects out** to the helper over a WebSocket (`ws://127.0.0.1:<port>/page`); the helper never reaches into
+  the browser. Every tool call is answered by the page through `window.qcViewer`.
+- **Opening:** `open_lightbox` with a samplesheet of local paths builds the site (`build_app.py`, in a temporary folder)
+  and serves it on `127.0.0.1` (`serve_cors.py`, which also saves the decisions); with the URL of a running Lightbox
+  (e.g. the cluster server through an SSH tunnel) it opens that URL. It adds `#lb-bridge=<port>.<token>.<tab>`; the page
+  reads it, removes it from the address bar at once and keeps it in sessionStorage (a reload reconnects).
+  `open_lightbox` takes an optional **initial view** (`view`: the same JSON as `set_state`, e.g. rules, plots, sort,
+  tiles per row), applied as soon as the page connects, before the user starts; it is the agent's first undo step.
+- **Staying connected:** the helper listens on a fixed port, **47823** (`LIGHTBOX_BRIDGE_PORT`; another free port only
+  if that one is busy). Its tokens are kept in `bridge.json`, so a helper that restarts (crash, logout, a second start)
+  accepts the open tabs again; only `stop` forgets them. Heartbeat: the helper sends a message and a WebSocket ping to
+  every page every 15 s and drops a page that sent nothing (not even a pong) for 75 s; the page sends one every 15 s and
+  replaces a connection that received nothing for 50 s. The page reconnects on its own (1 s .. 10 s backoff, for as
+  long as the tab has the token, at once when the tab becomes visible again or the network comes back). A helper that
+  has just started waits up to 15 s for tabs to reconnect before a call fails with "no tab". `status` shows the
+  connected tabs and the recent connection events.
+- **Off by default:** the page connects only when it was opened with these parameters. (A "connect agent" button with a
+  pasted code comes later.)
+- **Security:** the helper listens on `127.0.0.1` only. The page needs the token from the link, and the WebSocket must
+  come from a loopback page or from a URL the helper opened. The CLI and the MCP server talk to the helper through a
+  control port with a second token, kept in `~/.lightbox/bridge.json` (mode 0600; port, pid, both tokens). Several tabs are
+  told apart by their tab id. `lightbox_bridge.py stop` stops the helper and the servers it started; `status` shows it.
+- **Access levels, enforced in the page:** shown once when the page connects (the plug icon in the top bar). The user
+  can change the level, undo the agent's last action or disconnect there at any time.
+
+  | Level | Tools |
+  |---|---|
+  | Read | `get_state`, `list_sections`, `get_section`, `get_histogram`, `screenshot` |
+  | View (default, with Read) | `set_threshold`, `remove_rule`, `sort_by`, `select_section`, `group_by`, `set_layer`, `add_plot`, `set_tiles_per_row`, `set_best` (best only, section score), `set_state`, `undo` |
+  | Annotate (only if the user picks it) | `set_decision` (`apply_rule`, `exclude`, `resegment`, `reset`), with the usual confirmation before a non-empty decision is replaced |
+
+  The helper's own tools: `open_lightbox`, `list_tabs`. Every agent change is live and is one undo step (the view as it
+  was, or the decision rows as they were, saved again with a backup).
+- **Where the helper runs:** on the computer with the browser. An agent on a cluster node can use it through a reverse
+  tunnel to the laptop's helper port (e.g. `ssh -R 8765:127.0.0.1:<helper port> <node>`), with the control token from
+  `bridge.json`; not built in yet.
+- **https pages:** a page served over https (e.g. a future public site) that connects to `ws://127.0.0.1` works in Chrome
+  (after its local-network-access prompt) and in Firefox, but Safari blocks it as mixed content. So for a public site,
+  the package's helper serves the page itself on `http://127.0.0.1` (as `open_lightbox` does for a samplesheet).
+
+CLI examples (`lightbox_bridge.py tools` lists every tool with its parameters):
+
+```
+python3 scripts/lightbox_bridge.py open samplesheet.csv              # or a Lightbox URL; --browser Safari / none
+python3 scripts/lightbox_bridge.py threshold spoqc_hqcr_mean --min 0.5
+python3 scripts/lightbox_bridge.py sections                          # summaries in display order
+python3 scripts/lightbox_bridge.py sort score --dir desc
+python3 scripts/lightbox_bridge.py open samplesheet.csv --view '{"rules": [{"metric": "spoqc_hqcr_mean", "keep": [0.5, null]}], "view": {"tiles_per_row": 3}}'
+python3 scripts/lightbox_bridge.py status                            # tabs and recent connection events
+python3 scripts/lightbox_bridge.py stop
+```
