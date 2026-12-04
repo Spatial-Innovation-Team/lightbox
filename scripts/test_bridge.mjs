@@ -5,7 +5,7 @@
 //
 // --annotate also writes decisions (apply_rule, then undo): ONLY on a test site, never on pages people use.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +16,8 @@ const target = argv[0], annotate = argv.includes('--annotate'), shots = opt('--s
 if (!target) { console.error('usage: node scripts/test_bridge.mjs <url | samplesheet> [--metric M] [--min v] [--annotate] [--shots dir]'); process.exit(2); }
 const here = dirname(fileURLToPath(import.meta.url));
 const home = mkdtempSync(join(tmpdir(), 'lbtest-'));
-const env = { ...process.env, LIGHTBOX_HOME: home };
+// its own port (not the default one a real helper uses) and a fast heartbeat
+const env = { LIGHTBOX_BRIDGE_PORT: '47899', LIGHTBOX_BRIDGE_HEARTBEAT: '2', ...process.env, LIGHTBOX_HOME: home };
 const python = process.env.PYTHON || 'python3';
 const bridge = process.env.LIGHTBOX_BRIDGE || join(here, 'lightbox_bridge.py'); // when this file is copied next to node_modules
 if (shots) mkdirSync(shots, { recursive: true });
@@ -101,6 +102,36 @@ try {
     const u = await tool('undo');
     check(u.undone === 'set_best' && u.state.best_only === false, 'undo: best only back off');
   }
+  // --- thresholds are stable: value -> bucket -> value round-trips (get_state rounds to 6 digits) ---
+  const keepOf = s => s.rules.find(r => r.metric === metric)?.keep;
+  const keep0 = keepOf(await tool('get_state'));
+  const other2 = st.available.metrics.find(m => m !== metric);
+  if (other2) {
+    await tool('add_plot', { type: 'filter', metric: other2 });
+    const oh = await tool('get_histogram', { metric: other2, bins: 4 });
+    await tool('set_threshold', { metric: other2, min: oh.quantiles.all.p25 });
+  }
+  const rulesOf = s => JSON.stringify(s.rules.map(r => [r.metric, r.keep]));
+  const before5 = rulesOf(await tool('get_state'));
+  for (let i = 0; i < 5; i++) { const s = await tool('get_state'); await tool('set_state', { state: { rules: s.rules } }); }
+  const after5 = rulesOf(await tool('get_state'));
+  check(after5 === before5 && keepOf(await tool('get_state'))[0] === keep0[0], `rules re-applied 5x after add_plot + a threshold on ${other2}: unchanged ${after5}`);
+  let drift = 0, n = 0; const moved = [];
+  for (const m of st.available.metrics.slice(0, 5)) {
+    const hm = await tool('get_histogram', { metric: m, bins: 2 });
+    if (!hm.range || hm.range[1] <= hm.range[0]) continue;
+    for (let i = 0; i < 15; i++) {
+      const v = hm.range[0] + (hm.range[1] - hm.range[0]) * (i + 0.37) / 15;
+      const a = (await tool('set_threshold', { metric: m, min: v })).rule.keep[0];
+      if (a == null) continue;
+      const b = (await tool('set_threshold', { metric: m, min: a })).rule.keep[0];
+      n++; if (b !== a) { drift++; if (moved.length < 3) moved.push(`${m} ${a} -> ${b}`); }
+    }
+    if (m !== metric) await tool('remove_rule', { metric: m });
+  }
+  check(n > 20 && drift === 0, `set_threshold with its own returned value is idempotent (${n} values over ${Math.min(5, st.available.metrics.length)} metrics, ${drift} moved ${moved.join('; ')})`);
+  await tool('set_threshold', { metric, min: keep0[0] });
+
   const bad = await tool('set_threshold', { metric: 'no_such_metric', min: 1 }, { expectError: true });
   check(/unknown metric/.test(bad), 'unknown metric: a clear error');
   if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: join(shots, 'agent_view.png') }); }
@@ -124,6 +155,32 @@ try {
     const after = await page.evaluate(() => window.qcViewer.getDecisions().rows);
     check(u.undone === 'set_decision' && JSON.stringify(after) === JSON.stringify(before), 'undo: decisions back as before (saved)');
   }
+
+  // --- open_lightbox with an initial view (second tab): applied as soon as the page connects ---
+  {
+    const view = { rules: [{ metric, keep: [keep0[0], null] }], view: { tiles_per_row: 2 } };
+    const p2 = await ctx.newPage(); p2.on('pageerror', e => errors.push(String(e)));
+    const o2 = await tool('open_lightbox', { target, browser: 'none', wait: 0, view });
+    await p2.goto(o2.open_this);
+    const s2 = await poll(async () => { try { const s = await tool('get_state', { tab: o2.tab }); return s.view.tiles_per_row === 2 && keepOf(s) ? s : null; } catch { return null; } });
+    check(!!s2 && keepOf(s2)[0] === keep0[0], `open_lightbox view: applied when the page connected (${JSON.stringify(s2 && keepOf(s2))}, ${s2?.view.tiles_per_row} per row)`);
+    const u2 = await tool('undo', { tab: o2.tab });
+    check(u2.undone === 'set_state', 'the initial view is one undo step');
+    await p2.close();
+  }
+
+  // --- heartbeat and reconnect: a frozen tab stays connected; a killed helper comes back and the tab reconnects ---
+  const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Page.setWebLifecycleState', { state: 'frozen' }); await page.waitForTimeout(15000);
+  await cdp.send('Page.setWebLifecycleState', { state: 'active' });
+  check(!!await poll(async () => { try { return (await tool('get_state', { tab: opened.tab })).version === 1; } catch { return false; } }, 30000), 'frozen for 15 s (heartbeat every 2 s): connected again / still');
+  const pid = JSON.parse(readFileSync(join(home, 'bridge.json'), 'utf8')).pid;
+  process.kill(pid, 'SIGKILL');
+  await new Promise(r => setTimeout(r, 1000));
+  const back = await poll(async () => (await tool('list_tabs')).find(t => t.tab === opened.tab), 60000); // list_tabs restarts the helper
+  const pid2 = JSON.parse(readFileSync(join(home, 'bridge.json'), 'utf8')).pid;
+  check(!!back && pid2 !== pid, `helper killed (pid ${pid}) and restarted (pid ${pid2}): the tab reconnected by itself (same id ${back?.tab})`);
+  check((await tool('get_state', { tab: opened.tab })).version === 1, 'calls work again after the restart');
 
   // --- reload reconnects; a wrong token is refused; disconnect ---
   await page.reload();

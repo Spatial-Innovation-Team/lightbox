@@ -742,7 +742,15 @@ function setDir(h, dir) {
   if (dir === 'below') setRule(h, h.lo, N_BUCKETS);
   if (dir === 'above') setRule(h, 0, h.hi);
 }
-const bucketOf = (metric, v) => { const e = S.edges.get(metric); if (!e || !Number.isFinite(v)) return null; let b = 0; while (b < N_BUCKETS && e[b + 1] <= v) b++; return Math.min(N_BUCKETS, Math.max(0, v >= e[N_BUCKETS] ? N_BUCKETS : b)); };
+// value -> bucket: the bucket whose lower edge is the largest edge <= v. A value within 1e-5 (relative) below an edge
+// counts as that edge, so a threshold read back from the view state (rounded to 6 digits) maps to the same bucket
+// again: value -> bucket -> value is stable however often rules are re-applied (agent, URL, rule files).
+const bucketOf = (metric, v) => {
+  const e = S.edges.get(metric); if (!e || !Number.isFinite(v)) return null;
+  const w = v + Math.abs(v) * 1e-5 + 1e-12;
+  let b = 0; while (b < N_BUCKETS && e[b + 1] <= w) b++;
+  return Math.min(N_BUCKETS, Math.max(0, w >= e[N_BUCKETS] ? N_BUCKETS : b));
+};
 // Categories (and 0/1 flags) of an obs column: one global list over all sections, loaded per cell when picked.
 S.cats = new Map(); // column -> {names: [], index: Map(name -> idx), error}
 function loadCategory(metric) { return once(loadingCategory, metric, () => loadCategoryNow(metric)); }
