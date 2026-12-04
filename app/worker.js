@@ -38,11 +38,52 @@ const handlers = {
       return { result: { counts }, transfer: [counts.buffer] };
     } catch { return { result: { counts: null } }; }
   },
-  // A 128² layer element (c, 128, 128) uint8, e.g. images/viewer_spoqc_maps/0.
-  async layer({ base, path }) {
-    const raw = await readArray(base, path);
-    const data = raw instanceof Uint8Array ? raw : Uint8Array.from(raw);
-    return { result: { data }, transfer: [data.buffer] };
+  // One obs column, for a colour layer or a flag / category filter: {kind: 'num', values} (bool -> 0/1, nullable -> NaN
+  // where masked) or {kind: 'cat', codes, categories}. Text columns can't be shown.
+  async column({ base, table, name }) {
+    const dir = `tables/${table}/obs/${name}`;
+    const meta = await (await fetch(`${base}${dir}/zarr.json`)).json();
+    const enc = meta.attributes?.['encoding-type'];
+    if (enc === 'categorical') {
+      const [codes, cats] = await Promise.all([readArray(base, `${dir}/codes`), readArray(base, `${dir}/categories`)]);
+      const c = Int32Array.from(codes);
+      return { result: { kind: 'cat', codes: c, categories: Array.from(cats, String) }, transfer: [c.buffer] };
+    }
+    if (enc === 'string-array') throw new Error(`${name} is a text column`);
+    let raw, mask = null;
+    if (enc?.startsWith('nullable')) [raw, mask] = await Promise.all([readArray(base, `${dir}/values`), readArray(base, `${dir}/mask`)]);
+    else if (meta.node_type === 'array') raw = await readArray(base, dir);
+    else throw new Error(`${name}: not supported (${enc})`);
+    const n = raw.length, values = new Float32Array(n), get = typeof raw.get === 'function' && !ArrayBuffer.isView(raw) ? i => raw.get(i) : i => raw[i];
+    for (let i = 0; i < n; i++) values[i] = mask && (typeof mask.get === 'function' ? mask.get(i) : mask[i]) ? NaN : Number(get(i));
+    return { result: { kind: 'num', values }, transfer: [values.buffer] };
+  },
+  // The gene names of a table (var/_index); empty without var.
+  async genes({ base, table }) {
+    try { return { result: { names: Array.from(await readArray(base, `tables/${table}/var/_index`), String) } }; } catch { return { result: { names: [] } }; }
+  },
+  // One gene's per-cell expression from the table's X: CSR (reads indptr, indices and data, then picks the column),
+  // CSC (reads only that column's slice) or a dense array (reads the column). null if the table hasn't the gene.
+  async gene({ base, table, name }) {
+    let names; try { names = Array.from(await readArray(base, `tables/${table}/var/_index`), String); } catch { return { result: null }; }
+    const j = names.indexOf(name); if (j < 0) return { result: null };
+    const meta = await (await fetch(`${base}tables/${table}/X/zarr.json`)).json();
+    const enc = meta.attributes?.['encoding-type'], [nRows] = meta.attributes?.shape || meta.shape;
+    const values = new Float32Array(nRows);
+    if (enc === 'csr_matrix') {
+      const [indptr, indices, data] = await Promise.all(['indptr', 'indices', 'data'].map(k => readArray(base, `tables/${table}/X/${k}`)));
+      for (let r = 0; r < nRows; r++) for (let k = indptr[r], e = indptr[r + 1]; k < e; k++) if (indices[k] === j) { values[r] = data[k]; break; }
+    } else if (enc === 'csc_matrix') {
+      const indptr = await readArray(base, `tables/${table}/X/indptr`), store = new zarr.FetchStore(base);
+      const sl = zarr.slice(Number(indptr[j]), Number(indptr[j + 1]));
+      const open = k => zarr.open.v3(zarr.root(store).resolve(`tables/${table}/X/${k}`), { kind: 'array' });
+      const [rows, data] = await Promise.all(['indices', 'data'].map(async k => (await zarr.get(await open(k), [sl])).data));
+      for (let k = 0; k < rows.length; k++) values[rows[k]] = data[k];
+    } else {
+      const store = new zarr.FetchStore(base), node = await zarr.open.v3(zarr.root(store).resolve(`tables/${table}/X`), { kind: 'array' });
+      const col = (await zarr.get(node, [null, j])).data; for (let r = 0; r < nRows; r++) values[r] = Number(col[r]);
+    }
+    return { result: { kind: 'num', values }, transfer: [values.buffer] };
   },
   async edges({ base, table, metric }) {
     const e = Float32Array.from(await readArray(base, `tables/${table}/uns/qc_viewer/metrics/${metric}/edges`));

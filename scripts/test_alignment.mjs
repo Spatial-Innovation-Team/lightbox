@@ -1,6 +1,6 @@
 // usage (needs `npm i playwright`): node scripts/test_alignment.mjs <app dir> <tag> [route=1|0]
 // route=1 serves <app dir>'s files in place of the server's (to test a local change against the served data).
-// Alignment test: at several tile sizes, with only DAPI and with only the excluded-cell colours, every colour edge
+// Alignment test: at several tile sizes, with only DAPI, only the excluded-cell colours or only a colour layer, every colour edge
 // inside a tile must lie on a line of the tile's 128² grid (within 1 px). Both layers on the same grid -> aligned.
 import { chromium } from 'playwright'; import fs from 'fs';
 const [appDir, tag = 'align', route = '1'] = process.argv.slice(2);
@@ -10,15 +10,19 @@ if (route === '1') for (const f of ['index.html', 'main.js', 'worker.js'])
   await ctx.route(`http://localhost:8798/${f}`, r => r.fulfill({ body: fs.readFileSync(`${appDir}/${f}`), contentType: f.endsWith('.html') ? 'text/html' : 'text/javascript' }));
 const page = await ctx.newPage();
 await page.goto('http://localhost:8798/index.html');
+await page.waitForFunction(() => window.qcPerf?.startupMs, null, { timeout: 180000 });
+await page.evaluate(() => window.qcView.addPlot('hist'));                       // no plots at start: add a Filter cells histogram
 await page.waitForFunction(() => window.qcPerf?.metric.length >= 1, null, { timeout: 180000 });
-await page.locator('#hists canvas').first().focus(); for (let k = 0; k < 56; k++) await page.keyboard.press('Shift+ArrowRight');
+await page.locator('#plots canvas').first().focus(); for (let k = 0; k < 56; k++) await page.keyboard.press('Shift+ArrowRight');
 const results = [];
 for (const cols of [4, 3, 2, 1]) {
   await page.evaluate(n => window.qcView.cols(n), cols); await page.waitForTimeout(500);
-  for (const [layer, dapi, cells, pick] of [['dapi', true, false, ''], ['cells', false, true, ''],
-                                            ['map hqcr', false, false, 'map:viewer_spoqc_maps:hqcr'], ['mask hqtr', false, false, 'mask:viewer_spoqc_masks:hqtr']]) {
+  for (const [layer, dapi, cells, pick] of [['dapi', true, false, null], ['cells', false, true, null],
+                                            ['obs transcript_counts', false, false, 'transcript_counts'], ['obs spoqc_hqcr_mean', false, false, 'spoqc_hqcr_mean']]) {
     await page.evaluate(([a, b]) => window.qcView.show(a, b), [dapi, cells]);
-    await page.locator('#layerPick').selectOption(pick); await page.waitForTimeout(pick ? 1500 : 400);
+    await page.evaluate(name => window.qcView.colour(name ? { kind: 'obs', name } : null), pick);   // colour layer (per-pixel mean)
+    if (pick) await page.waitForFunction(name => window.qcPerf.colour?.key === `obs:${name}`, pick, { timeout: 180000 });
+    await page.waitForTimeout(400);
     await page.evaluate(() => { document.getElementById('overlay').style.visibility = 'hidden'; });  // names, scale bars
     const png = await page.screenshot({ path: `${tag}_c${cols}_${layer.replace(' ', '_')}.png` });
     await page.evaluate(() => { document.getElementById('overlay').style.visibility = ''; });

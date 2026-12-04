@@ -1,7 +1,7 @@
 // Lightbox, the multi-section QC viewer (without Vitessce): one WebGL2 canvas for all sections, charts from the stored counts, and
 // thresholds that only touch the cells in the crossed buckets. Data layout: DATA_SPECS.md; goals: SPECS.md.
-// Every layer of a section (DAPI, threshold colours, SpoQC maps and masks) is ONE 128x128 grid over the same square
-// extent, so the layers always line up. Zoom works like a photos app: + / − change the tiles per row and the same
+// Every layer of a section (DAPI, threshold colours, a colour layer from an obs column or a gene) is ONE 128x128 grid
+// over the same square extent, so the layers always line up. Zoom works like a photos app: + / − change the tiles per row and the same
 // 128² pixels are drawn bigger or smaller (nearest neighbour); the grid only scrolls vertically.
 // Several segmentations of one object (sections.json entries with a table and a segmentation): every (object,
 // segmentation) is one tile with its own table, all in one grid; the same thresholds apply live to all of them. Tiles
@@ -56,7 +56,9 @@ const S = {
   hists: [], sort: { key: 'name', dir: 'asc' }, cols: 6, selected: null, hover: null,
   show: { dapi: true, cells: true }, layer: null, dataset: { samplesheet: null, columns: [] },
   segMode: false, bestOnly: false, best: new Set(), score: { by: 'pct_kept', metric: null },
-  chartBest: 'colour', // bubble chart option "Best": colour | remove | none
+  charts: [],                                     // Overview charts (see plots); hists = Filter cells histograms
+  colour: null,                                   // colour layer {kind: 'obs' | 'gene', name, type: 'num' | 'cat', ...} or null
+  side: false, info: false,                       // sidebar open; selected-section info shown
   sel: new Set(), anchor: null,                  // selected tiles (click, Shift-click range, Cmd/Ctrl-click toggle)
   group: [], groups: null, collapsed: new Set(),  // group levels, e.g. ['tissue', 'decision']; view state "group"
 };
@@ -138,7 +140,8 @@ async function loadMetric(metric) {
 }
 // A metric no histogram uses any more: its rule is undone (it should be at 0..1000 already) and its data dropped.
 function dropMetric(metric) {
-  if (S.hists.some(h => h.metric === metric) || (S.score.by === 'median' && S.score.metric === metric)) return;
+  if (S.hists.some(h => h.metric === metric) || (S.score.by === 'median' && S.score.metric === metric)
+      || S.charts.some(c => [c.x, c.y, c.color].some(k => aggMetric(k) === metric))) return;
   for (const s of S.sections) {
     const md = s.metrics.get(metric);
     if (!md) continue;
@@ -153,10 +156,13 @@ const sum = c => countsWithin(c, 0, N_BUCKETS);
 // exclusion of a single rule (a lower bound), from the stored counts.
 function sectionExcluded(s) {
   if (!s.ready) return { n: null, exact: false };
-  const rules = S.hists.filter(h => inRule(h, s) && (h.lo > 0 || h.hi < N_BUCKETS));
-  if (rules.every(h => s.metrics.has(h.metric) || !s.counts.get(h.metric))) return { n: s.nExclTotal, exact: true };
+  const rules = S.hists.filter(h => inRule(h, s) && (h.kind === 'cat' ? h.excluded.size > 0 : h.lo > 0 || h.hi < N_BUCKETS));
+  if (rules.every(h => s.metrics.has(h.metric) || (h.kind !== 'cat' && !s.counts.get(h.metric)))) return { n: s.nExclTotal, exact: true };
   let best = 0;
-  for (const h of rules) { const c = s.counts.get(h.metric); if (c) best = Math.max(best, sum(c) - countsWithin(c, h.lo, h.hi)); }
+  for (const h of rules) {
+    const c = s.counts.get(h.metric); if (!c) continue;
+    best = Math.max(best, h.kind === 'cat' ? [...h.excluded].reduce((a, k) => a + c[k], 0) : sum(c) - countsWithin(c, h.lo, h.hi));
+  }
   return { n: Math.max(best, s.nExclTotal), exact: false };
 }
 // Histogram of the kept cells of a section for a metric.
@@ -166,7 +172,7 @@ function keptCounts(s, metric) {
   const c = s.counts.get(metric);
   if (!c) return null;
   const h = S.hists.find(x => x.metric === metric);
-  if (!h) return c;
+  if (!h || h.kind === 'cat') return c;
   const out = new Uint32Array(N_BUCKETS); for (let b = h.lo; b < h.hi; b++) out[b] = c[b]; return out;
 }
 function medianBucket(c) {
@@ -197,10 +203,8 @@ async function loadSection(s) {
   for (const [m, d] of Object.entries(summary.metrics)) {
     if (!S.scales.has(m)) { S.scales.set(m, d.scale); S.metricNames.push(m); }
   }
-  const metric = S.hists[0]?.metric || DEFAULT_METRIC;
-  const [sec, cnt] = await Promise.all([call('section', { base: s.base, table: s.table }), call('counts', { base: s.base, table: s.table, metric })]);
+  const sec = await call('section', { base: s.base, table: s.table });
   s.key = sec.key; s.nCells = sec.nCells; s.preview = sec.preview;
-  s.counts.set(metric, cnt.counts);
   s.fail = new Uint8Array(s.n); s.nExcl = new Uint32Array(TILE * TILE); s.nExclTotal = 0;
   s.state = new Uint8Array(TILE * TILE);
   for (let i = 0; i < s.state.length; i++) s.state[i] = s.nCells[i] ? 0 : 255;
@@ -210,13 +214,15 @@ async function loadSection(s) {
   schedule();
 }
 async function ensureCounts(metric) {
-  await Promise.all(S.sections.filter(s => s.ready && !s.counts.has(metric)).map(s => limit(async () => {
-    s.counts.set(metric, (await call('counts', { base: s.base, table: s.table, metric })).counts);
-  })));
+  // the bucket edges first (one request), so axes and threshold inputs work while the per-section counts load
   if (!S.edges.has(metric)) {
-    const s = S.sections.find(x => x.counts.get(metric));
-    if (s) S.edges.set(metric, (await call('edges', { base: s.base, table: s.table, metric })).edges);
+    const s = S.sections.find(x => x.ready && x.summary?.metrics?.[metric]);
+    if (s) { S.edges.set(metric, (await call('edges', { base: s.base, table: s.table, metric })).edges); renderSettingsIfOpen(); }
   }
+  await Promise.all(visibleFirst().filter(s => s.ready && !s.counts.has(metric)).map(s => limit(async () => {
+    s.counts.set(metric, (await call('counts', { base: s.base, table: s.table, metric })).counts);
+    schedule();
+  })));
   schedule();
 }
 
@@ -280,7 +286,7 @@ function applySort() {
   const full = order;
   // best = the highest-scoring segmentation of each section (a section without scores: all its tiles), recomputed
   // live (every animation frame while a threshold moves). The toolbar switch "best only" only decides which tiles are
-  // SHOWN. Each histogram (rule.best) and the bubble chart (chartBest) have their own Best option for what they COUNT;
+  // SHOWN. Each Filter cells histogram (rule.best) and each Overview chart (chart.best) have their own Best option for what they COUNT;
   // a histogram with "remove others" sums the stored per-section 1000-bucket counts of the best tiles only, so a change
   // of best swaps that section's contribution without cell-level work. Thresholds -> scores -> best -> what counts;
   // the charts never feed back into the thresholds.
@@ -349,7 +355,7 @@ function visibleFirst() {
 
 // ---- WebGL -------------------------------------------------------------------------------------------------------
 // Three 128² atlases (one tile slot per section): DAPI, the threshold state (share of excluded cells per pixel, 255 =
-// no cells) and the chosen SpoQC layer (255 = no data). The fragment shader reads all three with texelFetch at the
+// no cells) and the colour layer (an obs column or a gene per pixel; 255 = no data). The fragment shader reads all three with texelFetch at the
 // same texel, so they line up by construction and nothing is smoothed.
 const gpu = (() => {
   const canvas = $('gl');
@@ -368,9 +374,9 @@ const gpu = (() => {
     precision mediump float;
     in vec2 v_local; flat in ivec2 v_slot;
     uniform sampler2D u_dapi; uniform sampler2D u_state; uniform sampler2D u_layer;
-    uniform vec3 u_show; uniform int u_layerKind; out vec4 o;
-    vec3 ramp(float t) {                        // maps: low quality dark purple -> high quality yellow
-      vec3 a = vec3(0.23, 0.05, 0.40), b = vec3(0.85, 0.30, 0.35), c = vec3(0.99, 0.91, 0.25);
+    uniform vec3 u_show; uniform int u_layerKind; uniform vec3 u_pal[10]; out vec4 o;
+    vec3 ramp(float t) {                        // viridis-like: low dark purple -> high yellow
+      vec3 a = vec3(0.27, 0.00, 0.33), b = vec3(0.13, 0.57, 0.55), c = vec3(0.99, 0.91, 0.14);
       return t < 0.5 ? mix(a, b, t * 2.0) : mix(b, c, t * 2.0 - 1.0);
     }
     void main() {
@@ -379,8 +385,8 @@ const gpu = (() => {
       if (u_show.z > 0.5) {
         float l = texelFetch(u_layer, px, 0).r * 255.0;
         if (l < 254.5) {
-          float v = l / 254.0;
-          col = u_layerKind == 0 ? mix(col, ramp(v), 0.75) : mix(col, vec3(1.0, 0.25, 1.0), 0.85 * v);
+          vec3 lc = u_layerKind == 2 ? u_pal[int(l) % 10] : ramp(l / 254.0);   // 2: categories (palette index)
+          col = mix(col, lc, 0.8);
         }
       }
       if (u_show.y > 0.5) {
@@ -425,6 +431,7 @@ const gpu = (() => {
     },
     uploadSection(s) { put(dapiTex, s, s.preview); put(stateTex, s, s.state); },
     uploadLayer(s, data) { put(layerTex, s, data); },
+    clearLayers() { const empty = new Uint8Array(atlasW * atlasH).fill(255); gl.bindTexture(gl.TEXTURE_2D, layerTex); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, atlasW, atlasH, gl.RED, gl.UNSIGNED_BYTE, empty); },
     // Only the changed pixels: their values are recomputed and the bounding box of them is uploaded.
     flush(s) {
       if (!s.dirty.length) return 0;
@@ -457,8 +464,9 @@ const gpu = (() => {
       if (!dapiTex) return;
       gl.useProgram(prog); gl.bindVertexArray(vao);
       gl.uniform2f(U('u_cam'), cam.x, cam.y); gl.uniform2f(U('u_view'), width, height);
-      gl.uniform3f(U('u_show'), S.show.dapi ? 1 : 0, S.show.cells ? 1 : 0, S.layer ? 1 : 0);
-      gl.uniform1i(U('u_layerKind'), S.layer?.kind === 'mask' ? 1 : 0);
+      gl.uniform3f(U('u_show'), S.show.dapi ? 1 : 0, S.show.cells ? 1 : 0, S.colour ? 1 : 0);
+      gl.uniform1i(U('u_layerKind'), S.colour?.type === 'cat' ? 2 : 0);
+      gl.uniform3fv(U('u_pal[0]'), PALETTE_GL);
       gl.uniform1i(U('u_dapi'), 0); gl.uniform1i(U('u_state'), 1); gl.uniform1i(U('u_layer'), 2);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, dapiTex);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, stateTex);
@@ -469,43 +477,125 @@ const gpu = (() => {
   };
 })();
 
-// ---- SpoQC layers (128², on the same grid; loaded per section only when picked) -----------------------------------
-// S.layer = {kind: 'map' | 'mask', element, channel} or null. Each section's layer arrays are cached once loaded.
-async function showLayer(choice) {
-  S.layer = choice;
-  const t0 = performance.now();
-  if (choice) {
-    await Promise.all(visibleFirst().filter(s => s.ready).map(s => limit(async () => {
-      const entry = s.summary.layers?.[choice.element];
-      const ch = entry ? entry.channels.findIndex(c => (choice.kind === 'mask' ? maskKind(c) : c) === choice.channel) : -1;
-      let data = new Uint8Array(TILE * TILE).fill(255);
-      if (ch >= 0) {
-        if (!s.layerCache.has(choice.element)) s.layerCache.set(choice.element, (await call('layer', { base: s.base, path: entry.path })).data);
-        data = s.layerCache.get(choice.element).subarray(ch * TILE * TILE, (ch + 1) * TILE * TILE);
-      }
-      if (S.layer === choice) { gpu.uploadLayer(s, data); schedule(); }
-    })));
-  }
-  perf.layer = { ms: performance.now() - t0, choice };
-  schedule();
+// ---- colour layer: any obs column or any gene, per 128² pixel, the same scale in every section ----------------------
+// Loaded only when picked (visible sections first). Numeric values: the mean over the pixel's cells; the colour scale
+// is the 1st-99th percentile of the pixel means over all loaded sections (log1p when the values span more than 50x),
+// so every section uses the same scale. Categories: the most frequent category of the pixel's cells (one global list).
+// Genes: the per-cell expression from the table's X (CSR or CSC) and var/_index; see worker.js.
+const PALETTE = ['#5fd0c0', '#E69F00', '#56B4E9', '#CC79A7', '#F0E442', '#0072B2', '#D55E00', '#009E73', '#b0b0b0', '#ff7bff'];
+const PALETTE_GL = new Float32Array(PALETTE.flatMap(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)));
+const COLOUR_CATS = 64;
+function pixelsOf(s) { // 128² pixel (row-major) of every cell, cached
+  if (!s.pix) { const p = new Uint16Array(s.n); for (let i = 0; i < s.n; i++) p[i] = LUT128[s.key[i] >>> 6]; s.pix = p; }
+  return s.pix;
 }
-// spoqc_mask_hqpr_<staining> -> 'hqpr' etc., so the same mask can be picked in every section.
-const maskKind = name => (name === 'spoqc_mask' ? 'mask' : name.replace(/^spoqc_mask_/, '').replace(/^hqpr_.*/, 'hqpr'));
-function renderLayerOptions() {
-  const sel = $('layerPick'), cur = sel.value; sel.textContent = '';
-  sel.add(new Option('none', ''));
-  const maps = new Set(), masks = new Set();
-  for (const s of S.sections) {
-    const L = s.summary?.layers || {};
-    (L.viewer_spoqc_maps?.channels || []).forEach(c => maps.add(c));
-    (L.viewer_spoqc_masks?.channels || []).forEach(c => masks.add(maskKind(c)));
-  }
-  const g1 = document.createElement('optgroup'); g1.label = 'SpoQC maps (mean probability)';
-  for (const c of maps) g1.append(new Option(`map ${c}`, `map:viewer_spoqc_maps:${c}`));
-  const g2 = document.createElement('optgroup'); g2.label = 'SpoQC masks (share of pixels)';
-  for (const c of masks) g2.append(new Option(c === 'mask' ? 'mask spoqc_mask' : `mask ${c}`, `mask:viewer_spoqc_masks:${c}`));
-  sel.append(g1, g2); sel.value = cur;
+function meanPixels(s, values) {
+  const pix = pixelsOf(s), sumv = new Float64Array(TILE * TILE), cnt = new Uint32Array(TILE * TILE);
+  for (let i = 0; i < values.length; i++) { const v = values[i]; if (Number.isFinite(v)) { sumv[pix[i]] += v; cnt[pix[i]]++; } }
+  const mean = new Float32Array(TILE * TILE);
+  for (let k = 0; k < mean.length; k++) mean[k] = cnt[k] ? sumv[k] / cnt[k] : NaN;
+  return mean;
 }
+function catPixels(s, codes, categories, C) {
+  if (!C.cats) { C.cats = []; C.catIndex = new Map(); }
+  const map = categories.map(name => { if (!C.catIndex.has(name)) { if (C.cats.length >= COLOUR_CATS) return -1; C.catIndex.set(name, C.cats.length); C.cats.push(name); } return C.catIndex.get(name); });
+  const pix = pixelsOf(s), cnt = new Uint32Array(TILE * TILE * COLOUR_CATS);
+  for (let i = 0; i < codes.length; i++) { const c = codes[i] >= 0 ? map[codes[i]] : -1; if (c >= 0) cnt[pix[i] * COLOUR_CATS + c]++; }
+  const out = new Uint8Array(TILE * TILE).fill(255);
+  for (let k = 0; k < TILE * TILE; k++) { let best = -1, bn = 0; for (let c = 0; c < COLOUR_CATS; c++) { const n = cnt[k * COLOUR_CATS + c]; if (n > bn) { bn = n; best = c; } } if (best >= 0) out[k] = best; }
+  return out;
+}
+function rescale(C, key) {
+  const vals = [];
+  for (const s of S.sections) { const px = s.layerCache.get(key); if (px?.mean) for (const v of px.mean) if (Number.isFinite(v)) vals.push(v); }
+  if (!vals.length) return;
+  vals.sort((a, b) => a - b);
+  const q = p => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))];
+  C.lo = q(0.01); C.hi = q(0.99); if (C.hi <= C.lo) C.hi = C.lo + 1;
+  C.log = C.lo >= 0 && C.hi / Math.max(C.lo, C.hi * 1e-3) > 50;
+  for (const s of S.sections) { const px = s.layerCache.get(key); if (px) encodeColour(s, px, C); }
+}
+function encodeColour(s, px, C) {
+  const out = new Uint8Array(TILE * TILE).fill(255);
+  if (px.cat) out.set(px.cat);
+  else if (px.mean && C.lo != null) {
+    const f = C.log ? Math.log1p : x => x, lo = f(C.lo), span = f(C.hi) - lo;
+    for (let k = 0; k < out.length; k++) { const v = px.mean[k]; if (Number.isFinite(v)) out[k] = Math.max(0, Math.min(254, Math.round(254 * (f(Math.max(v, C.log ? 0 : v)) - lo) / span))); }
+  }
+  gpu.uploadLayer(s, out);
+}
+let colourToken = 0;
+// sel = {kind: 'obs' | 'gene', name} or null
+async function setColour(sel) {
+  const token = ++colourToken;
+  S.colour = sel ? { kind: sel.kind, name: sel.name, type: null, lo: null, hi: null, log: false, cats: null, error: null } : null;
+  gpu.clearLayers(); writeURL(); renderColourLegend(); schedule();
+  if (!sel) return;
+  const C = S.colour, key = `${sel.kind}:${sel.name}`;
+  const todo = visibleFirst().filter(s => s.ready), nVisible = todo.filter(s => s.visible).length;
+  let done = 0;
+  await Promise.all(todo.map(s => limit(async () => {
+    if (token !== colourToken) return;
+    let px = s.layerCache.get(key);
+    if (!px) {
+      let r = null;
+      try { r = await call(sel.kind === 'gene' ? 'gene' : 'column', { base: s.base, table: s.table, name: sel.name }); } catch (err) { C.error = String(err.message || err); }
+      px = !r ? { none: true } : r.kind === 'cat' ? { cat: catPixels(s, r.codes, r.categories, C) } : { mean: meanPixels(s, r.values) };
+      s.layerCache.set(key, px);
+    } else if (px.cat && !C.cats) { C.cats = S.colourCats?.get(key) || null; }
+    if (token !== colourToken) return;
+    C.type = C.type || (px.cat ? 'cat' : px.mean ? 'num' : null);
+    done++;
+    if (C.type === 'num' && (C.lo == null || done === nVisible)) rescale(C, key); else encodeColour(s, px, C);
+    renderColourLegend(); schedule();
+  })));
+  if (token !== colourToken) return;
+  if (C.type === 'num') rescale(C, key);
+  if (C.cats) (S.colourCats ||= new Map()).set(key, C.cats);
+  perf.colour = { key, sections: done };
+  renderColourLegend(); schedule();
+}
+// Layers popover: DAPI, excluded cells, and "colour cells by" an obs column or a gene (search lists)
+S.genes = null;
+async function loadGeneNames() {
+  if (S.genes) return;
+  S.genes = [];
+  const names = new Set(), seen = new Set();
+  await Promise.all(S.sections.filter(s => s.ready).map(s => limit(async () => {
+    const k = `${s.base}|${s.table}`; if (seen.has(k)) return; seen.add(k);
+    try { for (const g of (await call('genes', { base: s.base, table: s.table })).names) names.add(g); } catch { /* no X / var */ }
+  })));
+  S.genes = [...names].sort((a, b) => a.localeCompare(b));
+  renderLayersPop();
+}
+function obsColumns() {
+  const cols = new Set(); for (const s of S.sections) for (const c of s.columns || []) if (!/^viewer_|__bucket$/.test(c)) cols.add(c);
+  return [...cols].sort();
+}
+function renderLayersPop() {
+  const fill = (id, items) => { const dl = $(id); dl.textContent = ''; for (const v of items) dl.append(Object.assign(document.createElement('option'), { value: v })); };
+  fill('obsList', obsColumns());
+  fill('geneList', S.genes || []);
+  $('obsPick').value = S.colour?.kind === 'obs' ? S.colour.name : '';
+  $('genePick').value = S.colour?.kind === 'gene' ? S.colour.name : '';
+  $('geneRow').style.display = S.genes && !S.genes.length ? 'none' : '';
+  renderColourLegend();
+}
+function renderColourLegend() {
+  const box = $('colourLegend'); if (!box) return; box.textContent = '';
+  const C = S.colour; if (!C) return;
+  if (C.error) { box.append(Object.assign(document.createElement('div'), { className: 'warn', textContent: C.error })); }
+  if (C.type === 'num' && C.lo != null) {
+    box.append(Object.assign(document.createElement('span'), { textContent: fmt(C.lo) }), Object.assign(document.createElement('i'), { className: 'grad' }),
+               Object.assign(document.createElement('span'), { textContent: `${fmt(C.hi)}${C.log ? ' (log)' : ''}` }));
+  } else if (C.type === 'cat' && C.cats) {
+    C.cats.slice(0, 10).forEach((c, i) => { const sp = document.createElement('span'); sp.innerHTML = '<b>●</b> '; sp.firstChild.style.color = PALETTE[i % 10]; sp.append(c); box.append(sp); });
+  }
+}
+$('obsPick').onchange = ev => { const v = ev.target.value; if (obsColumns().includes(v)) setColour({ kind: 'obs', name: v }); else if (!v) setColour(null); };
+$('genePick').onchange = ev => { const v = ev.target.value; if (S.genes?.includes(v)) setColour({ kind: 'gene', name: v }); else if (!v) setColour(null); };
+$('genePick').onfocus = () => loadGeneNames();
+$('colourNone').onclick = () => setColour(null);
 
 // ---- overlay: names, % excluded, scale bars, selection -----------------------------------------------------------
 const overlay = $('overlay'), octx = overlay.getContext('2d');
@@ -520,13 +610,12 @@ function drawOverlay() {
     const x = (s.wx - cam.x) * cam.z, y = (s.wy - cam.y) * cam.z, w = s.wsize * cam.z;
     const e = sectionExcluded(s);
     if (S.segMode) { drawSegLabel(s, x, y, w, e); if (s.error) { octx.fillStyle = '#e5484d'; octx.fillText(s.error, x + 4, y + 16); continue; } }
-    const pctText = e.n == null ? '' : ` · ${(100 * e.n / s.n).toFixed(1)}%${e.exact ? '' : '≥'}`;
     octx.fillStyle = s.error ? '#e5484d' : '#bbb';
     let label = s.name;
-    const room = w - octx.measureText(pctText).width;
+    const room = w;
     while (label.length > 4 && octx.measureText(label).width > room) label = label.slice(0, -2);
     if (label !== s.name) label = `${label.slice(0, -1)}…`;
-    if (!S.segMode) octx.fillText(label + pctText, x, y - 3);
+    if (!S.segMode) octx.fillText(label, x, y - 3);
     if (s.error) { octx.fillText(s.error, x + 4, y + 16); continue; }
     // scale bar: the tile spans the grid extent (image pixels) × µm per pixel
     if (s.summary && s.umPerPx) {
@@ -536,6 +625,7 @@ function drawOverlay() {
       octx.textAlign = 'right'; octx.fillText(len >= 1000 ? `${len / 1000} mm` : `${len} µm`, x + w - 6, y + w - 10); octx.textAlign = 'left';
     }
     if (S.segMode) { octx.strokeStyle = '#555'; octx.lineWidth = 1; octx.strokeRect(x - 0.5, y - 0.5, w + 1, w + 1); } // same plain frame for every panel
+    if (S.charts.length && chartFails(s).length) { octx.strokeStyle = '#e5484d'; octx.lineWidth = 2; octx.strokeRect(x - 1, y - 1, w + 2, w + 2); } // fails an Overview threshold
     if (S.sel.has(s)) { octx.strokeStyle = '#ff7bff'; octx.lineWidth = 2.5; octx.strokeRect(x - 2, y - 2, w + 4, w + 4); } // only selected tiles are marked
   }
   drawGroupHeaders(width, height);
@@ -579,72 +669,142 @@ function drawSegLabel(s, x, y, w, e) {
   octx.font = '11px system-ui, sans-serif';
 }
 
-// ---- histograms ----------------------------------------------------------------------------------------------------
-function addHist(metric) {
+// ---- plots in the sidebar: "Filter cells" (histogram) and "Overview" (bubble chart) ------------------------------
+// The sidebar starts closed and empty; its "+" adds a plot. Every plot has ONE settings button (gear) that opens a
+// popover with all its settings (as in the v0.1.0 viewer); the plot itself shows only the graph.
+const CAT_MAX = 64;                       // categories / flag values a "Filter cells" histogram can tick
+const PLOT_H = { hist: 110, chart: 220 };
+S.plots = [];                             // [{type: 'hist', h} | {type: 'chart', c}] in the order they were added
+let nextChartId = 0;
+function addPlot(type, opts = {}) {
+  if (type === 'hist') {
+    const metric = opts.metric || (S.metricNames.includes(DEFAULT_METRIC) ? DEFAULT_METRIC : S.metricNames[0]);
+    if (!metric) return null;
+    const h = addHist(metric, opts);
+    return h;
+  }
+  const first = S.hists[0]?.metric || (S.metricNames.includes(DEFAULT_METRIC) ? DEFAULT_METRIC : S.metricNames[0]);
+  const c = { id: nextChartId++, x: opts.x || 'pct_excluded', y: opts.y || (first ? `median:${first}` : 'cells'),
+              color: opts.color || (S.group.length ? 'group' : 'none'), best: opts.best || 'colour',
+              thr: { x: { on: false, value: null, bad: null }, y: { on: false, value: null, bad: null } }, bubbles: [] };
+  S.charts.push(c); S.plots.push({ type: 'chart', c });
+  chartKeysChanged(c);
+  renderPlots();
+  return c;
+}
+function removePlot(p) {
+  S.plots = S.plots.filter(x => x !== p);
+  if (p.type === 'hist') removeHist(p.h);
+  else { S.charts = S.charts.filter(c => c !== p.c); for (const k of [p.c.x, p.c.y, p.c.color]) if (aggMetric(k)) dropMetric(aggMetric(k)); }
+  closeSettings(); renderPlots(); requestSort();
+}
+
+// ---- Filter cells (histogram) ----
+// A numeric metric: a rule on the 1,000 stored buckets, exclude below (keep >= min), above (keep < max) or both. A flag or
+// categorical obs column: tick boxes; each ticked value excludes its cells (the column is loaded per cell when picked).
+function addHist(metric, opts = {}) {
   const used = new Set(S.hists.map(h => h.color));
-  const h = { id: nextHistId++, metric, lo: 0, hi: N_BUCKETS, level: 100, sections: 'all', best: 'none', color: HIST_COLORS.find(c => !used.has(c)) || HIST_COLORS[0] };
-  S.hists.push(h);
-  renderHistCards();
-  ensureCounts(metric).then(() => { schedule(); return loadMetric(metric); });
+  const h = { id: nextHistId++, metric, kind: 'num', lo: 0, hi: N_BUCKETS, dir: opts.dir || 'below', level: 100, sections: 'all',
+              best: 'none', excluded: new Set(), color: opts.color || HIST_COLORS.find(c => !used.has(c)) || HIST_COLORS[0] };
+  S.hists.push(h); S.plots.push({ type: 'hist', h });
+  setHistMetric(h, metric, true);
   return h;
 }
-function removeHist(h) {
-  setRule(h, 0, N_BUCKETS);
-  S.hists = S.hists.filter(x => x !== h);
-  dropMetric(h.metric); renderHistCards(); schedule();
-}
-function changeHistMetric(h, metric) {
-  if (S.hists.some(x => x.metric === metric)) return renderHistCards();
-  setRule(h, 0, N_BUCKETS);
-  const old = h.metric; h.metric = metric; dropMetric(old);
-  ensureCounts(metric).then(() => loadMetric(metric));
-  renderHistCards(); renderSortOptions(); schedule();
-}
-function renderHistCards() {
-  const box = $('hists'); box.textContent = '';
-  for (const h of S.hists) {
-    const card = document.createElement('div'); card.className = 'card'; card.style.borderLeft = `3px solid ${h.color}`;
-    const head = document.createElement('div'); head.className = 'hist-head';
-    const sel = document.createElement('select'); sel.className = 'metric'; sel.setAttribute('aria-label', 'Metric');
-    const names = [...S.metricNames].sort((a, b) => (b === DEFAULT_METRIC) - (a === DEFAULT_METRIC) || a.localeCompare(b));
-    for (const m of names) sel.add(new Option(m, m, false, m === h.metric));
-    sel.onchange = () => changeHistMetric(h, sel.value);
-    const lvl = document.createElement('select'); lvl.setAttribute('aria-label', 'Bars');
-    for (const n of [10, 100, 1000]) lvl.add(new Option(`${n} bars`, n, false, n === h.level));
-    lvl.onchange = () => { h.level = Number(lvl.value); schedule(); };
-    const rm = document.createElement('button'); rm.textContent = '×'; rm.title = 'Remove histogram'; rm.disabled = S.hists.length < 2;
-    rm.onclick = () => removeHist(h);
-    head.append(sel, lvl, rm);
-    const cv = document.createElement('canvas'); cv.height = 110; cv.setAttribute('aria-label', `Histogram of ${h.metric}`);
-    const foot = document.createElement('div'); foot.className = 'hist-foot';
-    card.append(head, cv, foot); box.append(card);
-    if (S.segMode) { // Best: which segmentations this histogram counts (none = all; remove others = only the best one per section)
-      const row = document.createElement('div'); row.className = 'row hist-best';
-      const lab = document.createElement('span'); lab.className = 'muted'; lab.textContent = 'Best';
-      const bs = document.createElement('select'); bs.setAttribute('aria-label', 'Which segmentations this histogram counts');
-      bs.add(new Option('none (all segmentations)', 'none', false, h.best !== 'remove')); bs.add(new Option('remove others (best only)', 'remove', false, h.best === 'remove'));
-      bs.onchange = () => { h.best = bs.value; schedule(); };
-      row.append(lab, bs); card.append(row);
-    }
-    h.canvas = cv; h.foot = foot;
-    histInteraction(h, cv);
+function setHistMetric(h, metric, fresh = false) {
+  if (!fresh) {
+    if (S.hists.some(x => x !== h && x.metric === metric)) return;
+    clearRule(h);
+    const old = h.metric; h.metric = metric; dropMetric(old);
   }
-  schedule();
+  h.excluded = new Set(); h.lo = 0; h.hi = N_BUCKETS; h.error = null;
+  h.kind = S.metricNames.includes(metric) ? 'num' : 'cat';
+  if (h.kind === 'num') ensureCounts(metric).then(() => loadMetric(metric)).then(() => { renderSettingsIfOpen(); schedule(); });
+  else loadCategory(metric).then(() => { renderSettingsIfOpen(); schedule(); });
+  renderPlots(); renderSortOptions(); requestSort();
+}
+function clearRule(h) {
+  if (h.kind === 'num') setRule(h, 0, N_BUCKETS);
+  else for (const c of [...h.excluded]) setCategory(h, c, false);
+}
+function removeHist(h) {
+  clearRule(h);
+  S.hists = S.hists.filter(x => x !== h);
+  dropMetric(h.metric); renderSortOptions(); schedule();
+}
+// exclude below | above | both: the other side's threshold goes back to the end of the range
+function setDir(h, dir) {
+  h.dir = dir;
+  if (dir === 'below') setRule(h, h.lo, N_BUCKETS);
+  if (dir === 'above') setRule(h, 0, h.hi);
+}
+const bucketOf = (metric, v) => { const e = S.edges.get(metric); if (!e || !Number.isFinite(v)) return null; let b = 0; while (b < N_BUCKETS && e[b + 1] <= v) b++; return Math.min(N_BUCKETS, Math.max(0, v >= e[N_BUCKETS] ? N_BUCKETS : b)); };
+// Categories (and 0/1 flags) of an obs column: one global list over all sections, loaded per cell when picked.
+S.cats = new Map(); // column -> {names: [], index: Map(name -> idx), error}
+async function loadCategory(metric) {
+  if (!S.cats.has(metric)) S.cats.set(metric, { names: [], index: new Map(), error: null });
+  const cat = S.cats.get(metric);
+  await Promise.all(visibleFirst().map(s => limit(async () => {
+    if (!s.ready || s.metrics.has(metric) || cat.error) return;
+    let r;
+    try { r = await call('column', { base: s.base, table: s.table, name: metric }); } catch (err) { cat.error = String(err.message || err); return; }
+    if (!r) return;
+    let local, codes;
+    if (r.kind === 'cat') { local = r.categories.map(String); codes = r.codes; }
+    else { // numeric: usable as categories if it has few distinct values (flags 0/1, small codes)
+      const vals = new Set(); for (const v of r.values) { if (Number.isFinite(v)) { vals.add(v); if (vals.size > CAT_MAX) break; } }
+      if (vals.size > CAT_MAX) { cat.error = `${metric} has more than ${CAT_MAX} values; only precomputed metrics can be thresholded`; return; }
+      local = [...vals].sort((a, b) => a - b).map(String);
+      const pos = new Map([...vals].sort((a, b) => a - b).map((v, k) => [v, k]));
+      codes = Int32Array.from(r.values, v => (Number.isFinite(v) ? pos.get(v) : -1));
+    }
+    const map = local.map(name => { if (!cat.index.has(name)) { if (cat.names.length >= CAT_MAX) return -1; cat.index.set(name, cat.names.length); cat.names.push(name); } return cat.index.get(name); });
+    const n = codes.length, bucket = new Uint16Array(n), counts = new Uint32Array(CAT_MAX);
+    for (let i = 0; i < n; i++) { const c = codes[i] >= 0 ? map[codes[i]] : -1; bucket[i] = c >= 0 ? c : MISSING; if (c >= 0) counts[c]++; }
+    const starts = new Uint32Array(CAT_MAX + 2);
+    for (let i = 0; i < n; i++) starts[(bucket[i] === MISSING ? CAT_MAX : bucket[i]) + 1]++;
+    for (let b = 0; b <= CAT_MAX; b++) starts[b + 1] += starts[b];
+    const next = starts.slice(0, CAT_MAX + 1), ord = new Uint32Array(n);
+    for (let i = 0; i < n; i++) ord[next[bucket[i] === MISSING ? CAT_MAX : bucket[i]]++] = i;
+    const kept = new Uint32Array(CAT_MAX);
+    for (let i = 0; i < n; i++) if (bucket[i] !== MISSING && s.fail[i] === 0) kept[bucket[i]]++;
+    const md = { bucket, starts, order: ord, kept, cat: true };
+    s.metrics.set(metric, md); s.keptList.push(md); s.counts.set(metric, counts);
+    for (const h of S.hists) if (h.metric === metric && inRule(h, s)) for (const c of h.excluded) flip(s, md, c, c + 1, 1);
+    if (settingsFor?.h?.metric === metric && document.querySelectorAll('#plotPop .ticks label').length !== cat.names.length) renderSettingsIfOpen();
+    if (S.segMode) requestSort(); else schedule();
+  })));
+}
+function setCategory(h, c, on) {
+  if (on === h.excluded.has(c)) return;
+  if (on) h.excluded.add(c); else h.excluded.delete(c);
+  const t0 = performance.now(); let cells = 0;
+  for (const s of S.sections) { const md = s.metrics.get(h.metric); if (md && inRule(h, s)) cells += flip(s, md, c, c + 1, on ? 1 : -1); }
+  perf.threshold.push({ update: performance.now() - t0, cells, frame: null });
+  settleSort(); schedule();
 }
 const HPAD = { l: 6, r: 6, t: 6, b: 16 };
 function histInteraction(h, cv) {
   let handle = null;
-  const bucketAt = ev => { const r = cv.getBoundingClientRect(); return Math.round((ev.clientX - r.left - HPAD.l) / (r.width - HPAD.l - HPAD.r) * N_BUCKETS); };
-  const move = ev => { const b = Math.max(0, Math.min(N_BUCKETS, bucketAt(ev))); if (handle === 'lo') setRule(h, Math.min(b, h.hi), h.hi); else setRule(h, h.lo, Math.max(b, h.lo)); };
+  const frac = ev => { const r = cv.getBoundingClientRect(); return (ev.clientX - r.left - HPAD.l) / (r.width - HPAD.l - HPAD.r); };
+  const move = ev => {
+    const b = Math.max(0, Math.min(N_BUCKETS, Math.round(frac(ev) * N_BUCKETS)));
+    if (handle === 'lo') setRule(h, Math.min(b, h.hi), h.hi); else setRule(h, h.lo, Math.max(b, h.lo));
+  };
   cv.addEventListener('pointerdown', ev => {
-    const b = bucketAt(ev);
-    handle = Math.abs(b - h.lo) <= Math.abs(b - h.hi) ? 'lo' : 'hi';
+    if (h.kind === 'cat') { // a click on a category's bar ticks or unticks it
+      const names = S.cats.get(h.metric)?.names || [], k = Math.floor(frac(ev) * names.length);
+      if (k >= 0 && k < names.length) { setCategory(h, k, !h.excluded.has(k)); renderSettingsIfOpen(); }
+      return;
+    }
+    const b = frac(ev) * N_BUCKETS;
+    handle = h.dir === 'below' ? 'lo' : h.dir === 'above' ? 'hi' : Math.abs(b - h.lo) <= Math.abs(b - h.hi) ? 'lo' : 'hi';
     cv.setPointerCapture(ev.pointerId); move(ev);
   });
   cv.addEventListener('pointermove', ev => { if (handle) move(ev); });
-  cv.addEventListener('pointerup', () => { handle = null; });
+  cv.addEventListener('pointerup', () => { handle = null; renderSettingsIfOpen(); });
   cv.addEventListener('keydown', ev => {
     const step = ev.shiftKey ? 10 : 1;
+    if (h.dir === 'above') { if (ev.key === 'ArrowRight') setRule(h, h.lo, Math.min(h.hi + step, N_BUCKETS)); if (ev.key === 'ArrowLeft') setRule(h, h.lo, Math.max(h.hi - step, h.lo)); return; }
     if (ev.key === 'ArrowRight') setRule(h, Math.min(h.lo + step, h.hi), h.hi);
     if (ev.key === 'ArrowLeft') setRule(h, Math.max(h.lo - step, 0), h.hi);
   });
@@ -652,23 +812,38 @@ function histInteraction(h, cv) {
 }
 function drawHist(h) {
   const cv = h.canvas; if (!cv) return;
-  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = 110;
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = PLOT_H.hist;
   if (cv.width !== Math.round(W * dpr)) cv.width = Math.round(W * dpr);
   cv.height = Math.round(H * dpr);
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const all = new Float64Array(N_BUCKETS), kept = new Float64Array(N_BUCKETS);
-  let exclByRule = 0, cellsWithValue = 0;
   const onlyBest = S.segMode && h.best === 'remove';
+  const nb = h.kind === 'cat' ? (S.cats.get(h.metric)?.names.length || 0) : N_BUCKETS;
+  const all = new Float64Array(Math.max(nb, 1)), kept = new Float64Array(Math.max(nb, 1));
   for (const s of S.sections) {
     if (onlyBest && !S.bestTiles?.has(s)) continue; // Best: remove others
     const c = s.counts.get(h.metric); if (!c) continue;
-    for (let b = 0; b < N_BUCKETS; b++) all[b] += c[b];
-    const k = keptCounts(s, h.metric); for (let b = 0; b < N_BUCKETS; b++) kept[b] += k[b];
-    const t = sum(c); cellsWithValue += t; if (inRule(h, s)) exclByRule += t - countsWithin(c, h.lo, h.hi);
+    const k = keptCounts(s, h.metric) || c;
+    for (let b = 0; b < nb; b++) { all[b] += c[b]; kept[b] += k[b]; }
+  }
+  const pw = W - HPAD.l - HPAD.r, ph = H - HPAD.t - HPAD.b;
+  g.fillStyle = '#999'; g.font = '10px system-ui, sans-serif'; g.textBaseline = 'bottom';
+  if (h.kind === 'cat') {
+    const names = S.cats.get(h.metric)?.names || [], err = S.cats.get(h.metric)?.error;
+    if (err || !names.length) { g.textAlign = 'center'; g.fillText(err || `${h.metric}: loading…`, W / 2, H / 2); return; }
+    const maxA = Math.max(1, ...all), bw = pw / names.length;
+    const y = v => HPAD.t + ph - Math.sqrt(v / maxA) * ph;
+    names.forEach((name, i) => {
+      const x = HPAD.l + i * bw, w = Math.max(bw - 4, 1);
+      g.fillStyle = '#555'; g.fillRect(x + 2, y(all[i]), w, HPAD.t + ph - y(all[i]));
+      g.fillStyle = h.excluded.has(i) ? 'rgba(229,72,77,0.55)' : h.color; g.fillRect(x + 2, y(kept[i]), w, HPAD.t + ph - y(kept[i]));
+      g.fillStyle = h.excluded.has(i) ? '#e5484d' : '#999'; g.textAlign = 'center';
+      g.fillText(name.length > 10 ? `${name.slice(0, 9)}…` : name, x + bw / 2, H);
+    });
+    return;
   }
   const per = N_BUCKETS / h.level, A = new Float64Array(h.level), K = new Float64Array(h.level);
   for (let b = 0; b < N_BUCKETS; b++) { A[Math.floor(b / per)] += all[b]; K[Math.floor(b / per)] += kept[b]; }
-  const maxA = Math.max(1, ...A), pw = W - HPAD.l - HPAD.r, ph = H - HPAD.t - HPAD.b, bw = pw / h.level;
+  const maxA = Math.max(1, ...A), bw = pw / h.level;
   const y = v => HPAD.t + ph - Math.sqrt(v / maxA) * ph;
   for (let i = 0; i < h.level; i++) {
     const x = HPAD.l + i * bw;
@@ -678,85 +853,288 @@ function drawHist(h) {
   const xl = HPAD.l + h.lo / N_BUCKETS * pw, xh = HPAD.l + h.hi / N_BUCKETS * pw;
   g.fillStyle = 'rgba(229,72,77,0.16)'; g.fillRect(HPAD.l, HPAD.t, xl - HPAD.l, ph); g.fillRect(xh, HPAD.t, HPAD.l + pw - xh, ph);
   g.strokeStyle = '#eee'; g.setLineDash([4, 3]); g.lineWidth = 1.2;
-  for (const x of [xl, xh]) { g.beginPath(); g.moveTo(x, HPAD.t); g.lineTo(x, HPAD.t + ph); g.stroke(); }
+  for (const [x, on] of [[xl, h.dir !== 'above'], [xh, h.dir !== 'below']]) if (on) { g.beginPath(); g.moveTo(x, HPAD.t); g.lineTo(x, HPAD.t + ph); g.stroke(); }
   g.setLineDash([]);
-  g.fillStyle = '#999'; g.font = '10px system-ui, sans-serif'; g.textBaseline = 'bottom';
+  g.fillStyle = '#999';
   g.textAlign = 'left'; g.fillText(fmt(edgeValue(h.metric, 0)), HPAD.l, H);
   g.textAlign = 'right'; g.fillText(fmt(edgeValue(h.metric, N_BUCKETS)), W - HPAD.r, H);
-  g.textAlign = 'center'; g.fillText(`${h.metric} (${S.scales.get(h.metric) || ''})`, W / 2, H);
-  h.foot.textContent = '';
-  const a = document.createElement('span'); a.textContent = `keep ${fmt(edgeValue(h.metric, h.lo))} – ${fmt(edgeValue(h.metric, h.hi))}`;
-  const b = document.createElement('span'); b.textContent = `excluded ${count(exclByRule)} (${cellsWithValue ? (100 * exclByRule / cellsWithValue).toFixed(1) : '0.0'}%)`;
-  h.foot.append(a, b);
+  g.textAlign = 'center'; g.fillText(h.metric, W / 2, H);
 }
 
-// ---- bubble chart --------------------------------------------------------------------------------------------------
-const bub = $('bubbles');
-let bubbles = [];
-function drawBubbles() {
-  const dpr = window.devicePixelRatio || 1, W = bub.clientWidth, H = 200;
-  if (bub.width !== Math.round(W * dpr)) bub.width = Math.round(W * dpr);
-  bub.height = Math.round(H * dpr);
-  const g = bub.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-  const pad = { l: 44, r: 16, t: 8, b: 18 }, pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
-  const metric = S.hists[0]?.metric;
-  $('bubbleY').textContent = metric ? `y: median ${metric} (kept cells)` : '';
-  g.strokeStyle = '#333'; g.strokeRect(pad.l, pad.t, pw, ph);
+// ---- Overview (bubble chart): one bubble per tile; x, y and colour from a per-section key -------------------------
+// Keys: pct_excluded, pct_kept, cells, kept, score (several segmentations), <stat>:<metric> (median | mean | min | max of a
+// metric over the kept cells, from the per-section bucket counts), meta:<column> (numeric samplesheet column).
+// Colour also: none, group (the first Group level), meta:<column> (categories). Axis thresholds: sections on the bad
+// side get a red frame in the grid. Best: colour (best highlighted, others muted) | remove (only best) | none.
+const STATS = ['median', 'mean', 'min', 'max'];
+const aggMetric = k => (k && k.includes(':') && STATS.includes(k.split(':')[0]) ? k.slice(k.indexOf(':') + 1) : null);
+function keyLabel(k) {
+  return { pct_excluded: '% excluded', pct_kept: '% kept', cells: 'cells', kept: 'kept cells', score: 'section score', none: 'none', group: 'group (Group by)' }[k]
+    || (k?.startsWith('meta:') ? k.slice(5) : aggMetric(k) ? `${k.split(':')[0]} ${aggMetric(k)} (kept cells)` : k);
+}
+function chartKeys(colour = false) {
+  const keys = ['pct_excluded', 'pct_kept', 'cells', 'kept', ...(S.segMode ? ['score'] : [])];
+  for (const m of [...S.metricNames].sort()) for (const st of STATS) keys.push(`${st}:${m}`);
+  const meta = S.dataset.columns.filter(c => S.sections.some(s => isNum(s.meta[c])) && S.sections.every(s => !s.meta[c] || isNum(s.meta[c])));
+  keys.push(...meta.map(c => `meta:${c}`));
+  if (colour) return ['none', 'group', ...S.dataset.columns.filter(c => !meta.includes(c)).map(c => `meta:${c}`), ...keys];
+  return keys;
+}
+function chartKeysChanged(c) {
+  for (const k of [c.x, c.y, c.color]) { const m = aggMetric(k); if (m) ensureCounts(m).then(() => loadMetric(m)).then(() => schedule()); }
+}
+function keyValue(s, k) {
+  if (!s.ready) return NaN;
+  const e = sectionExcluded(s);
+  if (k === 'pct_excluded') return e.n == null ? NaN : 100 * e.n / s.n;
+  if (k === 'pct_kept') return e.n == null ? NaN : 100 * (1 - e.n / s.n);
+  if (k === 'cells') return s.n;
+  if (k === 'kept') return e.n == null ? NaN : s.n - e.n;
+  if (k === 'score') return score(s);
+  if (k?.startsWith('meta:')) { const v = s.meta[k.slice(5)]; return isNum(v) ? Number(v) : NaN; }
+  const m = aggMetric(k); if (!m) return NaN;
+  const kc = keptCounts(s, m); if (!kc) return NaN;
+  const st = k.split(':')[0], total = sum(kc); if (!total) return NaN;
+  if (st === 'median') return bucketValue(m, medianBucket(kc));
+  if (st === 'mean') { let a = 0; for (let b = 0; b < N_BUCKETS; b++) if (kc[b]) a += kc[b] * bucketValue(m, b); return a / total; }
+  if (st === 'min') { for (let b = 0; b < N_BUCKETS; b++) if (kc[b]) return edgeValue(m, b); }
+  if (st === 'max') { for (let b = N_BUCKETS - 1; b >= 0; b--) if (kc[b]) return edgeValue(m, b + 1); }
+  return NaN;
+}
+const isPct = k => k === 'pct_excluded' || k === 'pct_kept';
+// the bad side of an axis threshold: set by the user, or by default high for % excluded, low otherwise
+const badSide = (k, t) => t.bad || (k === 'pct_excluded' ? 'high' : 'low');
+function chartFails(s) { // the chart thresholds a section fails: [text]
+  const out = [];
+  for (const c of S.charts) for (const ax of ['x', 'y']) {
+    const t = c.thr[ax], k = c[ax]; if (!t.on || !Number.isFinite(t.value)) continue;
+    const v = keyValue(s, k); if (!Number.isFinite(v)) continue;
+    const bad = badSide(k, t);
+    if ((bad === 'high' && v > t.value) || (bad === 'low' && v < t.value)) out.push(`${keyLabel(k)} ${bad === 'high' ? '>' : '<'} ${fmt(t.value)}`);
+  }
+  return out;
+}
+const viridis = t => { const c = [[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37]], x = Math.max(0, Math.min(1, t)) * 4, i = Math.min(3, Math.floor(x)), f = x - i; return `rgb(${c[i].map((v, j) => Math.round(v + (c[i + 1][j] - v) * f)).join(',')})`; };
+const CPAD = { l: 46, r: 12, t: 8, b: 30 };
+function axisOf(c, ax, tiles) {
+  const k = c[ax], vals = tiles.map(s => keyValue(s, k)).filter(Number.isFinite);
+  if (isPct(k)) return { lo: 0, hi: 100, log: false };
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (!vals.length) { lo = 0; hi = 1; }
+  const t = c.thr[ax]; if (t.on && Number.isFinite(t.value)) { lo = Math.min(lo, t.value); hi = Math.max(hi, t.value); }
+  const log = (k === 'cells' || k === 'kept') && lo > 0 && hi / lo > 30;
+  if (hi === lo) { hi += 1; lo -= log ? 0 : 1; }
+  if (!log) { const p = (hi - lo) * 0.06; lo -= p; hi += p; }
+  return { lo, hi, log };
+}
+function drawChart(c) {
+  const cv = c.canvas; if (!cv) return;
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = PLOT_H.chart;
+  if (cv.width !== Math.round(W * dpr)) cv.width = Math.round(W * dpr);
+  cv.height = Math.round(H * dpr);
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const pw = W - CPAD.l - CPAD.r, ph = H - CPAD.t - CPAD.b;
+  const mode = S.segMode ? c.best : 'none', inOrder = new Set(order);
+  const isBest = s => !S.bestTiles || S.bestTiles.has(s);
+  const tiles = S.sections.filter(s => s.ready && !(mode === 'remove' && !isBest(s)));
+  const X = axisOf(c, 'x', tiles), Y = axisOf(c, 'y', tiles);
+  const f = (A, v) => (A.log ? (Math.log10(v) - Math.log10(A.lo)) / (Math.log10(A.hi) - Math.log10(A.lo)) : (v - A.lo) / (A.hi - A.lo));
+  c.px = v => CPAD.l + f(X, v) * pw; c.py = v => CPAD.t + ph - f(Y, v) * ph;
+  c.vx = x => { const t = (x - CPAD.l) / pw; return X.log ? 10 ** (Math.log10(X.lo) + t * (Math.log10(X.hi) - Math.log10(X.lo))) : X.lo + t * (X.hi - X.lo); };
+  c.vy = y => { const t = (CPAD.t + ph - y) / ph; return Y.log ? 10 ** (Math.log10(Y.lo) + t * (Math.log10(Y.hi) - Math.log10(Y.lo))) : Y.lo + t * (Y.hi - Y.lo); };
+  g.strokeStyle = '#333'; g.strokeRect(CPAD.l, CPAD.t, pw, ph);
   g.fillStyle = '#888'; g.font = '10px system-ui, sans-serif';
-  g.textAlign = 'center'; g.textBaseline = 'top'; for (const p of [0, 50, 100]) g.fillText(`${p}%`, pad.l + p / 100 * pw, pad.t + ph + 3);
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  for (const t of [0, 0.5, 1]) g.fillText(fmt(c.vx(CPAD.l + t * pw)), CPAD.l + t * pw, CPAD.t + ph + 2);
+  g.fillText(keyLabel(c.x), CPAD.l + pw / 2, CPAD.t + ph + 15);
   g.textAlign = 'right'; g.textBaseline = 'middle';
-  g.fillText(fmt(edgeValue(metric, N_BUCKETS)), pad.l - 3, pad.t + 4); g.fillText(fmt(edgeValue(metric, 0)), pad.l - 3, pad.t + ph - 4);
+  for (const t of [0, 0.5, 1]) g.fillText(fmt(c.vy(CPAD.t + ph - t * ph)), CPAD.l - 3, CPAD.t + ph - t * ph);
+  g.save(); g.translate(9, CPAD.t + ph / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText(keyLabel(c.y), 0, 0); g.restore();
+  // colour
+  const ck = c.color, catVals = ck === 'group' || (ck?.startsWith('meta:') && !chartKeys().includes(ck));
+  let colourOf = () => null, legend = [];
+  if (ck === 'group') colourOf = s => bubbleGroupColor(s);
+  else if (catVals) {
+    const col = ck.slice(5), vals = [...new Set(S.sections.map(s => s.meta[col] || MISSING_V))].sort((a, b) => compareValues(col, a, b));
+    colourOf = s => GROUP_COLORS[vals.indexOf(s.meta[col] || MISSING_V) % GROUP_COLORS.length]; legend = vals.map((v, i) => [GROUP_COLORS[i % GROUP_COLORS.length], v]);
+  } else if (ck && ck !== 'none') {
+    const vs = tiles.map(s => keyValue(s, ck)).filter(Number.isFinite), lo = Math.min(...vs), hi = Math.max(...vs);
+    colourOf = s => { const v = keyValue(s, ck); return Number.isFinite(v) ? viridis(hi > lo ? (v - lo) / (hi - lo) : 0.5) : '#555'; };
+    legend = [['gradient', `${fmt(lo)} – ${fmt(hi)}`]];
+  }
+  c.legend = legend;
   const maxN = Math.max(1, ...S.sections.map(s => s.n || 0)), rMax = Math.max(5, Math.min(14, 80 / Math.sqrt(S.sections.length || 1)));
-  bubbles = [];
-  // chart option "Best" (several segmentations per section): colour = the best segmentation of each section in a
-  // highlight colour, the others muted; remove = only the best one's bubble; none = all bubbles alike. Only displayed
-  // tiles can be picked (with "best only" on, a muted non-best bubble isn't clickable).
-  const mode = S.segMode ? S.chartBest : 'none', inOrder = new Set(order);
-  const hasBest = new Set([...S.best].map(s => s.object)), isBest = s => S.best.has(s) || !hasBest.has(s.object);
-  for (const s of S.sections) {
-    if (!s.ready || !metric || (mode === 'remove' && !isBest(s))) continue;
-    const e = sectionExcluded(s), kc = keptCounts(s, metric), mb = kc && medianBucket(kc);
-    if (mb == null || e.n == null) continue;
-    bubbles.push({ s, x: pad.l + (e.n / s.n) * pw, y: pad.t + ph - ((mb + 0.5) / N_BUCKETS) * ph, r: Math.max(2, Math.sqrt(s.n / maxN) * rMax), exact: e.exact, mb, pct: 100 * e.n / s.n,
-                   muted: mode === 'colour' && !isBest(s), pickable: inOrder.has(s) });
+  c.bubbles = [];
+  for (const s of tiles) {
+    const xv = keyValue(s, c.x), yv = keyValue(s, c.y);
+    if (!Number.isFinite(xv) || !Number.isFinite(yv) || (X.log && xv <= 0) || (Y.log && yv <= 0)) continue;
+    c.bubbles.push({ s, xv, yv, x: c.px(xv), y: c.py(yv), r: Math.max(2, Math.sqrt(s.n / maxN) * rMax), exact: sectionExcluded(s).exact,
+                     muted: mode === 'colour' && !isBest(s), pickable: inOrder.has(s) });
   }
-  // muted ones first (underneath), then by size
-  for (const b of bubbles.sort((a, c) => (c.muted - a.muted) || (c.r - a.r))) {
+  for (const b of c.bubbles.sort((a, d) => (d.muted - a.muted) || (d.r - a.r))) {
     g.beginPath(); g.arc(b.x, b.y, b.r, 0, 2 * Math.PI);
-    const bc = b.muted ? '#5a5a5a' : bubbleGroupColor(b.s) || (mode === 'colour' ? '#3ff0d8' : '#5fd0c0');
-    const alpha = b.muted ? 0.45 : 0.8;
-    if (b.exact) { g.globalAlpha = alpha; g.fillStyle = bc; g.fill(); g.globalAlpha = 1; } else { g.strokeStyle = bc; g.lineWidth = 1; g.stroke(); }
+    const bc = b.muted ? '#5a5a5a' : colourOf(b.s) || (mode === 'colour' ? '#3ff0d8' : '#5fd0c0');
+    if (b.exact) { g.globalAlpha = b.muted ? 0.45 : 0.8; g.fillStyle = bc; g.fill(); g.globalAlpha = 1; } else { g.strokeStyle = bc; g.lineWidth = 1; g.stroke(); }
   }
-  for (const b of bubbles) { // rings on top: every selected tile (magenta), the hovered one (white)
-    if (S.sel.has(b.s)) { g.strokeStyle = '#ff7bff'; g.lineWidth = 2; g.beginPath(); g.arc(b.x, b.y, b.r + 3, 0, 2 * Math.PI); g.stroke(); }
+  for (const b of c.bubbles) if (S.sel.has(b.s)) { g.strokeStyle = '#ff7bff'; g.lineWidth = 2; g.beginPath(); g.arc(b.x, b.y, b.r + 3, 0, 2 * Math.PI); g.stroke(); }
+  // axis thresholds: dashed red lines, the bad side shaded
+  for (const ax of ['x', 'y']) {
+    const t = c.thr[ax]; if (!t.on || !Number.isFinite(t.value)) continue;
+    const bad = badSide(c[ax], t);
+    g.fillStyle = 'rgba(229,72,77,0.10)'; g.strokeStyle = '#e5484d'; g.setLineDash([5, 3]); g.lineWidth = 1.3; g.beginPath();
+    if (ax === 'x') { const x = c.px(t.value); if (bad === 'high') g.fillRect(x, CPAD.t, CPAD.l + pw - x, ph); else g.fillRect(CPAD.l, CPAD.t, x - CPAD.l, ph); g.moveTo(x, CPAD.t); g.lineTo(x, CPAD.t + ph); }
+    else { const y = c.py(t.value); if (bad === 'high') g.fillRect(CPAD.l, CPAD.t, pw, y - CPAD.t); else g.fillRect(CPAD.l, y, pw, CPAD.t + ph - y); g.moveTo(CPAD.l, y); g.lineTo(CPAD.l + pw, y); }
+    g.stroke(); g.setLineDash([]);
   }
+  renderChartLegend(c);
 }
-// legend of the bubble colours (first group level)
-let legendKey = '';
-function renderBubbleLegend() {
-  const tops = (S.groups || []).filter(g => g.depth === 0), mode = S.segMode ? S.chartBest : 'none';
-  const key = S.group[0] + '|' + tops.map(g => g.value).join('|') + '|' + mode;
-  if (key === legendKey) return; legendKey = key;
-  const box = $('bubbleLegend'); box.textContent = '';
-  const item = (color, text) => { const sp = document.createElement('span'); sp.innerHTML = '<b>●</b> '; sp.firstChild.style.color = color; sp.append(text); box.append(sp); };
-  if (S.group.length) tops.forEach((g, k) => item(GROUP_COLORS[k % GROUP_COLORS.length], g.value));
-  if (mode === 'colour') { if (!S.group.length) item('#3ff0d8', 'best segmentation'); item('#5a5a5a', 'other segmentations'); }
+function renderChartLegend(c) {
+  const key = JSON.stringify(c.legend) + c.best;
+  if (!c.legendBox || key === c.legendKey) return; c.legendKey = key; c.legendBox.textContent = '';
+  const item = (color, text) => { const sp = document.createElement('span'); if (color === 'gradient') { sp.innerHTML = '<i class="grad"></i> '; } else { sp.innerHTML = '<b>●</b> '; sp.firstChild.style.color = color; } sp.append(text); c.legendBox.append(sp); };
+  for (const [col, text] of c.legend) item(col, text);
 }
-function bubbleAt(ev) {
-  const r = bub.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
-  let best = null, bd = Infinity;
-  for (const b of bubbles) { if (!b.pickable) continue; const d = Math.hypot(b.x - x, b.y - y) - Math.max(b.r, 4); if (d < bd) { bd = d; best = b; } }
-  return bd <= 2 ? best : null;
+function chartInteraction(c, cv) {
+  let drag = null;
+  const at = ev => { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
+  const near = ({ x, y }) => {
+    for (const ax of ['x', 'y']) { const t = c.thr[ax]; if (!t.on || !Number.isFinite(t.value) || !c.px) continue; if (ax === 'x' ? Math.abs(x - c.px(t.value)) <= 5 : Math.abs(y - c.py(t.value)) <= 5) return ax; }
+    const W = cv.clientWidth, H = PLOT_H.chart; // pressing in the axis margins places a threshold there
+    if (y > H - CPAD.b && x > CPAD.l) return 'x';
+    if (x < CPAD.l && y < H - CPAD.b) return 'y';
+    return null;
+  };
+  const bubbleAt = p => { let best = null, bd = Infinity; for (const b of c.bubbles) { if (!b.pickable) continue; const d = Math.hypot(b.x - p.x, b.y - p.y) - Math.max(b.r, 4); if (d < bd) { bd = d; best = b; } } return bd <= 2 ? best : null; };
+  const setThr = (ax, p) => { const t = c.thr[ax]; t.on = true; t.value = ax === 'x' ? c.vx(p.x) : c.vy(p.y); schedule(); };
+  cv.addEventListener('pointerdown', ev => {
+    const p = at(ev), ax = near(p);
+    if (ax) { drag = ax; cv.setPointerCapture(ev.pointerId); setThr(ax, p); return; }
+    const b = bubbleAt(p); select(b?.s || null); if (b) reveal(b.s);
+  });
+  cv.addEventListener('pointermove', ev => {
+    const p = at(ev);
+    if (drag) { setThr(drag, p); return; }
+    const ax = near(p); cv.style.cursor = ax === 'x' ? 'ew-resize' : ax === 'y' ? 'ns-resize' : 'default';
+    const b = ax ? null : bubbleAt(p);
+    if (b) cv.style.cursor = 'pointer';
+    S.hover = b?.s || null;
+    showTip(ev, b && tipText(c, b));
+    schedule();
+  });
+  cv.addEventListener('pointerup', () => { if (drag) { drag = null; renderSettingsIfOpen(); requestSort(); } });
+  cv.addEventListener('pointerleave', () => { S.hover = null; showTip(null); schedule(); });
+}
+function tipText(c, b) {
+  const s = b.s, e = sectionExcluded(s);
+  const lines = [s.name, `cells kept ${count(s.n - (e.n || 0))}/${count(s.n)} (${e.n == null ? '–' : (100 * e.n / s.n).toFixed(1)}% excluded)`,
+                 `x · ${keyLabel(c.x)}: ${fmt(b.xv)}`, `y · ${keyLabel(c.y)}: ${fmt(b.yv)}`];
+  if (c.color && c.color !== 'none') lines.push(`colour · ${keyLabel(c.color)}: ${c.color === 'group' ? (S.groups?.find(g => g.depth === 0 && g.tiles?.includes(s))?.value ?? '') : c.color.startsWith('meta:') && !chartKeys().includes(c.color) ? s.meta[c.color.slice(5)] : fmt(keyValue(s, c.color))}`);
+  if (S.segMode) lines.push(`section score: ${scoreText(s)}`);
+  for (const f of chartFails(s)) lines.push(`fails ${f}`);
+  lines.push('click: show this section');
+  return lines.join('\n');
 }
 const tip = $('tip');
 function showTip(ev, text) { if (!text) { tip.style.display = 'none'; return; } tip.textContent = text; tip.style.display = 'block'; tip.style.left = `${ev.clientX + 12}px`; tip.style.top = `${ev.clientY + 12}px`; }
-bub.addEventListener('pointermove', ev => {
-  const b = bubbleAt(ev); S.hover = b?.s || null;
-  showTip(ev, b && `${b.s.name}\ncells ${count(b.s.n)} · excluded ${b.pct.toFixed(1)}%${b.exact ? '' : ' (at least; cell data loading)'}\nmedian ${S.hists[0].metric}: ${fmt(bucketValue(S.hists[0].metric, b.mb))}`);
+
+// ---- plot cards and their settings popover ----
+const GEAR = '<svg class="line-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-9"/><path d="M14 17H5"/><path d="M14 7a3 3 0 1 0 -6 0a3 3 0 1 0 6 0"/><path d="M20 17a3 3 0 1 0 -6 0a3 3 0 1 0 6 0"/></svg>';
+function renderPlots() {
+  const box = $('plots'); box.textContent = '';
+  for (const p of S.plots) {
+    const card = document.createElement('div'); card.className = 'card plot';
+    const gear = document.createElement('button'); gear.className = 'gear'; gear.innerHTML = GEAR;
+    gear.title = p.type === 'hist' ? `Settings: ${p.h.metric}` : 'Chart settings'; gear.setAttribute('aria-label', gear.title);
+    gear.onclick = ev => { ev.stopPropagation(); openSettings(p, gear); };
+    const cv = document.createElement('canvas'); cv.style.height = `${PLOT_H[p.type]}px`;
+    card.append(gear, cv);
+    if (p.type === 'hist') { card.style.borderLeft = `3px solid ${p.h.color}`; cv.setAttribute('aria-label', `Histogram of ${p.h.metric}`); p.h.canvas = cv; histInteraction(p.h, cv); }
+    else { cv.setAttribute('aria-label', 'Overview: one bubble per section'); p.c.canvas = cv; const lg = document.createElement('div'); lg.className = 'legend'; card.append(lg); p.c.legendBox = lg; p.c.legendKey = null; chartInteraction(p.c, cv); }
+    box.append(card);
+  }
   schedule();
-});
-bub.addEventListener('pointerleave', () => { S.hover = null; showTip(null); schedule(); });
-bub.addEventListener('click', ev => { const b = bubbleAt(ev); select(b?.s || null); if (b) reveal(b.s); });
+}
+let settingsFor = null;
+function closeSettings() { $('plotPop').style.display = 'none'; settingsFor = null; }
+function renderSettingsIfOpen() { if (settingsFor) renderSettings(settingsFor); }
+function openSettings(p, anchor) {
+  if (settingsFor === p) { closeSettings(); return; }
+  closePops(); settingsFor = p; renderSettings(p);
+  const pop = $('plotPop'); pop.style.display = 'block';
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = `${Math.max(8, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 8))}px`;
+  pop.style.top = `${Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 8)}px`;
+}
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+function selectOf(options, value, onchange, label) {
+  const s = el('select', { onchange: () => onchange(s.value) }); s.setAttribute('aria-label', label);
+  for (const [v, t] of options) s.add(new Option(t, v, false, v === value));
+  return s;
+}
+function numberInput(value, onCommit, label) {
+  const i = el('input', { type: 'number', step: 'any', value: Number.isFinite(value) ? Number(value.toPrecision(4)) : '' }); i.setAttribute('aria-label', label);
+  i.onchange = () => { const v = Number(i.value); if (i.value !== '' && Number.isFinite(v)) onCommit(v); };
+  return i;
+}
+function renderSettings(p) {
+  const pop = $('plotPop'); pop.textContent = '';
+  const add = (...k) => pop.append(...k);
+  const lab = t => el('label', { className: 'pop-label', textContent: t });
+  if (p.type === 'hist') {
+    const h = p.h;
+    // metric: search over the precomputed metrics and the flag / categorical obs columns
+    const list = el('datalist', { id: 'metricList' });
+    for (const m of [...S.metricNames].sort()) list.append(el('option', { value: m }));
+    for (const c of catColumns()) list.append(el('option', { value: c, label: 'categories / flag' }));
+    const inp = el('input', { type: 'search', value: h.metric, placeholder: 'search metrics…' }); inp.setAttribute('list', 'metricList'); inp.setAttribute('aria-label', 'Metric');
+    inp.onchange = () => { if ((S.metricNames.includes(inp.value) || catColumns().includes(inp.value)) && inp.value !== h.metric) { setHistMetric(h, inp.value); renderSettings(p); } };
+    add(lab('Metric'), inp, list);
+    if (h.kind === 'num') {
+      add(lab('Exclude'), el('div', { className: 'pop-row' },
+        selectOf([['below', 'below'], ['above', 'above'], ['both', 'both']], h.dir, v => { setDir(h, v); renderSettings(p); }, 'Exclude'),
+        h.dir !== 'above' ? numberInput(edgeValue(h.metric, h.lo), v => { const b = bucketOf(h.metric, v); if (b != null) setRule(h, Math.min(b, h.hi), h.hi); }, 'min') : null,
+        h.dir !== 'below' ? numberInput(edgeValue(h.metric, h.hi), v => { const b = bucketOf(h.metric, v); if (b != null) setRule(h, h.lo, Math.max(b, h.lo)); }, 'max') : null));
+      add(lab('Bars'), selectOf([[10, '10'], [100, '100'], [1000, '1000']].map(([v, t]) => [String(v), t]), String(h.level), v => { h.level = Number(v); schedule(); }, 'Bars'));
+    } else {
+      const cat = S.cats.get(h.metric);
+      add(lab('Exclude (ticked)'));
+      if (cat?.error) add(el('div', { className: 'warn', textContent: cat.error }));
+      const ticks = el('div', { className: 'ticks' });
+      (cat?.names || []).forEach((name, i) => {
+        const cb = el('input', { type: 'checkbox', checked: h.excluded.has(i), onchange: () => setCategory(h, i, cb.checked) });
+        ticks.append(el('label', {}, cb, ` ${name}`));
+      });
+      add(ticks);
+    }
+    const sw = el('div', { className: 'swatches' });
+    for (const col of HIST_COLORS) { const b = el('button', { className: 'swatch', title: col, onclick: () => { h.color = col; renderPlots(); renderSettings(p); } }); b.style.background = col; b.setAttribute('aria-checked', String(col === h.color)); sw.append(b); }
+    const ci = el('input', { type: 'color', value: h.color, title: 'Other colour', oninput: () => { h.color = ci.value.toUpperCase(); renderPlots(); } }); sw.append(ci);
+    add(lab('Colour'), sw);
+    if (S.segMode) add(lab('Best'), selectOf([['none', 'none (all segmentations)'], ['remove', 'remove others (best only)']], h.best, v => { h.best = v; schedule(); }, 'Best'));
+  } else {
+    const c = p.c, keys = chartKeys(), ckeys = chartKeys(true);
+    const thrRow = ax => {
+      const t = c.thr[ax];
+      const cb = el('input', { type: 'checkbox', checked: t.on, onchange: () => { t.on = cb.checked; if (t.on && !Number.isFinite(t.value)) t.value = c[ax === 'x' ? 'vx' : 'vy']?.(ax === 'x' ? CPAD.l + (c.canvas.clientWidth - CPAD.l - CPAD.r) / 2 : CPAD.t + (PLOT_H.chart - CPAD.t - CPAD.b) / 2); renderSettings(p); schedule(); requestSort(); } });
+      return el('div', { className: 'pop-row thr' }, el('label', { className: 'pop-check' }, cb, ' threshold'),
+        t.on ? numberInput(t.value, v => { t.value = v; schedule(); requestSort(); }, `${ax} threshold`) : null,
+        t.on ? el('button', { textContent: `bad: ${badSide(c[ax], t) === 'high' ? 'above' : 'below'} ⇅`, title: 'Which side is bad; click to flip', onclick: () => { t.bad = badSide(c[ax], t) === 'high' ? 'low' : 'high'; renderSettings(p); schedule(); } }) : null);
+    };
+    for (const ax of ['x', 'y']) {
+      add(lab(ax), selectOf(keys.map(k => [k, keyLabel(k)]), c[ax], v => { c[ax] = v; c.thr[ax] = { on: false, value: null, bad: null }; chartKeysChanged(c); renderSettings(p); schedule(); }, ax), thrRow(ax));
+    }
+    add(lab('Colour'), selectOf(ckeys.map(k => [k, keyLabel(k)]), c.color, v => { c.color = v; chartKeysChanged(c); schedule(); }, 'Colour'));
+    if (S.segMode) add(lab('Best'), selectOf([['colour', 'colour (best highlighted)'], ['remove', 'remove others'], ['none', 'none']], c.best, v => { c.best = v; schedule(); }, 'Best'));
+  }
+  add(el('div', { className: 'pop-row' }, el('button', { textContent: '− Remove', onclick: () => removePlot(p) })));
+}
+// flag / categorical obs columns that can be ticked: categorical, bool, or numeric columns that aren't precomputed metrics
+// (ids, coordinates and viewer columns left out); the values are checked when the column is loaded.
+const NOT_A_FILTER = /^(cell_id|cell_labels|z_level|x_centroid|y_centroid|viewer_.*|.*__bucket)$|(_id|_ids|_idx|_idxs|_index|_label|_labels)$/;
+function catColumns() {
+  const cols = new Set(); for (const s of S.sections) for (const c of s.columns || []) cols.add(c);
+  return [...cols].filter(c => !S.metricNames.includes(c) && !NOT_A_FILTER.test(c)).sort();
+}
 
 // ---- selection and info --------------------------------------------------------------------------------------------
 function select(s) { S.sel = new Set(s ? [s] : []); S.anchor = s; S.selected = s; selectionChanged(); }
@@ -784,7 +1162,7 @@ function reveal(s) {
 function renderInfo() {
   const box = $('info'), s = S.selected;
   box.textContent = '';
-  if (!s) { box.textContent = 'Click a section or a bubble.'; return; }
+  if (!s) return;
   const e = sectionExcluded(s);
   const lines = [s.name, S.segMode ? `${segLabel(s)} · table ${s.table}` : '',
                  S.segMode ? `score ${scoreText(s)} (${scoreName()})` : '', `${count(s.n)} cells · excluded ${count(e.n)}${e.exact ? '' : ' (at least)'} (${e.n == null ? '–' : (100 * e.n / s.n).toFixed(1)}%)`,
@@ -856,10 +1234,11 @@ function tileAt(ev) {
 function renderSortOptions() {
   const sel = $('sortKey'), cur = S.sort.key; sel.textContent = '';
   const opts = [...(S.segMode ? [['score', 'section score']] : []), ['name', 'name'], ['cells', 'cells'], ['pct', '% excluded'], ...S.hists.map(h => [`median:${h.metric}`, `median ${h.metric}`])];
+  if (cur.startsWith('median:') && !opts.some(([v]) => v === cur)) opts.push([cur, `median ${cur.slice(7)}`]);   // e.g. from the URL
   for (const [v, t] of opts) sel.add(new Option(t, v, false, v === cur));
 }
-$('sortKey').onchange = ev => { S.sort.key = ev.target.value; applySort(); };
-$('sortDir').onclick = () => { S.sort.dir = S.sort.dir === 'asc' ? 'desc' : 'asc'; renderSortDir(); applySort(); };
+$('sortKey').onchange = ev => { S.sort.key = ev.target.value; applySort(); writeURL(); };
+$('sortDir').onclick = () => { S.sort.dir = S.sort.dir === 'asc' ? 'desc' : 'asc'; renderSortDir(); applySort(); writeURL(); };
 // "Section score" picker: % kept, kept cells, median of a metric over the kept cells; custom (later) shown disabled
 function renderScoreOptions() {
   const sel = $('scoreBy'); sel.textContent = '';
@@ -876,11 +1255,8 @@ window.qcView.score = (by, metric) => (by ? setScore(by, metric).then(() => rend
 $('bestOnly').onchange = ev => { S.bestOnly = ev.target.checked; applySort(); };
 $('bigger').onclick = () => setCols(S.cols - 1);
 $('smaller').onclick = () => setCols(S.cols + 1);
-$('fit').onclick = fit;
 $('showDapi').onchange = ev => { S.show.dapi = ev.target.checked; schedule(); };
 $('showCells').onchange = ev => { S.show.cells = ev.target.checked; schedule(); };
-$('layerPick').onchange = ev => { const [kind, element, channel] = ev.target.value.split(':'); showLayer(ev.target.value ? { kind, element, channel } : null); };
-$('addHist').onclick = () => { const shown = new Set(S.hists.map(h => h.metric)); const m = S.metricNames.find(n => !shown.has(n)); if (m) addHist(m); renderSortOptions(); };
 window.addEventListener('resize', () => layout());
 
 // ---- decisions (decisions.csv next to the samplesheet; DATA_SPECS / API_SPECS) -------------------------------------
@@ -949,7 +1325,10 @@ async function saveDecisions(filters = {}) {
   }
   return false;
 }
-function renderDecisionStatus() { const el = $('decStatus'); if (el) { el.textContent = D.status; el.className = D.status.startsWith('NOT') || D.status.startsWith('could') ? 'warn' : 'muted'; } }
+function renderDecisionStatus() { // no status text; a toast only when reading or saving failed
+  if (!(D.status.startsWith('NOT') || D.status.startsWith('could'))) return;
+  const t = $('toast'); t.textContent = D.status; t.style.display = 'block'; clearTimeout(t.timer); t.timer = setTimeout(() => { t.style.display = 'none'; }, 6000);
+}
 // Download: ONE zip with decisions.csv and the filter/*.json rule files. From the server (the saved files) when the
 // last save worked; otherwise built here from the table in the page and the rule files of this session.
 async function downloadDecisions() {
@@ -975,9 +1354,14 @@ function makeZip(files) {
 }
 // The current rules in the view-state format ({id, metric, keep: [lo, hi], sections, bars}; null = open end) and as text.
 function currentRules() {
-  const rules = S.hists.map((h, k) => ({ id: `r${k + 1}`, metric: h.metric, keep: [h.lo > 0 ? edgeValue(h.metric, h.lo) : null, h.hi < N_BUCKETS ? edgeValue(h.metric, h.hi) : null], sections: h.sections, bars: h.level, ...(S.segMode ? { best: h.best || 'none' } : {}) }));
+  const rules = S.hists.map((h, k) => (h.kind === 'cat'
+    ? { id: `r${k + 1}`, metric: h.metric, exclude: [...h.excluded].map(c => S.cats.get(h.metric)?.names[c]), sections: h.sections, color: h.color, ...(S.segMode ? { best: h.best || 'none' } : {}) }
+    : { id: `r${k + 1}`, metric: h.metric, dir: h.dir, keep: [h.lo > 0 ? edgeValue(h.metric, h.lo) : null, h.hi < N_BUCKETS ? edgeValue(h.metric, h.hi) : null], sections: h.sections, bars: h.level, color: h.color, ...(S.segMode ? { best: h.best || 'none' } : {}) }));
   const text = [];
-  for (const r of rules) { if (r.keep[0] != null) text.push(`${r.metric} ≥ ${fmt(r.keep[0])}`); if (r.keep[1] != null) text.push(`${r.metric} ≤ ${fmt(r.keep[1])}`); }
+  for (const r of rules) {
+    if (r.exclude) { if (r.exclude.length) text.push(`${r.metric} not ${r.exclude.join(', ')}`); continue; }
+    if (r.keep[0] != null) text.push(`${r.metric} ≥ ${fmt(r.keep[0])}`); if (r.keep[1] != null) text.push(`${r.metric} ≤ ${fmt(r.keep[1])}`);
+  }
   return { rules, text: text.length ? text : ['no thresholds (all cells kept)'] };
 }
 function pctKept(tiles) {
@@ -1193,43 +1577,68 @@ for (const b of document.querySelectorAll('#toolbar [data-pop]')) {
     closePops(); closeMenu();
     if (!open) return;
     if (b.dataset.pop === 'groupPop') renderGroupPopover();
+    if (b.dataset.pop === 'layersPop') renderLayersPop();
     pop.style.display = 'block'; b.setAttribute('aria-expanded', 'true');
     const r = b.getBoundingClientRect();
     pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8))}px`; pop.style.top = `${r.bottom + 6}px`;
   };
 }
 window.addEventListener('pointerdown', ev => { if (!ev.target.closest('.pop, #toolbar [data-pop]')) closePops(); });
-window.addEventListener('keydown', ev => { if (ev.key === 'Escape') { closePops(); closeMenu(); } });
-// (i): show or hide the selected-section info in the side panel
-$('infoBtn').onclick = () => { const on = !document.body.classList.toggle('noinfo'); $('infoBtn').setAttribute('aria-pressed', String(on)); updateToolbarTitles(); };
+window.addEventListener('keydown', ev => { if (ev.key === 'Escape') { closePops(); closeMenu(); closeSettings(); $('addMenu').style.display = 'none'; } });
+// (i): show or hide the selected-section info (in the sidebar, which it opens); the sidebar pill at the right end
+function setInfo(on) { S.info = on; document.body.classList.toggle('noinfo', !on); $('infoBtn').setAttribute('aria-pressed', String(on)); if (on && !S.side) setSide(true); writeURL(); updateToolbarTitles(); }
+function setSide(open) {
+  S.side = open; document.body.classList.toggle('noside', !open); $('sideBtn').setAttribute('aria-pressed', String(open));
+  if (!open) { closeSettings(); $('addMenu').style.display = 'none'; }
+  writeURL(); layout(); updateToolbarTitles();
+}
+$('infoBtn').onclick = () => setInfo(!S.info);
+$('sideBtn').onclick = () => setSide(!S.side);
+// the sidebar's "+": Filter cells (histogram) or Overview (bubble chart)
+$('addPlot').onclick = ev => { ev.stopPropagation(); const m = $('addMenu'); m.style.display = m.style.display === 'block' ? 'none' : 'block'; };
+$('addHistBtn').onclick = () => { $('addMenu').style.display = 'none'; addPlot('hist'); };
+$('addChartBtn').onclick = () => { $('addMenu').style.display = 'none'; addPlot('chart'); };
+window.addEventListener('pointerdown', ev => {
+  if (!ev.target.closest('#addMenu, #addPlot')) $('addMenu').style.display = 'none';
+  if (!ev.target.closest('#plotPop, .gear')) closeSettings();
+});
 // Tooltips show the name and the current value (no labels in the bar)
 function updateToolbarTitles() {
   const sortLabel = $('sortKey').selectedOptions[0]?.textContent || S.sort.key;
   $('sortBtn').title = `Sort: ${sortLabel} ${S.sort.dir === 'asc' ? '↓' : '↑'}`;
   $('bestBtn').title = `Best: ${S.bestOnly ? 'best only' : 'all segmentations shown'} · section score: ${scoreName()}`;
-  const layer = $('layerPick').selectedOptions[0]?.textContent || 'none';
-  $('layersBtn').title = `Layers: DAPI ${S.show.dapi ? 'on' : 'off'}, excluded cells ${S.show.cells ? 'on' : 'off'}, SpoQC ${layer}`;
+  $('layersBtn').title = `Layers: DAPI ${S.show.dapi ? 'on' : 'off'}, excluded cells ${S.show.cells ? 'on' : 'off'}, colour ${S.colour ? `${S.colour.kind === 'gene' ? 'gene ' : ''}${S.colour.name}` : 'none'}`;
   $('groupBtn').title = `Group by: ${S.group.join(' → ') || 'none'}`;
   $('colsPill').title = `Tiles: ${S.cols} per row`;
   $('bigger').title = `Bigger tiles: ${Math.max(1, S.cols - 1)} per row (+)`; $('bigger').disabled = S.cols <= 1;
   $('smaller').title = `Smaller tiles: ${Math.min(16, S.cols + 1)} per row (−)`; $('smaller').disabled = S.cols >= 16;
-  $('infoBtn').title = `Selected section info: ${document.body.classList.contains('noinfo') ? 'hidden' : 'shown'}`;
+  $('infoBtn').title = `Selected section info: ${S.info ? 'shown' : 'hidden'}`;
+  $('sideBtn').title = `Sidebar (plots): ${S.side ? 'open' : 'closed'}`;
 }
 const renderSortDir = () => { $('sortDir').textContent = S.sort.dir === 'asc' ? '↓ Ascending' : '↑ Descending'; };
-// The grouping (and tiles per row) in the URL: ?group=tissue,decision&cols=4
+// In the URL: ?group=tissue,decision&cols=4&sort=score&dir=desc&side=1&info=1&layer=obs:transcript_counts (or gene:ACTB)
 function writeURL() {
-  const u = new URL(location.href);
-  if (S.group.length) u.searchParams.set('group', S.group.join(',')); else u.searchParams.delete('group');
-  u.searchParams.set('cols', S.cols);
-  if (S.chartBest !== 'colour') u.searchParams.set('chart_best', S.chartBest); else u.searchParams.delete('chart_best');
+  if (!S.started) return;
+  const u = new URL(location.href), set = (k, v) => (v ? u.searchParams.set(k, v) : u.searchParams.delete(k));
+  set('group', S.group.join(',')); u.searchParams.set('cols', S.cols);
+  const defaultSort = S.sort.key === 'name' && S.sort.dir === 'asc';   // the default isn't written
+  set('sort', defaultSort ? '' : S.sort.key); set('dir', defaultSort ? '' : S.sort.dir);
+  set('side', S.side ? '1' : ''); set('info', S.info ? '1' : '');
+  set('layer', S.colour ? `${S.colour.kind}:${S.colour.name}` : '');
+  u.searchParams.delete('chart_best');
   history.replaceState(null, '', u);
 }
 function readURL() {
   const u = new URL(location.href), g = u.searchParams.get('group'), c = Number(u.searchParams.get('cols'));
   if (g) S.group = g.split(',').filter(Boolean);
   if (c >= 1 && c <= 16) S.cols = c;
-  const cb = u.searchParams.get('chart_best');
-  if (['colour', 'remove', 'none'].includes(cb)) S.chartBest = cb;
+  // sort: by name, ascending, unless the URL gives one (?sort=score&dir=desc, ?sort=median:<metric>)
+  const sk = u.searchParams.get('sort'), sd = u.searchParams.get('dir');
+  S.sort = { key: sk || 'name', dir: sd === 'desc' || sd === 'asc' ? sd : 'asc' };
+  renderSortDir();
+  const layer = u.searchParams.get('layer');
+  return { side: u.searchParams.get('side') === '1', info: u.searchParams.get('info') === '1',
+           layer: layer && /^(obs|gene):./.test(layer) ? { kind: layer.slice(0, layer.indexOf(':')), name: layer.slice(layer.indexOf(':') + 1) } : null };
 }
 // bubble colour by the first group level (as in v0.1.0)
 const GROUP_COLORS = ['#5fd0c0', '#E69F00', '#56B4E9', '#CC79A7', '#F0E442', '#0072B2', '#D55E00', '#009E73', '#b0b0b0'];
@@ -1241,14 +1650,20 @@ function bubbleGroupColor(s) {
   return k < 0 ? '#666' : GROUP_COLORS[k % GROUP_COLORS.length];
 }
 $('decDownload').onclick = downloadDecisions;
-$('chartBest').onchange = ev => { S.chartBest = ev.target.value; writeURL(); schedule(); };
-window.qcView.chartBest = v => { if (v) { S.chartBest = v; $('chartBest').value = v; writeURL(); schedule(); } return S.chartBest; };
 window.qcView.decisions = () => ({ rows: D.rows.map(r => ({ ...r })), status: D.status, csv: toCSV() });
 window.qcView.groups = () => (S.groups || []).map(g => ({ key: g.key, depth: g.depth, title: g.title, tiles: (g.tiles || []).map(s => s.id), collapsed: S.collapsed.has(g.key), y: g.wy == null ? null : g.wy - cam.y }));
 window.qcView.selection = () => [...S.sel].map(s => s.id);
-window.qcView.counted = () => ({ shown: order.length, best: S.bestTiles ? S.bestTiles.size : null, bubbles: bubbles.length, summary: summaryText(),
-  hists: S.hists.map(h => ({ metric: h.metric, best: h.best, foot: h.foot?.textContent })) });
-window.qcView.histBest = (k, v) => { const h = S.hists[k]; if (v) { h.best = v; renderHistCards(); } return h.best; };
+window.qcView.counted = () => ({ shown: order.length, best: S.bestTiles ? S.bestTiles.size : null, bubbles: S.charts.map(c => c.bubbles.length), summary: summaryText(),
+  hists: S.hists.map(h => ({ metric: h.metric, kind: h.kind, best: h.best, lo: h.lo, hi: h.hi, dir: h.dir, excluded: [...h.excluded] })) });
+window.qcView.histBest = (k, v) => { const h = S.hists[k]; if (v) { h.best = v; schedule(); } return h.best; };
+window.qcView.addPlot = (type, opts) => { if (!S.side) setSide(true); const x = addPlot(type, opts); return type === 'hist' ? S.hists.indexOf(x) : S.charts.indexOf(x); };
+window.qcView.plots = () => S.plots.map(p => (p.type === 'hist' ? { type: 'hist', metric: p.h.metric, kind: p.h.kind } : { type: 'chart', x: p.c.x, y: p.c.y, color: p.c.color, best: p.c.best, thr: p.c.thr, bubbles: p.c.bubbles.length }));
+window.qcView.colour = sel => (sel !== undefined ? setColour(sel) : S.colour && { kind: S.colour.kind, name: S.colour.name, type: S.colour.type, lo: S.colour.lo, hi: S.colour.hi, cats: S.colour.cats, error: S.colour.error });
+window.qcView.side = open => { if (open !== undefined) setSide(open); return S.side; };
+window.qcView.setRule = (k, lo, hi) => setRule(S.hists[k], lo, hi);
+window.qcView.setCategory = (k, c, on) => setCategory(S.hists[k], c, on);
+window.qcView.loaded = () => ({ edges: [...S.edges.keys()], cats: [...S.cats].map(([k, v]) => ({ column: k, values: v.names, error: v.error })) });
+window.qcView.fails = () => S.sections.filter(s => chartFails(s).length).map(s => s.id);
 window.qcView.reveal = id => { const s = S.sections.find(x => x.id === id); if (s && s.wsize) reveal(s); };
 window.qcView.group = levels => (levels ? setGroup(levels) : [...S.group]);
 
@@ -1262,9 +1677,8 @@ function frame() {
   visibleFirst();
   for (const s of S.sections) if (s.ready) gpu.flush(s);
   gpu.draw(); drawOverlay();
-  S.hists.forEach(drawHist); drawBubbles(); renderBubbleLegend();
-  if (S.selected) renderInfoCounts();
-  $('summary').textContent = summaryText();
+  if (S.side) { S.hists.forEach(drawHist); S.charts.forEach(drawChart); }
+  if (S.selected && S.info) renderInfoCounts();
   updateToolbarTitles();
   const cbs = afterFrame.splice(0); cbs.forEach(fn => fn());
 }
@@ -1282,7 +1696,7 @@ function memory() {
     for (const a of [s.key, s.nCells, s.nExcl, s.state, s.fail, s.preview]) typed += a?.byteLength || 0;
     for (const md of s.metrics.values()) typed += md.bucket.byteLength + md.starts.byteLength + md.order.byteLength + md.kept.byteLength;
     for (const c of s.counts.values()) typed += c?.byteLength || 0;
-    for (const a of s.layerCache.values()) typed += a.byteLength;
+    for (const a of s.layerCache.values()) typed += (a.mean || a.cat)?.byteLength || 0;
   }
   return { typedArraysMB: +(typed / 2 ** 20).toFixed(1), gpuTexturesMB: +(gpu.texBytes / 2 ** 20).toFixed(1),
            jsHeapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 2 ** 20).toFixed(1) : null };
@@ -1306,27 +1720,26 @@ async function start() {
   S.segMode = list.some(d => d.segmentation);
   S.sections.forEach(segColor); // one fixed colour per segmentation name, in sections.json order
   if (S.segMode) {
-    S.sort = { key: 'score', dir: 'desc' }; renderSortDir();
     document.body.classList.add('seg');
     for (const h of document.querySelectorAll('#side h2')) h.textContent = h.textContent.replace(/^Sections$/, 'Segmentations').replace(/^Selected section$/, 'Selected segmentation');
   }
   gpu.init(S.sections.length);
   S.cols = Math.min(16, Math.max(2, Math.round(Math.sqrt(S.sections.length * stageSize().width / stageSize().height))));
-  readURL(); $('chartBest').value = S.chartBest;
-  S.hists.push({ id: nextHistId++, metric: DEFAULT_METRIC, lo: 0, hi: N_BUCKETS, level: 100, sections: 'all', best: 'none', color: HIST_COLORS[0] });
+  // start: only the grid and the toolbar; the sidebar is closed and has no plots until "+" adds one
+  const url = readURL();
+  document.body.classList.add('noside', 'noinfo');
   applySort(); fit(); layout();
-  $('status').textContent = `Loading ${S.sections.length} sections…`;
-  let firstAll = false;
   await Promise.all(visibleFirst().map(s => limit(() => loadSection(s).catch(err => { s.error = err.message; }))));
-  if (!S.metricNames.includes(DEFAULT_METRIC) && S.metricNames.length) S.hists[0].metric = S.metricNames[0];
-  await ensureCounts(S.hists[0].metric);
   await loadDecisions();
-  renderHistCards(); renderSortOptions(); renderLayerOptions(); S.group = S.group.filter(c => groupColumns().includes(c)); renderGroupPopover(); if (S.segMode) renderScoreOptions(); applySort();
-  schedule(() => {
-    if (!firstAll) { firstAll = true; perf.firstTilesMs = performance.now(); perf.startupMs = performance.now(); }
-    $('status').textContent = `${S.sections.filter(s => s.ready).length} ${S.segMode ? 'segmentations' : 'sections'} in ${(perf.startupMs / 1000).toFixed(2)} s · loading cell data of ${S.hists[0].metric}…`;
-  });
-  const rec = await loadMetric(S.hists[0].metric);
-  schedule(() => { $('status').textContent = `${S.sections.filter(s => s.ready).length} ${S.segMode ? 'segmentations' : 'sections'} in ${(perf.startupMs / 1000).toFixed(2)} s · ${S.hists[0].metric} cell data in ${(rec.ms / 1000).toFixed(2)} s`; });
+  renderSortOptions(); S.group = S.group.filter(c => groupColumns().includes(c)); renderGroupPopover(); if (S.segMode) renderScoreOptions(); applySort();
+  S.started = true;
+  if (url.side) setSide(true);
+  if (url.info) setInfo(true);
+  if (url.layer) setColour(url.layer);
+  if (S.sort.key.startsWith('median:') && S.metricNames.includes(S.sort.key.slice(7))) { // sort from the URL by a metric's median
+    const m = S.sort.key.slice(7); ensureCounts(m).then(() => loadMetric(m)).then(() => requestSort());
+  }
+  writeURL();
+  schedule(() => { perf.firstTilesMs = perf.startupMs = performance.now(); });
 }
 start().catch(err => { $('status').textContent = `Could not load: ${err.message}`; console.error(err); });

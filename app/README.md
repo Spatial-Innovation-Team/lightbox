@@ -63,33 +63,47 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
 
 ## Use
 
+- **Start:** only the sections grid and the toolbar. The sidebar is closed and has no plots; no status or summary text.
 - **Toolbar** (as in the v0.1.0 viewer): a transparent row of icon-only buttons; hover one for its name and current
   value, click it for a small popover (click outside or Esc closes). **Sort** (key and direction), **Best** (best only
   and the section score; several segmentations per section only), **Layers**, **Group**, **Download** (the decisions
-  zip), the **+ | −** pill for tiles per row, **back to top**, and **(i)** to show or hide the selected-section info.
+  zip), the **+ | −** pill for tiles per row, **(i)** to show or hide the selected-section info (in the sidebar), and
+  at the right end the **sidebar** button.
+- **Sidebar:** only a **+** at first. **+** adds a plot: **Filter cells** (a histogram) or **Overview** (a bubble
+  chart). Every plot shows only its graph; ONE settings button (gear, on hover) opens all its settings.
 
-- **Grid:** every section is a square tile of the same size, with its name, its % excluded cells and a scale bar.
+- **Grid:** every section is a square tile of the same size, with its name and a scale bar.
   Zoom works like a photos app: **+** makes the tiles bigger (fewer per row), **−** smaller (more per row); keys
   **+**, **−**, **0** (back to the top). The grid only scrolls vertically; there is no horizontal panning.
-- **One 128² grid per section for every layer:** DAPI, the excluded-cell colours and the SpoQC maps and masks all
+- **One 128² grid per section for every layer:** DAPI, the excluded-cell colours and the colour layer all
   use the same 128×128 pixels over the same square extent, drawn with nearest-neighbour sampling, so they always line
   up. Bigger tiles draw the same pixels bigger; nothing is reloaded.
 - **Cells:** each cell belongs to the one pixel that contains its centroid. A pixel is a light grey tint when all
   its cells are kept and turns red with the share of excluded cells.
-- **Layers** (toolbar button, popover): DAPI and Excluded cells on/off; **SpoQC**: one map (mean probability per pixel, purple = low, yellow =
-  high) or mask (share of mask pixels, magenta) at a time, loaded only when picked.
-- **Filter cells:** each histogram is a rule on one metric, over all sections (sum of the stored per-section counts;
-  coloured = kept cells). Click or drag to move the nearer threshold; ←/→ (Shift: 10) move the lower one. Thresholds
-  snap to the 1,000 bucket edges. Bars: 10, 100 or 1,000. **+ Add histogram** adds a rule; a cell is excluded if it
-  fails any rule. Cells without a value are never excluded.
-- **Sort:** name, cells, % excluded, or the median of a histogram's metric over the kept cells; ↓/↑ for the direction.
+- **Layers** (toolbar button, popover): DAPI and Excluded cells on/off, and one **colour layer**: any obs column or any
+  gene (search lists), coloured per 128² pixel on the tissue. Numbers: the mean over the pixel's cells; the scale is the
+  1st–99th percentile of the pixel means over all sections (log when they span more than 50×), the same in every
+  section, with a legend. Categories: the most frequent category per pixel. Loaded only when picked, visible sections
+  first. Genes come from the table's `X` (CSR: the whole `indptr` / `indices` / `data` of a section is read to pick one
+  gene, about 12 bytes per stored value; CSC: only that gene's slice; dense: that column) and `var/_index` for the names.
+- **Filter cells** (histogram): a rule on one metric over all sections (sum of the stored per-section counts; coloured =
+  kept cells). Click or drag to move the threshold; ←/→ (Shift: 10). Thresholds snap to the 1,000 bucket edges.
+  Settings: the **metric** (search), **exclude below / above / both** with **min / max** values, **bars** (10, 100 or
+  1,000), **colour** (swatches or any colour), **Best** (several segmentations) and **remove**. A **flag or categorical**
+  obs column (e.g. `doublet`, `region`) is loaded per cell when picked and shows one bar per value; the settings have
+  **tick boxes** (ticked = excluded; a click on a bar also toggles it). A cell is excluded if it fails any rule. Cells
+  without a value are never excluded.
+- **Sort:** name, cells, % excluded, the section score (several segmentations), or the median of a histogram's metric over the
+  kept cells; ↓/↑ for the direction. **Default: by name, ascending** (also with several segmentations); a sort in the
+  URL (`?sort=score&dir=desc`) wins.
   Sorting by a value that thresholds change re-sorts live while a threshold is dragged.
-- **Sections chart:** one bubble per section: x = % excluded, y = median of the first histogram's metric over the kept
-  cells, size = cells. Hollow while a section's cell data is still loading (the value is then a lower bound from the
-  counts). Click a bubble or a tile to select the section. With grouping, bubbles are coloured by the first group level.
-  With several segmentations per section, the chart's **Best** option sets how the best segmentation of each section
-  is shown: **colour** (default; best highlighted, the others muted), **remove others** (only the best one's bubble) or
-  **none** (all alike). Each histogram has its own Best option; the **best only** switch only affects which tiles are shown.
+- **Overview** (bubble chart): one bubble per tile, size = cells, hollow while a section's cell data is still loading.
+  Settings: **x** and **y** (% excluded, % kept, cells, kept cells, section score, the median / mean / min / max of any
+  metric over the kept cells, or a numeric samplesheet column), each with an optional **threshold** (value and bad side;
+  or press in the axis margin and drag); sections on the bad side get a **red frame** in the grid. **Colour**: none,
+  the first Group level, a samplesheet column, or any of the x/y keys (viridis), with a legend. **Best** (several
+  segmentations): **colour** (best highlighted, the others muted), **remove others** or **none**. Hover a bubble for
+  its values; click it to show its section. Several Overview charts can be added.
 - **Best** (several segmentations per section): the best segmentation of a section is the one with the highest
   section score, recomputed live, also while a threshold is dragged. Three separate settings use it:
   - the toolbar switch **best only** decides which tiles are **shown** (only the best one per section);
@@ -98,11 +112,9 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
     cell-level work);
   - the bubble chart's **Best** option: **colour** / **remove others** / **none** (below).
 
-  Thresholds → scores → best → what is shown and counted; the charts never change the thresholds. The totals at the
-  top always count every segmentation.
+  Thresholds → scores → best → what is shown and counted; the charts never change the thresholds.
 - **Selection:** click = select one tile, **Shift**-click = a range (in display order), **⌘/Ctrl**-click = add or
-  remove one, **Esc** = none. The toolbar shows how many tiles are selected. Only selected tiles are marked (no hover
-  frame).
+  remove one, **Esc** = none. Only selected tiles are marked (no hover frame).
 - **Decisions** (right-click on the selection; a selection is a set of displayed tiles = section + segmentation):
   **Annotate ▸ Apply current rule** writes one row per selected tile to `decisions.csv`: the segmentation shown in the
   tile goes downstream with the current rules, saved as `filter/<datetime>.json` (one file per action). **Annotate ▸
@@ -118,8 +130,9 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
   by value (numbers numerically), empty values in `(missing)` at the end. `decision` groups on section level: **done**
   (at least one segmentation goes downstream), **exclude**, **resegment**, **NaN**. Inside a group the sort order is
   kept and tiles per row applies per group; click a header to collapse it.
-  The grouping and tiles per row are in the URL (`?group=tissue,decision&cols=6`).
-- **Selected section:** cells, excluded cells, µm per pixel, the SpatialData path, the samplesheet's extra columns
+  The grouping, tiles per row, sidebar, info and colour layer are in the URL
+  (`?group=tissue,decision&cols=6&side=1&info=1&layer=gene:EPCAM`).
+- **Selected section** (with **(i)**): the number selected, cells, excluded cells, µm per pixel, the SpatialData path, the samplesheet's extra columns
   (in the samplesheet's order), its rows in `decisions.csv` (segmentation and rule file), and a command to open it in
   napari. Every selected tile is ringed in the bubble chart; with "best only", only the displayed segmentations can be
   selected.
