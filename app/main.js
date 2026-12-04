@@ -660,7 +660,7 @@ function drawOverlay() {
   dotTime = performance.now();
 }
 
-// Segmentation mode: header on top of each tile: "ID <n>" left, section score right, the segmentation in the middle.
+// Segmentation mode: header on top of each tile: the samplesheet id left (shortened with … on narrow tiles), section score right, the segmentation in the middle.
 // - all segmentations shown: the segmentation's name as a pill in its colour;
 // - best only: one small dot per segmentation, overlapping, in its colour, best first (on top), all the same size;
 //   resting the mouse on a dot (or a click) opens it to show that segmentation's name, in its place in the stack.
@@ -680,8 +680,7 @@ function segColor(s) {
   if (!segColors.has(k)) segColors.set(k, SEG_COLORS[segColors.size % SEG_COLORS.length]);
   return segColors.get(k);
 }
-// text on a segmentation colour: white, or dark on light colours
-const onColor = hex => { const n = parseInt(hex.slice(1), 16), l = 0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255); return l > 165 ? '#1c2b3a' : '#fff'; };
+const SEG_TEXT = '#000'; // segmentation names on their colour: always black
 function pill(text, col, cx, cy, h, minX, maxX, fs) {
   octx.font = `600 ${fs}px system-ui, sans-serif`;
   let label = text;
@@ -690,7 +689,7 @@ function pill(text, col, cx, cy, h, minX, maxX, fs) {
   if (label !== text) label = label.length > 1 ? `${label.slice(0, -1)}…` : '';
   const pw = octx.measureText(label).width + h, px = Math.max(minX, Math.min(cx - pw / 2, maxX - pw));
   octx.beginPath(); octx.roundRect(px, cy - h / 2, pw, h, h / 2); octx.fillStyle = col; octx.fill();
-  octx.fillStyle = onColor(col); octx.textAlign = 'center'; octx.textBaseline = 'middle';
+  octx.fillStyle = SEG_TEXT; octx.textAlign = 'center'; octx.textBaseline = 'middle';
   octx.fillText(label, px + pw / 2, cy + 0.5);
   octx.textAlign = 'left'; octx.textBaseline = 'bottom';
   return { x: px, y: cy - h / 2, w: pw, h };
@@ -756,20 +755,34 @@ function namePill(text, col, x, cy, cover, maxX, edgeX) {
   const px = x - h / 2, pw = Math.max(h, tx + octx.measureText(label).width + pad - px);
   octx.beginPath(); octx.roundRect(px, cy - h / 2, pw, h, h / 2); octx.fillStyle = col; octx.fill();
   octx.lineWidth = 1; octx.strokeStyle = '#111'; octx.stroke();
-  octx.fillStyle = onColor(col); octx.textAlign = 'left'; octx.textBaseline = 'middle';
+  octx.fillStyle = SEG_TEXT; octx.textAlign = 'left'; octx.textBaseline = 'middle';
   octx.fillText(label, tx, cy + 0.5);
   octx.textBaseline = 'bottom';
   return { x: px, y: cy - h / 2, w: pw, h };
 }
+// text shortened with … to fit `room` px in the current font; '' if fewer than `min` characters would be left
+function fitText(text, room, min = 1) {
+  if (octx.measureText(text).width <= room) return text;
+  let l = text;
+  while (l.length > min && octx.measureText(`${l}…`).width > room) l = l.slice(0, -1);
+  return octx.measureText(`${l}…`).width <= room ? `${l}…` : '';
+}
 function drawSegLabel(s, x, y, w, e) {
   const right = scoreText(s, e.exact);
   octx.textBaseline = 'bottom';
-  // the same for every tile of a given size: "ID 7" (big tiles), "7" with a smaller font, or the score only
-  const id = w >= 120 ? `ID ${s.objIdx + 1}` : w >= 75 ? String(s.objIdx + 1) : '';
   octx.font = `bold ${w >= 120 ? 13 : w >= 75 ? 10 : 9}px system-ui, sans-serif`;
+  // left: the samplesheet id (s.object), shortened with … so that the score and the segmentation label (the dots, or
+  // the pill down to a dot) keep their room; hidden when not even 3 characters fit (very small tiles)
+  const rightW = right ? octx.measureText(right).width + 8 : 0;
+  // the middle: the dots' width; the name pill at its full width, but at most half of what the score leaves (>= a dot)
+  const n = S.rank?.get(s.object)?.length || 1, font = octx.font;
+  octx.font = `600 ${w >= 120 ? 11 : 10}px system-ui, sans-serif`;
+  const pillW = octx.measureText(segLabel(s)).width + Math.min(15, LABEL_H - 3); octx.font = font;
+  const mid = S.bestOnly ? 2 * DOT_R * (1 + 0.62 * (n - 1)) + 4 : Math.min(pillW, Math.max(16, (w - rightW) / 2 - 8));
+  const id = fitText(s.object, Math.min(w * 0.5, w - rightW - mid - 8), 3);
   octx.textAlign = 'right'; octx.fillStyle = '#ccc'; octx.fillText(right, x + w, y - 3);
   octx.textAlign = 'left'; octx.fillStyle = '#ddd'; octx.fillText(id, x, y - 3);
-  const minX = x + (id ? octx.measureText(id).width + 8 : 0), maxX = x + w - (right ? octx.measureText(right).width + 8 : 0);
+  const minX = x + (id ? octx.measureText(id).width + 8 : 0), maxX = x + w - rightW;
   const cy = y - LABEL_H / 2 - 1;
   if (maxX - minX >= 12) {
     if (S.bestOnly) drawSegDots(s, x + w / 2, cy, minX, maxX, x + w);
