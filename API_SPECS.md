@@ -19,17 +19,19 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
   "version": 1,
   "dataset": { "samplesheet": "/path/to/samplesheet.csv" },
   "selected": "Skin_A2",
-  "view":   { "tiles_per_row": 6, "first_visible": "Breast" },
-  "layers": { "dapi": true, "excluded": true, "spoqc": null },
+  "view":   { "tiles_per_row": 6, "first_visible": "Breast", "sidebar": false, "info": false },
+  "layers": { "dapi": true, "excluded": true, "colour": { "kind": "obs", "name": "transcript_counts" } },
   "rules": [
-    { "id": "r1", "metric": "spoqc_mean_hqcr_hqtr_hqpr", "keep": [0.5, null], "sections": "all", "bars": 100, "best": "none" }
+    { "id": "r1", "metric": "spoqc_mean_hqcr_hqtr_hqpr", "dir": "below", "keep": [0.5, null], "sections": "all",
+      "bars": 100, "color": "#E69F00", "best": "none" },
+    { "id": "r2", "metric": "doublet", "exclude": ["1"], "sections": "all", "color": "#56B4E9" }
   ],
   "sort":   { "by": "median", "metric": "spoqc_mean_hqcr_hqtr_hqpr", "dir": "asc" },
   "score":  { "by": "pct_kept", "metric": null },
   "group":  ["tissue", "decision"],
   "charts": [
-    { "id": "c1", "type": "bubble", "x": "pct_excluded",
-      "y": { "stat": "median", "metric": "spoqc_mean_hqcr_hqtr_hqpr" }, "size": "cells", "best": "colour" }
+    { "id": "c1", "type": "bubble", "x": "pct_excluded", "y": "median:spoqc_mean_hqcr_hqtr_hqpr", "color": "group",
+      "size": "cells", "best": "colour", "thresholds": { "x": { "value": 30, "bad": "high" }, "y": null } }
   ]
 }
 ```
@@ -37,13 +39,15 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
 | Field | Meaning |
 |---|---|
 | `selected` | one section ID, or `null` |
-| `view` | zoom as tiles per row; scroll as the section at the top (works on any screen size) |
-| `layers.spoqc` | `null`, `"map:<channel>"` or `"mask:<label>"` (one at a time) |
-| `rules` | one rule per histogram. `keep` = the kept range, `null` = open end. A cell is excluded if it fails any rule. `sections`: `"all"` now, a list of section IDs later. `best` (several segmentations per section): which segmentations the histogram counts: `"none"` (default, all) or `"remove"` (only the best segmentation of each section, recomputed live from the section score). The rule itself always applies to every segmentation's cells; `best` only changes what the histogram shows. The toolbar switch "best only" only changes which tiles are shown |
-| `sort.by` | `name`, `cells`, `pct_excluded` or `median` (with `metric`); `dir`: `asc` / `desc` |
+| `view` | zoom as tiles per row; scroll as the section at the top (works on any screen size); `sidebar`: the sidebar with the plots is open (closed at start); `info`: the selected-section info is shown ((i) in the toolbar) |
+| `layers.colour` | `null` or one colour layer: `{"kind": "obs", "name": <obs column>}` or `{"kind": "gene", "name": <gene>}`, per 128² pixel (numbers: mean over the pixel's cells; categories: the most frequent one), the same scale in every section |
+| `rules` | one rule per "Filter cells" histogram, in the sidebar's order. A precomputed metric: `dir` = `"below"` / `"above"` / `"both"` (which side is excluded), `keep` = the kept range, `null` = open end. A flag or categorical obs column: `exclude` = the ticked values. A cell is excluded if it fails any rule. `sections`: `"all"` now, a list of section IDs later. `color`: the histogram's colour. `best` (several segmentations per section): which segmentations the histogram counts: `"none"` (default, all) or `"remove"` (only the best segmentation of each section, recomputed live from the section score). The rule itself always applies to every segmentation's cells; `best` only changes what the histogram shows. The toolbar switch "best only" only changes which tiles are shown |
+| `sort.by` | `name`, `cells`, `pct_excluded`, `score` (several segmentations) or `median` (with `metric`); `dir`: `asc` / `desc`. **Default: `name`, `asc`** when no sort is given. In the URL as `?sort=score&dir=desc` (`sort=median:<metric>` for a median); the default isn't written |
 | `score` | section score for ranking and "best only" (several segmentations per object): `by` = `pct_kept` (default), `kept` or `median` (with `metric`, over the kept cells); higher = better |
-| `group` | grouping levels, outermost first: `"decision"` (section level: `done` / `exclude` / `resegment` / `NaN`), `"segmentation"` (one group per segmentation, e.g. cell / nucleus / cellpose), `"id"` (one group per section, all its segmentations together) or samplesheet column names; `[]` = no grouping. In the URL as `?group=segmentation,decision` |
-| `charts` | the bubble chart for now; more types later. `best` (several segmentations per section): how the best segmentation of each section is shown: `"colour"` (default; best in a highlight colour, the others muted), `"remove"` (only the best one's bubble) or `"none"` (all alike). In the URL as `chart_best=` |
+| `group` | grouping levels, outermost first: `"decision"` (section level: `done` / `exclude` / `resegment` / `NaN`), `"segmentation"` (one group per segmentation, e.g. cell / nucleus / cellpose), `"id"` (one group per section, all its segmentations together) or samplesheet column names; `[]` = no grouping |
+| `charts` | the "Overview" bubble charts, in the sidebar's order. `x`, `y`: `pct_excluded`, `pct_kept`, `cells`, `kept`, `score`, `<stat>:<metric>` (`median` / `mean` / `min` / `max` over the kept cells) or `meta:<column>` (numeric samplesheet column). `color`: the same keys, or `none`, `group` (the first Group level) or `meta:<column>` (categories). `thresholds`: per axis `null` or `{value, bad}` (`bad` = `"high"` / `"low"`); sections on the bad side get a red frame in the grid. `best` (several segmentations per section): `"colour"` (default; best highlighted, the others muted), `"remove"` (only the best one's bubble) or `"none"` (all alike) |
+
+**In the URL:** `?group=tissue,decision&cols=6&sort=score&dir=desc&side=1&info=1&layer=obs:transcript_counts` (or `layer=gene:EPCAM`). Plots aren't in the URL yet.
 
 When read, the state also contains a read-only `computed` part:
 
