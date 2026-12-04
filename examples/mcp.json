@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "lightbox": {
+      "command": "python3",
+      "args": ["/path/to/lightbox/scripts/lightbox_bridge.py", "mcp"]
+    }
+  }
+}
