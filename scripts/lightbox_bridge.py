@@ -64,11 +64,11 @@ TOOLS = [
          required=["target"]),
     dict(name="connect_tab", cli="connect", level="bridge", pos="code",
          description="Connect a Lightbox tab the user already has open (one the agent didn't open). When the user pastes a "
-                     "Lightbox code (e.g. 'Lightbox code K7F-3QX', from 'Connect agent' in the plug menu of Lightbox's top "
-                     "bar), call this with the code; the tab connects without a reload (access Read + View; the user can "
-                     "change it). If the user pastes a Lightbox URL instead, call open_lightbox with that URL: it opens the "
+                     "code like lightbox:K7F-3QX (format lightbox:XXX-XXX, from 'Connect agent' in the plug menu of "
+                     "Lightbox's top bar), call this with it, as pasted; the tab connects without a reload (access Read + "
+                     "View; the user can change it). If the user pastes a Lightbox URL instead, call open_lightbox with that URL: it opens the "
                      "same view in a new, connected tab. Returns the tab id.",
-         params={"code": dict(S, description="the 6-character code shown in the tab, e.g. K7F-3QX"),
+         params={"code": dict(S, description="the code shown in the tab, e.g. lightbox:K7F-3QX (the prefix, case and spaces don't matter)"),
                  "wait": dict(N, description="seconds to wait for the tab to offer the code (default 20)")},
          required=["code"]),
     dict(name="list_tabs", cli="tabs", level="bridge", description="The connected Lightbox tabs: id, URL, title, browser, access level.", params={}),
@@ -433,7 +433,7 @@ class Helper:
     def connect_tab(self, code, wait=20):
         code = norm_code(code)
         if not code:
-            raise ValueError("a Lightbox code has 6 letters or digits, e.g. K7F-3QX")
+            raise ValueError("a Lightbox code looks like lightbox:K7F-3QX (6 letters or digits)")
         now = time.time()
         self.failed = [t for t in self.failed if now - t < 600]
         if len(self.failed) >= 10:
@@ -446,7 +446,7 @@ class Helper:
             entry = self.pairs.pop(code, None) if code in self.pairs and time.time() - self.pairs[code]["since"] < 900 else None
         if entry is None:
             self.failed.append(time.time())
-            raise LookupError(f"no Lightbox tab is showing the code {code[:3]}-{code[3:]} (it is shown in the tab after "
+            raise LookupError(f"no Lightbox tab is showing the code lightbox:{code[:3]}-{code[3:]} (it is shown in the tab after "
                               "'Connect agent' in the plug menu, for 10 minutes; check the code or press Connect agent again)")
         hello, ws, origin = entry["hello"], entry["ws"], entry["origin"]
         u = urllib.parse.urlsplit(origin)
@@ -636,8 +636,13 @@ CODE_ALPHA = set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
 
 
 def norm_code(code):
-    """'k7f-3qx', 'Lightbox code K7F 3QX' -> 'K7F3QX' (None if it isn't a code)"""
-    s = str(code or "").upper().replace("LIGHTBOX CODE", "").replace("-", "").replace(" ", "").strip()
+    """'lightbox:NZ9-K9T', 'NZ9-K9T', ' Lightbox: nz9 k9t ' -> 'NZ9K9T' (None if it isn't a code)"""
+    s = "".join(str(code or "").upper().split())          # case-insensitive, spaces anywhere
+    for prefix in ("LIGHTBOX:", "LIGHTBOXCODE", "LIGHTBOX"):
+        if s.startswith(prefix):
+            s = s[len(prefix):].lstrip(":")
+            break
+    s = s.replace("-", "")
     return s if len(s) == 6 and set(s) <= CODE_ALPHA else None
 
 
@@ -834,8 +839,10 @@ def mcp():
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "protocolVersion": v if v in supported else supported[0], "capabilities": {"tools": {}},
                 "serverInfo": {"name": "lightbox", "version": VERSION},
-                "instructions": "Lightbox shows many spatial-omics sections side by side. Start with open_lightbox (a "
-                                "samplesheet or a Lightbox URL), then get_state. Thresholds are real metric values; "
+                "instructions": "Lightbox shows many spatial-omics sections side by side. When the user pastes a code like "
+                                "lightbox:ABC-123 (format lightbox:XXX-XXX), call connect_tab with it: it connects the Lightbox "
+                                "tab they have open. When they paste a Lightbox URL, call open_lightbox with it. Otherwise "
+                                "start with open_lightbox (a samplesheet or a Lightbox URL), then get_state. Thresholds are real metric values; "
                                 "decisions need Annotate access, which only the user can give in the page."}})
         elif method == "ping":
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
