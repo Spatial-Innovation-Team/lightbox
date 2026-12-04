@@ -55,7 +55,7 @@ const S = {
   sections: [], metricNames: [], edges: new Map(), scales: new Map(),
   hists: [], sort: { key: 'name', dir: 'asc' }, cols: 6, selected: null, hover: null,
   show: { dapi: true, cells: true }, layer: null, dataset: { samplesheet: null, columns: [] },
-  segMode: false, bestOnly: false, best: new Set(), score: { by: 'pct_kept', metric: null },
+  segMode: false, bestOnly: false, bestUpdate: 'delayed', best: new Set(), score: { by: 'pct_kept', metric: null },
   charts: [],                                     // Overview charts (see plots); hists = Filter cells histograms
   colour: null,                                   // colour layer {kind: 'obs' | 'gene', name, type: 'num' | 'cat', ...} or null
   side: false, info: false,                       // sidebar open; selected-section info shown
@@ -309,12 +309,14 @@ function applySort() {
 // Re-sorting (and "best only") follows the thresholds LIVE: a threshold move asks for a sort, and the next animation
 // frame sorts before drawing (at most once per frame, no waiting for the mouse to be released).
 let sortWanted = false;
-// A threshold drag (histogram handle) freezes the best segmentation of each object and the order of the header dots;
-// the dots then grow or shrink with score / 1st score. On release best is recomputed and the dots animate to the new
-// order at equal size (see drawSegDots).
+// Best menu "Update" (S.bestUpdate):
+// - delayed (default): a threshold drag (histogram handle) freezes the best segmentation of each object and the order
+//   of the header dots; the dots then grow or shrink with score / 1st score. On release best is recomputed and the dots
+//   animate to the new order at equal size (see drawSegDots).
+// - instant: nothing is frozen; best, the shown tile and the dot order follow the thresholds live, dots stay equal.
 const segDrag = { on: false, best: null, rank: null };
 function beginSegDrag() {
-  if (!S.segMode || segDrag.on || !S.rank) return;
+  if (!S.segMode || segDrag.on || !S.rank || S.bestUpdate === 'instant') return;
   Object.assign(segDrag, { on: true, best: new Set(S.best), rank: new Map([...S.rank].map(([k, v]) => [k, [...v]])) });
 }
 function endSegDrag() {
@@ -656,9 +658,10 @@ function drawOverlay() {
 // Segmentation mode: header on top of each tile: "ID <n>" left, section score right, the segmentation in the middle.
 // - all segmentations shown: the segmentation's name as a pill in its colour;
 // - best only: one small dot per segmentation, overlapping, in its colour, best first (on top), all the same size;
-//   a click on a dot opens it to show that segmentation's name. While a threshold is dragged, the order stays as it was
-//   (the tile keeps showing that first segmentation) and the other dots are sized by score / 1st score (capped to fit
-//   the header); on release they move to the new order and back to the same size in a short animation.
+//   resting the mouse on a dot (or a click) opens it to show that segmentation's name, in its place in the stack.
+//   Update "delayed": while a threshold is dragged, the order stays as it was (the tile keeps showing that first
+//   segmentation) and the other dots are sized by score / 1st score (capped to fit the header); on release they move to
+//   the new order and back to the same size in a short animation. Update "instant": the order follows live.
 // Name = the table name without its suffix (cell_table -> cell, cellpose_boundaries -> cellpose).
 const stripSeg = n => (n || '').replace(/_(boundaries|circles|polygons|table|labels|shapes)$/, '');
 const segLabel = s => stripSeg(s.table) || s.table;
@@ -702,12 +705,12 @@ function dotTargets(obj) {
   const mid = (xs.at(-1) || 0) / 2;
   return list.map((s, i) => ({ s, x: xs[i] - mid, r: rs[i] }));
 }
-function drawSegDots(s, cx, cy, minX, maxX) {
+function drawSegDots(s, cx, cy, minX, maxX, edgeX) {
   const now = performance.now(), dt = Math.min(33, now - (dotTime || now));
   const targets = dotTargets(s.object);
   let cur = dotState.get(s.object);
   if (!cur) { cur = new Map(); dotState.set(s.object, cur); }
-  const k = segDrag.on ? 1 : 1 - Math.exp(-dt / DOT_TAU);
+  const k = segDrag.on || S.bestUpdate === 'instant' ? 1 : 1 - Math.exp(-dt / DOT_TAU);
   let moving = false;
   for (const t of targets) {
     const c = cur.get(t.s) || { x: t.x, r: t.r };
@@ -719,14 +722,39 @@ function drawSegDots(s, cx, cy, minX, maxX) {
   // keep the dots inside the middle of the header
   const lo = Math.min(...targets.map(t => cur.get(t.s).x - cur.get(t.s).r)), hi = Math.max(...targets.map(t => cur.get(t.s).x + cur.get(t.s).r));
   const shift = Math.max(minX - (cx + lo), Math.min(0, maxX - (cx + hi)));
-  for (let i = targets.length - 1; i >= 0; i--) { // best last = on top
+  // worst first, best last = on top. An opened dot is drawn as its name pill in the same place in the stack: it
+  // extends to the right from its dot; better dots stay on top of its left end, worse dots lie under it.
+  for (let i = targets.length - 1; i >= 0; i--) {
     const d = targets[i].s, c = cur.get(d), x = cx + shift + c.x;
+    if (d === dotOpen) {
+      // the text starts right of the better dots that cover the pill's left end
+      const cover = Math.max(x - c.r, ...targets.slice(0, i).map(t => cx + shift + cur.get(t.s).x + cur.get(t.s).r));
+      const b = namePill(segLabel(d), segColor(d), x, cy, cover, maxX, edgeX);
+      dotHits.push({ s: d, tile: s, ...b });
+      continue;
+    }
     octx.beginPath(); octx.arc(x, cy, c.r, 0, 2 * Math.PI);
     octx.fillStyle = segColor(d); octx.fill(); octx.lineWidth = 1; octx.strokeStyle = '#111'; octx.stroke();
     dotHits.push({ s: d, tile: s, x: x - Math.max(c.r, 5), y: cy - 7, w: 2 * Math.max(c.r, 5), h: 14 });
   }
-  const open = dotOpen && targets.find(t => t.s === dotOpen);
-  if (open) { const b = pill(segLabel(open.s), segColor(open.s), cx + shift + cur.get(open.s).x, cy, 14, minX, maxX, 10); dotHits.push({ s: open.s, tile: s, ...b }); }
+}
+// an opened dot: a pill whose left end is centred on the dot (x) and that extends to the right; the text starts after
+// `cover` (the right edge of the dots on top of it) and is shortened to end before maxX (or, if too little room is
+// left, before the tile's right edge)
+function namePill(text, col, x, cy, cover, maxX, edgeX) {
+  const h = 14, pad = 5;
+  octx.font = '600 10px system-ui, sans-serif';
+  const tx = Math.max(x + pad, cover + 3);
+  const fit = end => { let l = text; while (l.length > 1 && octx.measureText(l).width > end - pad - tx) l = l.slice(0, -1); return l === text ? l : l.length > 1 ? `${l.slice(0, -1)}…` : ''; };
+  let label = fit(maxX);
+  if (label.length < Math.min(4, text.length)) label = fit(edgeX);
+  const px = x - h / 2, pw = Math.max(h, tx + octx.measureText(label).width + pad - px);
+  octx.beginPath(); octx.roundRect(px, cy - h / 2, pw, h, h / 2); octx.fillStyle = col; octx.fill();
+  octx.lineWidth = 1; octx.strokeStyle = '#111'; octx.stroke();
+  octx.fillStyle = onColor(col); octx.textAlign = 'left'; octx.textBaseline = 'middle';
+  octx.fillText(label, tx, cy + 0.5);
+  octx.textBaseline = 'bottom';
+  return { x: px, y: cy - h / 2, w: pw, h };
 }
 function drawSegLabel(s, x, y, w, e) {
   const right = scoreText(s, e.exact);
@@ -739,21 +767,40 @@ function drawSegLabel(s, x, y, w, e) {
   const minX = x + (id ? octx.measureText(id).width + 8 : 0), maxX = x + w - (right ? octx.measureText(right).width + 8 : 0);
   const cy = y - LABEL_H / 2 - 1;
   if (maxX - minX >= 12) {
-    if (S.bestOnly) drawSegDots(s, x + w / 2, cy, minX, maxX);
+    if (S.bestOnly) drawSegDots(s, x + w / 2, cy, minX, maxX, x + w);
     else pill(segLabel(s), segColor(s), x + w / 2, cy, Math.min(15, LABEL_H - 3), minX, maxX, w >= 120 ? 11 : 10);
   }
   octx.font = '11px system-ui, sans-serif';
 }
-// a click on a header dot opens (or closes) it; returns true if the click was on a dot
-function clickDot(ev) {
+// A header dot opens (shows its name) when the mouse rests on it for DOT_HOVER_MS, so passing over it (moving the mouse,
+// scrolling) opens nothing; leaving it closes it. A click (touchscreens) opens it too; a click on a dot opened by a
+// click, or anywhere else, closes it. A click on a dot doesn't select the tile.
+const DOT_HOVER_MS = 300;
+let dotPinned = false, dotCand = null, dotTimer = 0; // opened by a click; the dot under the mouse; its hover timer
+function dotAt(ev) {
   const r = $('gl').getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
-  const hit = dotHits.findLast(d => px >= d.x && px <= d.x + d.w && py >= d.y && py <= d.y + d.h);
-  const was = dotOpen;
-  dotOpen = hit && hit.s !== was ? hit.s : null;
-  if (dotOpen !== was) schedule();
+  return dotHits.findLast(d => px >= d.x && px <= d.x + d.w && py >= d.y && py <= d.y + d.h) || null; // topmost
+}
+function setDotOpen(s, pinned = false) { if (s !== dotOpen) schedule(); dotOpen = s; dotPinned = !!s && pinned; }
+function hoverDot(ev) {
+  if (ev && ev.pointerType === 'touch') return;
+  const s = ev ? dotAt(ev)?.s || null : null;
+  if (s !== dotCand) {
+    clearTimeout(dotTimer); dotCand = s;
+    if (s && s !== dotOpen) dotTimer = setTimeout(() => { if (dotCand === s) setDotOpen(s); }, DOT_HOVER_MS);
+  }
+  if (dotOpen && s !== dotOpen) setDotOpen(null);
+}
+// returns true if the click was on a dot
+function clickDot(ev) {
+  const hit = dotAt(ev);
+  clearTimeout(dotTimer);
+  if (!hit) setDotOpen(null);
+  else if (hit.s === dotOpen && dotPinned) setDotOpen(null);
+  else setDotOpen(hit.s, true);
   return !!hit;
 }
-const overDot = ev => { const r = $('gl').getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top; return dotHits.some(d => px >= d.x && px <= d.x + d.w && py >= d.y && py <= d.y + d.h); };
+const overDot = ev => !!dotAt(ev);
 
 // ---- plots in the sidebar: "Filter cells" (histogram) and "Overview" (bubble chart) ------------------------------
 // The sidebar starts closed and empty; its "+" adds a plot. Every plot has ONE settings button (gear) that opens a
@@ -1283,7 +1330,8 @@ function renderInfo() {
   const stage = $('gl');
   let down = null;
   stage.addEventListener('pointerdown', ev => { down = { x: ev.clientX, y: ev.clientY }; });
-  stage.addEventListener('pointermove', ev => { const s = tileAt(ev); stage.style.cursor = overDot(ev) ? 'pointer' : ''; if (s !== S.hover) { S.hover = s; schedule(); } });
+  stage.addEventListener('pointermove', ev => { const s = tileAt(ev); stage.style.cursor = overDot(ev) ? 'pointer' : ''; hoverDot(ev); if (s !== S.hover) { S.hover = s; schedule(); } });
+  stage.addEventListener('pointerleave', () => hoverDot(null));
   stage.addEventListener('pointerup', ev => {
     if (ev.button === 0 && down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) <= 4) {
       if (clickDot(ev)) { down = null; return; }
@@ -1304,6 +1352,7 @@ function renderInfo() {
     ev.preventDefault(); // also stops the browser's page zoom on Ctrl/⌘ + wheel
     if (ev.ctrlKey || ev.metaKey) return;
     cam.y += ev.deltaY; clampScroll(); schedule();
+    clearTimeout(dotTimer); dotCand = null; if (dotOpen && !dotPinned) setDotOpen(null); // scrolling opens nothing
   }, { passive: false });
   window.addEventListener('keydown', ev => {
     if (ev.target !== document.body) return;
@@ -1341,6 +1390,13 @@ function renderScoreOptions() {
 $('scoreBy').onchange = ev => { const v = ev.target.value; if (v.startsWith('median:')) setScore('median', v.slice(7)); else setScore(v); };
 window.qcView.score = (by, metric) => (by ? setScore(by, metric).then(() => renderScoreOptions()) : { ...S.score });
 $('bestOnly').onchange = ev => { S.bestOnly = ev.target.checked; applySort(); };
+function setBestUpdate(v) {
+  S.bestUpdate = v === 'instant' ? 'instant' : 'delayed';
+  for (const b of document.querySelectorAll('#bestUpdate button')) b.setAttribute('aria-pressed', String(b.dataset.v === S.bestUpdate));
+  updateToolbarTitles(); writeURL();
+}
+for (const b of document.querySelectorAll('#bestUpdate button')) b.onclick = () => setBestUpdate(b.dataset.v);
+window.qcView.bestUpdate = v => { if (v) setBestUpdate(v); return S.bestUpdate; };
 $('bigger').onclick = () => setCols(S.cols - 1);
 $('smaller').onclick = () => setCols(S.cols + 1);
 $('showDapi').onchange = ev => { S.show.dapi = ev.target.checked; schedule(); };
@@ -1694,7 +1750,7 @@ window.addEventListener('pointerdown', ev => {
 function updateToolbarTitles() {
   const sortLabel = $('sortKey').selectedOptions[0]?.textContent || S.sort.key;
   $('sortBtn').title = `Sort: ${sortLabel} ${S.sort.dir === 'asc' ? '↓' : '↑'}`;
-  $('bestBtn').title = `Best: ${S.bestOnly ? 'best only' : 'all segmentations shown'} · section score: ${scoreName()}`;
+  $('bestBtn').title = `Best: ${S.bestOnly ? 'best only' : 'all segmentations shown'} · section score: ${scoreName()} · update: ${S.bestUpdate}`;
   $('layersBtn').title = `Layers: DAPI ${S.show.dapi ? 'on' : 'off'}, excluded cells ${S.show.cells ? 'on' : 'off'}, colour ${S.colour ? `${S.colour.kind === 'gene' ? 'gene ' : ''}${S.colour.name}` : 'none'}`;
   $('groupBtn').title = `Group by: ${S.group.join(' → ') || 'none'}`;
   $('colsPill').title = `Tiles: ${S.cols} per row`;
@@ -1704,7 +1760,7 @@ function updateToolbarTitles() {
   $('sideBtn').title = `Sidebar (plots): ${S.side ? 'open' : 'closed'}`;
 }
 const renderSortDir = () => { $('sortDir').textContent = S.sort.dir === 'asc' ? '↓ Ascending' : '↑ Descending'; };
-// In the URL: ?group=tissue,decision&cols=4&sort=score&dir=desc&side=1&info=1&layer=obs:transcript_counts (or gene:ACTB)
+// In the URL: ?group=tissue,decision&cols=4&sort=score&dir=desc&side=1&info=1&layer=obs:transcript_counts (or gene:ACTB)&best_update=instant
 function writeURL() {
   if (!S.started) return;
   const u = new URL(location.href), set = (k, v) => (v ? u.searchParams.set(k, v) : u.searchParams.delete(k));
@@ -1713,6 +1769,7 @@ function writeURL() {
   set('sort', defaultSort ? '' : S.sort.key); set('dir', defaultSort ? '' : S.sort.dir);
   set('side', S.side ? '1' : ''); set('info', S.info ? '1' : '');
   set('layer', S.colour ? `${S.colour.kind}:${S.colour.name}` : '');
+  set('best_update', S.bestUpdate === 'instant' ? 'instant' : ''); // the default (delayed) isn't written
   u.searchParams.delete('chart_best');
   history.replaceState(null, '', u);
 }
@@ -1724,6 +1781,7 @@ function readURL() {
   const sk = u.searchParams.get('sort'), sd = u.searchParams.get('dir');
   S.sort = { key: sk || 'name', dir: sd === 'desc' || sd === 'asc' ? sd : 'asc' };
   renderSortDir();
+  setBestUpdate(u.searchParams.get('best_update'));
   const layer = u.searchParams.get('layer');
   return { side: u.searchParams.get('side') === '1', info: u.searchParams.get('info') === '1',
            layer: layer && /^(obs|gene):./.test(layer) ? { kind: layer.slice(0, layer.indexOf(':')), name: layer.slice(layer.indexOf(':') + 1) } : null };
