@@ -105,7 +105,8 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
   segmentations): **colour** (best highlighted, the others muted), **remove others** or **none**. Hover a bubble for
   its values; click it to show its section. Several Overview charts can be added.
 - **Best** (several segmentations per section): the best segmentation of a section is the one with the highest
-  section score, recomputed live, also while a threshold is dragged. Three separate settings use it:
+  section score. It is recomputed whenever the thresholds change, but **not while a threshold handle is dragged**:
+  during a drag it stays as it was, and on release it switches to the new best. Three separate settings use it:
   - the toolbar switch **best only** decides which tiles are **shown** (only the best one per section);
   - each histogram's **Best** option decides what it **counts**: **none** (all segmentations, default) or **remove
     others** (only the best one per section; a change of best swaps that section's stored per-section counts, no
@@ -113,6 +114,12 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
   - the bubble chart's **Best** option: **colour** / **remove others** / **none** (below).
 
   Thresholds → scores → best → what is shown and counted; the charts never change the thresholds.
+- **Tile header** (several segmentations): ID left, section score right, the segmentation in the middle. With all
+  segmentations shown it is the segmentation's name in its colour. With **best only** it is one small dot per
+  segmentation, overlapping, in its colour, best first (on top), all the same size; click a dot to show its name.
+  While a threshold is dragged the dots keep their order, the first dot is the reference and the others are sized by
+  score ÷ 1st score (capped to fit the header), so a segmentation that becomes better grows bigger than the first
+  dot. On release the dots move to the new order and back to the same size, and the tile shows the new best.
 - **Selection:** click = select one tile, **Shift**-click = a range (in display order), **⌘/Ctrl**-click = add or
   remove one, **Esc** = none. Only selected tiles are marked (no hover frame).
 - **Decisions** (right-click on the selection; a selection is a set of displayed tiles = section + segmentation):
