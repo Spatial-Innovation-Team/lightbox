@@ -94,7 +94,7 @@ def main():
     # ids: every samplesheet id in order (also those left out), so decisions.csv can give each one a row
     doc = {"samplesheet": str(sheet), "columns": extra, "ids": [r["id"] for r in rows], "sections": sections}
     (out / "sections.json").write_text(json.dumps(doc, indent=1))
-    for f in ("index.html", "main.js", "worker.js"):
+    for f in ("index.html", "main.js", "worker.js", "bridge.js"):
         shutil.copy(app / f, out / f)
     print(f"{len(sections)} tiles ({len(left_out)} sections left out) from {sheet} -> {out}/sections.json; "
           f"metadata columns: {', '.join(extra) or 'none'}; serve {out} and open index.html")

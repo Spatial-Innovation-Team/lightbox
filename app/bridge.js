@@ -1,0 +1,209 @@
+// Lightbox agent bridge (API_SPECS.md section 4). The PAGE connects out to the local helper (scripts/lightbox_bridge.py)
+// over a WebSocket on 127.0.0.1; the helper never reaches into the browser. It is off unless the page was opened with
+// the bridge parameters (#lb-bridge=<port>.<token>.<tab>, put there by the helper); they are removed from the address
+// bar at once and kept in sessionStorage, so a reload reconnects. Every agent call goes through window.qcViewer.
+// Access levels are enforced HERE (not only in the helper): read < view < annotate; Read + View by default, Annotate
+// only if the user picks it. Shown once on connecting (popover of the plug icon: level, undo, disconnect).
+const KEY = 'lb-bridge';
+const LEVELS = ['read', 'view', 'annotate'];
+const LEVEL_NAMES = { read: 'Read', view: 'Read + View', annotate: 'Read + View + Annotate' };
+const TOOL_LEVEL = {
+  ping: 'read', get_state: 'read', list_sections: 'read', get_section: 'read', get_histogram: 'read', screenshot: 'read',
+  set_state: 'view', set_threshold: 'view', remove_rule: 'view', sort_by: 'view', select_section: 'view', group_by: 'view',
+  set_layer: 'view', add_plot: 'view', set_tiles_per_row: 'view', set_best: 'view', undo: 'view',
+  set_decision: 'annotate',
+};
+const allowed = (level, need) => LEVELS.indexOf(level) >= LEVELS.indexOf(need);
+const store = {
+  get() { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch { return null; } },
+  set(v) { try { if (v) sessionStorage.setItem(KEY, JSON.stringify(v)); else sessionStorage.removeItem(KEY); } catch { /* private mode: no reconnect on reload */ } },
+};
+
+// 1. the parameters: read and remove from the address bar before anything else writes the URL
+let cfg = store.get(), fresh = false;
+{
+  const m = location.hash.match(/(?:^#|&)lb-bridge=([0-9]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)/);
+  if (m) {
+    cfg = { port: Number(m[1]), token: m[2], tab: m[3], level: 'view' };
+    store.set(cfg); fresh = true;
+    const rest = location.hash.slice(1).split('&').filter(x => !x.startsWith('lb-bridge=')).join('&');
+    history.replaceState(history.state, '', location.pathname + location.search + (rest ? `#${rest}` : ''));
+  }
+}
+
+if (cfg) {
+  const PLUG = '<svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>';
+  const css = document.createElement('style');
+  css.textContent = `#agentBtn[data-state="on"] .line-icon { color: #5fd0c0; } #agentBtn[data-state="wait"] .line-icon { color: #f5a524; }
+    #agentBtn[data-state="off"] .line-icon { color: #8a8a8a; } .tb-end { gap: 8px; }
+    #agentPop label { display: flex; gap: 6px; align-items: center; margin: 3px 0; color: #ddd; } #agentPop .pop-row button:disabled { opacity: .4; }`;
+  document.head.append(css);
+  const btn = Object.assign(document.createElement('button'), { className: 'pill', id: 'agentBtn', innerHTML: PLUG });
+  btn.setAttribute('aria-haspopup', 'dialog'); btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-label', 'Agent');
+  document.querySelector('#toolbar .tb-end').prepend(btn);
+  const pop = Object.assign(document.createElement('div'), { id: 'agentPop', className: 'pop' });
+  pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Agent');
+  document.body.append(pop);
+
+  let ws = null, state = 'wait', closedByUser = false, retry = 0, timer = null;
+  const undoStack = []; // [{tool, view} | {tool, rows}], one step per agent action
+
+  const setStateIcon = s => {
+    state = s; btn.dataset.state = s;
+    btn.title = `Agent: ${s === 'on' ? `connected (${LEVEL_NAMES[cfg.level]})` : s === 'wait' ? 'connecting…' : 'not connected'}`;
+  };
+  function openPop() {
+    render(); pop.style.display = 'block'; btn.setAttribute('aria-expanded', 'true');
+    const r = btn.getBoundingClientRect();
+    pop.style.left = `${Math.max(8, Math.min(r.right - pop.offsetWidth, innerWidth - pop.offsetWidth - 8))}px`; pop.style.top = `${r.bottom + 6}px`;
+  }
+  const closePop = () => { pop.style.display = 'none'; btn.setAttribute('aria-expanded', 'false'); };
+  btn.onclick = () => (pop.style.display === 'block' ? closePop() : openPop());
+  window.addEventListener('pointerdown', ev => { if (!ev.target.closest('#agentPop, #agentBtn')) closePop(); });
+  window.addEventListener('keydown', ev => { if (ev.key === 'Escape') closePop(); });
+  function render() {
+    pop.textContent = '';
+    const lab = Object.assign(document.createElement('span'), { className: 'pop-label', textContent: 'Agent access' });
+    pop.append(lab);
+    for (const lv of LEVELS) {
+      const r = Object.assign(document.createElement('input'), { type: 'radio', name: 'agentLevel', value: lv, checked: cfg.level === lv, disabled: state === 'off' });
+      r.onchange = () => setLevel(lv);
+      const l = document.createElement('label'); l.append(r, ` ${LEVEL_NAMES[lv]}`); pop.append(l);
+    }
+    const row = Object.assign(document.createElement('div'), { className: 'pop-row' });
+    const last = undoStack.at(-1);
+    const undo = Object.assign(document.createElement('button'), { textContent: 'Undo', disabled: !last, title: last ? `Undo the agent's last action (${last.tool})` : 'Nothing to undo' });
+    undo.onclick = async () => { try { await undoLast(); } catch (err) { console.warn(err); } render(); };
+    const disc = Object.assign(document.createElement('button'), { textContent: state === 'off' ? 'Forget' : 'Disconnect' });
+    disc.onclick = () => { disconnect(); closePop(); };
+    row.append(undo, disc); pop.append(row);
+  }
+  function setLevel(lv) {
+    cfg.level = lv; store.set(cfg); setStateIcon(state);
+    if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'level', level: lv }));
+  }
+  function disconnect() {
+    closedByUser = true; clearTimeout(timer);
+    try { ws?.close(1000, 'disconnected by the user'); } catch { /* closed */ }
+    store.set(null); btn.remove(); pop.remove();
+  }
+
+  function connect() {
+    if (closedByUser) return;
+    setStateIcon('wait');
+    try { ws = new WebSocket(`ws://127.0.0.1:${cfg.port}/page`); } catch { return later(); }
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: cfg.token, tab: cfg.tab, level: cfg.level, url: location.href, title: document.title, ua: navigator.userAgent }));
+    ws.onmessage = async ev => {
+      let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'welcome') {
+        retry = 0; if (msg.tab && msg.tab !== cfg.tab) { cfg.tab = msg.tab; store.set(cfg); }
+        setStateIcon('on');
+        if (fresh) { fresh = false; openPop(); } // shown once when connecting
+        return;
+      }
+      if (msg.type === 'call') ws.send(JSON.stringify({ type: 'result', id: msg.id, ...(await run(msg.tool, msg.args || {})) }));
+    };
+    ws.onclose = ev => {
+      ws = null;
+      if (closedByUser) return;
+      if (ev.code === 4001) { setStateIcon('off'); btn.title = 'Agent: the helper restarted or the link is old; ask the agent to open Lightbox again'; return; }
+      setStateIcon('wait'); later();
+    };
+  }
+  const later = () => { clearTimeout(timer); timer = setTimeout(connect, Math.min(10000, 1000 * 2 ** retry++)); };
+
+  // 2. the tools: level check, then window.qcViewer; mutating calls get an undo step
+  const V = () => window.qcViewer;
+  const brief = st => ({ rules: st.rules, sort: st.sort, group: st.group, ...(st.view.best_only != null ? { best_only: st.view.best_only, score: st.score } : {}), totals: st.computed.totals });
+  async function viewChange(tool, patch, pick = brief) {
+    const before = V().getState({ computed: false });
+    const after = await V().setState(patch);
+    undoStack.push({ tool, view: before }); if (undoStack.length > 50) undoStack.shift();
+    return pick(after);
+  }
+  async function undoLast(levelOfCaller = 'annotate') {
+    const step = undoStack.at(-1);
+    if (!step) throw new Error('nothing to undo');
+    if (step.rows && !allowed(levelOfCaller, 'annotate')) throw new Error('the last agent action changed decisions; undoing it needs Annotate access');
+    undoStack.pop();
+    if (step.rows) { const ok = await V().restoreDecisions(step.rows); return { undone: step.tool, saved: ok }; }
+    const { dataset, ...view } = step.view;
+    const st = await V().setState(view);
+    return { undone: step.tool, state: brief(st) };
+  }
+  const HANDLERS = {
+    ping: async () => ({ ok: true, level: cfg.level, title: document.title }),
+    get_state: async () => { await V().ready(); return { ...V().getState(), available: V().options(), access: cfg.level }; },
+    list_sections: async () => V().sections(),
+    get_section: async a => V().section(a.id),
+    get_histogram: async a => V().histogram(a.metric, { bins: a.bins ?? 20, sections: a.sections ?? null }),
+    screenshot: async a => V().screenshot({ maxWidth: a.max_width ?? 1280 }),
+    set_state: async a => viewChange('set_state', a.state || {}, st => st),
+    set_threshold: async a => {
+      await V().ready();
+      const opts = V().options(), rules = V().getState({ computed: false }).rules.filter(r => r.metric !== a.metric);
+      const old = V().getState({ computed: false }).rules.find(r => r.metric === a.metric);
+      let rule;
+      if (opts.category_columns.includes(a.metric)) rule = { metric: a.metric, exclude: a.exclude || [] };
+      else {
+        if (a.exclude) throw new Error(`${a.metric} is a number: give min and/or max`);
+        const keep = [a.min ?? null, a.max ?? null];
+        rule = { metric: a.metric, keep, dir: keep[0] != null && keep[1] != null ? 'both' : keep[1] != null ? 'above' : 'below' };
+      }
+      const idx = V().getState({ computed: false }).rules.findIndex(r => r.metric === a.metric);
+      if (old) rules.splice(idx, 0, { ...old, ...rule }); else rules.push(rule);
+      return viewChange('set_threshold', { rules }, st => ({ rule: st.rules.find(r => r.metric === a.metric), ...brief(st) }));
+    },
+    remove_rule: async a => {
+      const rules = V().getState({ computed: false }).rules;
+      if (!rules.some(r => r.metric === a.metric)) throw new Error(`no rule for ${a.metric}`);
+      return viewChange('remove_rule', { rules: rules.filter(r => r.metric !== a.metric) });
+    },
+    sort_by: async a => viewChange('sort_by', { sort: { by: a.by, metric: a.metric, dir: a.dir } }, st => ({ sort: st.sort, order: st.computed.order.slice(0, 50) })),
+    select_section: async a => viewChange('select_section', { selected: a.id ?? null, ...(a.info ? { view: { info: true } } : {}) }, st => ({ selected: st.selected })),
+    group_by: async a => viewChange('group_by', { group: a.levels || [] }, st => ({ group: st.group })),
+    set_layer: async a => {
+      const layers = {};
+      if (a.dapi != null) layers.dapi = a.dapi;
+      if (a.excluded != null) layers.excluded = a.excluded;
+      if (a.colour !== undefined) layers.colour = a.colour && a.colour !== 'none' ? (typeof a.colour === 'string' ? { kind: a.colour.split(':')[0], name: a.colour.slice(a.colour.indexOf(':') + 1) } : a.colour) : null;
+      return viewChange('set_layer', { layers }, st => ({ layers: st.layers }));
+    },
+    add_plot: async a => {
+      const st = V().getState({ computed: false });
+      if (a.type === 'filter') {
+        if (!a.metric) throw new Error('add_plot filter: give a metric');
+        if (st.rules.some(r => r.metric === a.metric)) return { note: `a Filter cells plot for ${a.metric} exists`, rules: st.rules };
+        return viewChange('add_plot', { rules: [...st.rules, { metric: a.metric, keep: [null, null] }] });
+      }
+      if (a.type === 'overview') {
+        return viewChange('add_plot', { charts: [...st.charts.map(({ id: _i, ...c }) => c), { x: a.x, y: a.y, color: a.color, best: a.best, thresholds: a.thresholds }] }, s => ({ charts: s.charts }));
+      }
+      throw new Error('add_plot type: filter or overview');
+    },
+    set_tiles_per_row: async a => viewChange('set_tiles_per_row', { view: { tiles_per_row: a.n } }, st => ({ view: st.view })),
+    set_best: async a => {
+      const patch = {};
+      if (a.best_only != null) patch.view = { best_only: a.best_only };
+      if (a.score_by) patch.score = { by: a.score_by, metric: a.score_metric ?? null };
+      return viewChange('set_best', patch, st => ({ best_only: st.view.best_only, score: st.score, best: st.computed.best, totals: st.computed.totals }));
+    },
+    undo: async () => undoLast(cfg.level),
+    set_decision: async a => {
+      const before = V().getDecisions().rows;
+      const r = await V().decide({ sections: a.sections, action: a.action, segmentation: a.segmentation ?? null });
+      if (r.done) { undoStack.push({ tool: 'set_decision', rows: before }); if (undoStack.length > 50) undoStack.shift(); }
+      return r;
+    },
+  };
+  async function run(tool, args) {
+    const need = TOOL_LEVEL[tool];
+    if (!need || !HANDLERS[tool]) return { ok: false, error: `unknown tool ${tool}` };
+    if (!allowed(cfg.level, need)) return { ok: false, error: `${tool} needs ${LEVEL_NAMES[need]} access; the user gave ${LEVEL_NAMES[cfg.level]} (they can change it with the plug icon in Lightbox's top bar)` };
+    try { const result = await HANDLERS[tool](args); if (pop.style.display === 'block') render(); return { ok: true, result }; }
+    catch (err) { return { ok: false, error: String(err?.message || err) }; }
+  }
+
+  setStateIcon('wait');
+  connect();
+}

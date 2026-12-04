@@ -114,8 +114,12 @@ function setRule(h, lo, hi) {
   settleSort();
 }
 
+// One load at a time per key: a second caller (the UI and an agent call) waits for the running one.
+function once(map, key, fn) { if (!map.has(key)) map.set(key, fn().finally(() => map.delete(key))); return map.get(key); }
+const loadingMetric = new Map(), loadingCounts = new Map(), loadingCategory = new Map();
 // Loads a metric's buckets in every section (visible first) and applies the rules that use it.
-async function loadMetric(metric) {
+function loadMetric(metric) { return once(loadingMetric, metric, () => loadMetricNow(metric)); }
+async function loadMetricNow(metric) {
   const t0 = performance.now();
   const order = visibleFirst();
   let visibleDone = null;
@@ -213,7 +217,8 @@ async function loadSection(s) {
   gpu.uploadSection(s);
   schedule();
 }
-async function ensureCounts(metric) {
+function ensureCounts(metric) { return once(loadingCounts, metric, () => ensureCountsNow(metric)); }
+async function ensureCountsNow(metric) {
   // the bucket edges first (one request), so axes and threshold inputs work while the per-section counts load
   if (!S.edges.has(metric)) {
     const s = S.sections.find(x => x.ready && x.summary?.metrics?.[metric]);
@@ -740,7 +745,8 @@ function setDir(h, dir) {
 const bucketOf = (metric, v) => { const e = S.edges.get(metric); if (!e || !Number.isFinite(v)) return null; let b = 0; while (b < N_BUCKETS && e[b + 1] <= v) b++; return Math.min(N_BUCKETS, Math.max(0, v >= e[N_BUCKETS] ? N_BUCKETS : b)); };
 // Categories (and 0/1 flags) of an obs column: one global list over all sections, loaded per cell when picked.
 S.cats = new Map(); // column -> {names: [], index: Map(name -> idx), error}
-async function loadCategory(metric) {
+function loadCategory(metric) { return once(loadingCategory, metric, () => loadCategoryNow(metric)); }
+async function loadCategoryNow(metric) {
   if (!S.cats.has(metric)) S.cats.set(metric, { names: [], index: new Map(), error: null });
   const cat = S.cats.get(metric);
   await Promise.all(visibleFirst().map(s => limit(async () => {
@@ -1667,6 +1673,313 @@ window.qcView.fails = () => S.sections.filter(s => chartFails(s).length).map(s =
 window.qcView.reveal = id => { const s = S.sections.find(x => x.id === id); if (s && s.wsize) reveal(s); };
 window.qcView.group = levels => (levels ? setGroup(levels) : [...S.group]);
 
+// ---- window.qcViewer: the JS API of the page (API_SPECS.md, sections 1 and 4) ---------------------------------------
+// getState() / setState(patch) in the view-state JSON (names, not positions; thresholds as real values), the decision
+// table, and read-only summaries (sections, one section, a histogram, a screenshot) - never per-cell data. The agent
+// bridge (bridge.js) goes through this API only; so can any browser automation.
+let startedResolve;
+const startedP = new Promise(r => { startedResolve = r; });
+const nextFrame = () => new Promise(r => schedule(r));
+const round = (v, d = 4) => (v == null || !Number.isFinite(v) ? null : Number(v.toPrecision(d)));
+// sections by tile id (e.g. "Skin_C1:cellpose_table") or by samplesheet id (all its segmentations)
+function tilesFor(ids, segmentation = null) {
+  if (!Array.isArray(ids) || !ids.length) throw new Error('give one or more section ids');
+  const out = [];
+  for (const id of ids) {
+    let t = S.sections.filter(s => s.id === id);
+    if (!t.length) t = S.sections.filter(s => s.object === id);
+    if (!t.length) throw new Error(`unknown section ${id} (ids: ${[...new Set(S.sections.map(s => s.object))].slice(0, 20).join(', ')}…)`);
+    if (segmentation) {
+      t = t.filter(s => [segName(s), segLabel(s), s.table, s.segmentation].includes(segmentation));
+      if (!t.length) throw new Error(`${id} has no segmentation ${segmentation}`);
+    }
+    out.push(...t);
+  }
+  return [...new Set(out)];
+}
+function firstVisible() { const s = shown.find(x => x.wy + x.wsize > cam.y + TOP); return s ? s.id : null; }
+function sortOut() {
+  const k = S.sort.key;
+  return k.startsWith('median:') ? { by: 'median', metric: k.slice(7), dir: S.sort.dir } : { by: k === 'pct' ? 'pct_excluded' : k, dir: S.sort.dir };
+}
+// the metrics whose kept-cell medians are worth reporting: rules, score, sort, charts
+function statMetrics() {
+  const m = new Set(S.hists.filter(h => h.kind === 'num').map(h => h.metric));
+  if (S.score.by === 'median' && S.score.metric) m.add(S.score.metric);
+  if (S.sort.key.startsWith('median:')) m.add(S.sort.key.slice(7));
+  for (const c of S.charts) for (const k of [c.x, c.y, c.color]) if (aggMetric(k)) m.add(aggMetric(k));
+  return [...m].filter(x => S.metricNames.includes(x));
+}
+function sectionSummary(s, metrics = statMetrics()) {
+  const e = sectionExcluded(s);
+  const o = { id: s.id, cells: s.n ?? null, excluded: e.n, pct_excluded: e.n == null || !s.n ? null : round(100 * e.n / s.n) };
+  if (e.n != null && !e.exact) o.excluded_at_least = true;          // the cell data of a rule is still loading
+  if (S.segMode) { o.object = s.object; o.segmentation = segName(s); o.score = round(score(s)); o.best = S.best.has(s); }
+  const med = {};
+  for (const m of metrics) { const c = s.ready && keptCounts(s, m); const b = c && medianBucket(c); if (b != null) med[m] = round(bucketValue(m, b)); }
+  if (Object.keys(med).length) o.median_kept = med;
+  if (!s.ready) o.loaded = false;
+  if (s.error) o.error = s.error;
+  return o;
+}
+function totals() {
+  let cells = 0, ex = 0;
+  for (const s of S.sections) if (s.ready) { cells += s.n; ex += sectionExcluded(s).n || 0; }
+  return { sections: S.sections.length, loaded: S.sections.filter(s => s.ready).length, cells, excluded: ex, pct_excluded: cells ? round(100 * ex / cells) : null };
+}
+function getState({ computed = true } = {}) {
+  const st = {
+    version: 1, dataset: { samplesheet: S.dataset.samplesheet },
+    selected: S.selected?.id ?? null,
+    view: { tiles_per_row: S.cols, first_visible: firstVisible(), sidebar: S.side, info: S.info, ...(S.segMode ? { best_only: S.bestOnly } : {}) },
+    layers: { dapi: S.show.dapi, excluded: S.show.cells, colour: S.colour ? { kind: S.colour.kind, name: S.colour.name } : null },
+    rules: currentRules().rules.map(r => (r.keep ? { ...r, keep: r.keep.map(v => (v == null ? null : round(v, 6))) } : r)),
+    sort: sortOut(), score: { ...S.score }, group: [...S.group],
+    charts: S.charts.map((c, k) => ({ id: `c${k + 1}`, type: 'bubble', x: c.x, y: c.y, color: c.color, ...(S.segMode ? { best: c.best } : {}),
+      thresholds: Object.fromEntries(['x', 'y'].map(ax => { const t = c.thr[ax]; return [ax, t.on && Number.isFinite(t.value) ? { value: round(t.value, 6), bad: badSide(c[ax], t) } : null]; })) })),
+  };
+  if (computed) {
+    const metrics = statMetrics();
+    st.computed = { order: order.map(s => s.id), sections: Object.fromEntries(S.sections.map(s => { const o = sectionSummary(s, metrics); delete o.id; return [s.id, o]; })), totals: totals() };
+    if (S.segMode) st.computed.best = S.sections.filter(s => S.best.has(s)).map(s => s.id);
+  }
+  return st;
+}
+// what can be set: metrics, columns, keys (for agents: names to choose from)
+function options() {
+  return {
+    several_segmentations: S.segMode,
+    metrics: [...S.metricNames].sort(), category_columns: catColumns(), colour_columns: obsColumns(),
+    group_columns: groupColumns(), sort_by: ['name', 'cells', 'pct_excluded', ...(S.segMode ? ['score'] : []), 'median'],
+    score_by: S.segMode ? ['pct_kept', 'kept', 'median'] : [], chart_keys: chartKeys(), chart_colours: chartKeys(true).filter(k => !chartKeys().includes(k)),
+    samplesheet_columns: S.dataset.columns, sections: S.sections.length, objects: new Set(S.sections.map(s => s.object)).size,
+  };
+}
+async function setRules(rules) {
+  if (!Array.isArray(rules)) throw new Error('rules must be a list');
+  const cats = catColumns(), seen = new Set();
+  for (const r of rules) {
+    if (!r || !r.metric) throw new Error('every rule needs a metric');
+    if (!S.metricNames.includes(r.metric) && !cats.includes(r.metric)) throw new Error(`unknown metric or column ${r.metric} (metrics: ${S.metricNames.join(', ')}; categories: ${cats.join(', ')})`);
+    if (seen.has(r.metric)) throw new Error(`two rules for ${r.metric}`); seen.add(r.metric);
+    if (r.sections != null && r.sections !== 'all') throw new Error('rules apply to "all" sections for now');
+  }
+  for (const h of [...S.hists]) if (!seen.has(h.metric)) removePlot(S.plots.find(p => p.h === h));
+  for (const r of rules) {
+    let h = S.hists.find(x => x.metric === r.metric);
+    if (!h) { if (!S.side) setSide(true); h = addHist(r.metric, { dir: r.dir, color: r.color }); }
+    if (r.color) h.color = r.color;
+    if (r.bars != null) { if (![10, 100, 1000].includes(Number(r.bars))) throw new Error('bars: 10, 100 or 1000'); h.level = Number(r.bars); }
+    if (r.best) { if (!['none', 'remove'].includes(r.best)) throw new Error('rule best: none or remove'); h.best = r.best; }
+    if (h.kind === 'cat') {
+      await loadCategory(h.metric);
+      const cat = S.cats.get(h.metric); if (cat.error) throw new Error(cat.error);
+      const ex = (r.exclude || []).map(String), bad = ex.filter(x => !cat.index.has(x));
+      if (bad.length) throw new Error(`${h.metric} has no value ${bad.join(', ')} (values: ${cat.names.join(', ')})`);
+      const want = new Set(ex.map(x => cat.index.get(x)));
+      for (let c = 0; c < cat.names.length; c++) setCategory(h, c, want.has(c));
+    } else {
+      if (r.exclude) throw new Error(`${h.metric} is a number: use keep [min, max], not exclude`);
+      await ensureCounts(h.metric);
+      const [kmin, kmax] = r.keep || [null, null];
+      const num = v => { const x = Number(v); if (!Number.isFinite(x)) throw new Error(`threshold ${v} is not a number`); return x; };
+      const dir = r.dir || (kmin != null && kmax != null ? 'both' : kmax != null ? 'above' : 'below');
+      if (!['below', 'above', 'both'].includes(dir)) throw new Error('dir: below, above or both');
+      const lo = dir === 'above' || kmin == null ? 0 : bucketOf(h.metric, num(kmin));
+      const hi = dir === 'below' || kmax == null ? N_BUCKETS : bucketOf(h.metric, num(kmax));
+      if (lo == null || hi == null) throw new Error(`no bucket edges for ${h.metric}`);
+      if (lo > hi) throw new Error(`min ${kmin} is above max ${kmax}`);
+      h.dir = dir; setRule(h, lo, hi);
+      await loadMetric(h.metric);
+    }
+  }
+  renderPlots(); renderSettingsIfOpen(); renderSortOptions(); requestSort();
+}
+function setCharts(charts) {
+  if (!Array.isArray(charts)) throw new Error('charts must be a list');
+  const keys = chartKeys(), ckeys = chartKeys(true);
+  for (const c of charts) {
+    for (const ax of ['x', 'y']) if (c[ax] != null && !keys.includes(c[ax])) throw new Error(`chart ${ax}: unknown key ${c[ax]} (keys: ${keys.join(', ')})`);
+    if (c.color != null && !ckeys.includes(c.color)) throw new Error(`chart color: unknown key ${c.color}`);
+    if (c.best != null && !['colour', 'remove', 'none'].includes(c.best)) throw new Error('chart best: colour, remove or none');
+  }
+  for (const p of S.plots.filter(x => x.type === 'chart')) removePlot(p);
+  for (const spec of charts) {
+    if (!S.side) setSide(true);
+    const c = addPlot('chart', { x: spec.x, y: spec.y, color: spec.color, best: spec.best });
+    for (const ax of ['x', 'y']) {
+      const t = spec.thresholds?.[ax];
+      if (t && Number.isFinite(Number(t.value))) c.thr[ax] = { on: true, value: Number(t.value), bad: t.bad === 'low' || t.bad === 'high' ? t.bad : null };
+    }
+  }
+  renderPlots(); requestSort();
+}
+async function setSortSpec(sp) {
+  const by = sp.by || sortOut().by, dir = sp.dir || S.sort.dir;
+  if (!['asc', 'desc'].includes(dir)) throw new Error('dir: asc or desc');
+  let key;
+  if (by === 'median') {
+    if (!S.metricNames.includes(sp.metric)) throw new Error(`sort by median: unknown metric ${sp.metric}`);
+    key = `median:${sp.metric}`;
+  } else if (['name', 'cells', 'pct_excluded'].includes(by) || (by === 'score' && S.segMode)) key = by === 'pct_excluded' ? 'pct' : by;
+  else throw new Error(`sort by: ${options().sort_by.join(', ')}`);
+  S.sort = { key, dir };
+  renderSortOptions(); renderSortDir();
+  if (by === 'median') { await ensureCounts(sp.metric); await loadMetric(sp.metric); }
+  applySort(); writeURL();
+}
+async function setState(p = {}) {
+  await startedP;
+  if (!p || typeof p !== 'object') throw new Error('setState takes a view-state object (API_SPECS.md)');
+  if (p.version != null && p.version !== 1) throw new Error(`view-state version ${p.version} is not supported (1)`);
+  if (p.dataset?.samplesheet && S.dataset.samplesheet && p.dataset.samplesheet !== S.dataset.samplesheet) throw new Error(`this page shows ${S.dataset.samplesheet}, not ${p.dataset.samplesheet}`);
+  const v = p.view || {};
+  if (p.group) {
+    const cols = groupColumns(), bad = p.group.filter(c => !cols.includes(c));
+    if (bad.length) throw new Error(`can't group by ${bad.join(', ')} (columns: ${cols.join(', ')})`);
+    setGroup(p.group);
+  }
+  if (p.score && !S.segMode && p.score.by === 'pct_kept') { /* the default; nothing to set with one segmentation */ }
+  else if (p.score) {
+    if (!S.segMode) throw new Error('the section score is for several segmentations per section');
+    if (!['pct_kept', 'kept', 'median'].includes(p.score.by)) throw new Error('score by: pct_kept, kept or median');
+    if (p.score.by === 'median' && !S.metricNames.includes(p.score.metric)) throw new Error(`score: unknown metric ${p.score.metric}`);
+    if (p.score.by !== S.score.by || (p.score.metric ?? null) !== S.score.metric) { await setScore(p.score.by, p.score.metric); renderScoreOptions(); }
+  }
+  if ('best_only' in v) { if (!S.segMode) throw new Error('best_only is for several segmentations per section'); S.bestOnly = !!v.best_only; $('bestOnly').checked = S.bestOnly; applySort(); }
+  if (p.rules) await setRules(p.rules);
+  if (p.charts) setCharts(p.charts);
+  if (p.sort) await setSortSpec(p.sort);
+  if (p.layers) {
+    const L = p.layers;
+    if ('dapi' in L) { S.show.dapi = !!L.dapi; $('showDapi').checked = S.show.dapi; }
+    if ('excluded' in L) { S.show.cells = !!L.excluded; $('showCells').checked = S.show.cells; }
+    if ('colour' in L) {
+      const c = L.colour;
+      if (!c) { if (S.colour) await setColour(null); }
+      else {
+        if (c.kind === 'obs' && !obsColumns().includes(c.name)) throw new Error(`no obs column ${c.name}`);
+        if (c.kind === 'gene') { await loadGeneNames(); if (!S.genes.includes(c.name)) throw new Error(`no gene ${c.name} in the tables' var`); }
+        if (!['obs', 'gene'].includes(c.kind)) throw new Error('colour kind: obs or gene');
+        if (S.colour?.kind !== c.kind || S.colour?.name !== c.name) await setColour({ kind: c.kind, name: c.name });
+        if (S.colour?.error) throw new Error(S.colour.error);
+      }
+    }
+    schedule();
+  }
+  if ('sidebar' in v && !!v.sidebar !== S.side) setSide(!!v.sidebar);
+  if ('info' in v && !!v.info !== S.info) setInfo(!!v.info);
+  if (v.tiles_per_row != null) { const n = Number(v.tiles_per_row); if (!(n >= 1 && n <= 16)) throw new Error('tiles_per_row: 1 to 16'); setCols(Math.round(n)); }
+  applySort();
+  if ('selected' in p) {
+    if (p.selected == null) select(null);
+    else {
+      const tiles = tilesFor([p.selected]).filter(s => order.includes(s));
+      if (!tiles.length) throw new Error(`${p.selected} isn't shown (best only?)`);
+      S.sel = new Set(tiles); S.anchor = tiles[0]; S.selected = tiles[0]; selectionChanged(); reveal(tiles[0]);
+    }
+  }
+  if (v.first_visible) {
+    const s = tilesFor([v.first_visible]).find(x => order.includes(x));
+    if (s) { cam.y = s.wy - LABEL_H - TOP + 8; clampScroll(); }
+  }
+  writeURL(); updateToolbarTitles(); await nextFrame();
+  return getState();
+}
+// all sections (tiles) in display order, then the hidden ones (best only)
+function sectionsList() {
+  const metrics = statMetrics(), shownSet = new Set(order);
+  return [...order, ...S.sections.filter(s => !shownSet.has(s))].map(s => ({ ...sectionSummary(s, metrics), shown: shownSet.has(s), decision: sectionDecision(s.object), meta: s.meta }));
+}
+async function sectionInfo(id) {
+  await startedP;
+  const tiles = tilesFor([id]);
+  return tiles.map(s => {
+    const o = { ...sectionSummary(s, [...new Set([...statMetrics(), ...S.metricNames.filter(m => s.counts.has(m))])]), shown: order.includes(s), meta: s.meta, path: s.path,
+                um_per_px: s.umPerPx ?? null, decision: sectionDecision(s.object), decision_rows: decisionRows(s.object).map(r => ({ ...r })) };
+    const fails = chartFails(s); if (fails.length) o.overview_thresholds_failed = fails;
+    return o;
+  });
+}
+const QS = [0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99];
+function quantiles(metric, c) {
+  const total = sum(c); if (!total) return null;
+  const out = {}; let acc = 0, k = 0;
+  for (let b = 0; b < N_BUCKETS && k < QS.length; b++) { acc += c[b]; while (k < QS.length && acc >= QS[k] * total) { out[`p${Math.round(QS[k] * 100)}`] = round(bucketValue(metric, b)); k++; } }
+  return out;
+}
+async function histogram(metric, { bins = 20, sections = null } = {}) {
+  await startedP;
+  const tiles = sections ? tilesFor(sections) : S.sections.filter(s => s.ready);
+  const rule = getState({ computed: false }).rules.find(r => r.metric === metric) || null;
+  if (S.metricNames.includes(metric)) {
+    await ensureCounts(metric); await loadMetric(metric);
+    const e = S.edges.get(metric), nb = Math.max(1, Math.min(100, Math.round(bins))), all = new Float64Array(N_BUCKETS), kept = new Float64Array(N_BUCKETS);
+    for (const s of tiles) { const c = s.counts.get(metric); if (!c) continue; const k = keptCounts(s, metric) || c; for (let b = 0; b < N_BUCKETS; b++) { all[b] += c[b]; kept[b] += k[b]; } }
+    const per = N_BUCKETS / nb, out = [];
+    for (let i = 0; i < nb; i++) { const b0 = Math.round(i * per), b1 = Math.round((i + 1) * per); out.push({ from: round(e[b0]), to: round(e[b1]), cells: countsWithin(all, b0, b1), kept: countsWithin(kept, b0, b1) }); }
+    return { metric, kind: 'number', scale: S.scales.get(metric) ?? null, sections: tiles.length, range: [round(e[0]), round(e[N_BUCKETS])],
+             cells: sum(all), kept: sum(kept), quantiles: { all: quantiles(metric, all), kept: quantiles(metric, kept) }, rule, bins: out,
+             note: 'values are 1,000-bucket midpoints (DATA_SPECS.md); cells without a value are not counted' };
+  }
+  if (catColumns().includes(metric)) {
+    await loadCategory(metric);
+    const cat = S.cats.get(metric); if (cat.error) throw new Error(cat.error);
+    const all = new Float64Array(cat.names.length), kept = new Float64Array(cat.names.length);
+    for (const s of tiles) { const c = s.counts.get(metric), k = keptCounts(s, metric); if (!c) continue; for (let i = 0; i < cat.names.length; i++) { all[i] += c[i]; kept[i] += k ? k[i] : c[i]; } }
+    return { metric, kind: 'categories', sections: tiles.length, rule, values: cat.names.map((name, i) => ({ value: name, cells: all[i], kept: kept[i] })) };
+  }
+  throw new Error(`unknown metric or column ${metric}`);
+}
+// the grid (WebGL + labels) as a JPEG, at most maxWidth px wide; read right after a frame is drawn
+function screenshot({ maxWidth = 1280 } = {}) {
+  return new Promise((resolve, reject) => schedule(() => {
+    try {
+      const gl = $('gl'), ov = $('overlay'), f = Math.min(1, maxWidth / gl.width);
+      const c = document.createElement('canvas'); c.width = Math.round(gl.width * f); c.height = Math.round(gl.height * f);
+      const g = c.getContext('2d'); g.fillStyle = '#111'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(gl, 0, 0, c.width, c.height); g.drawImage(ov, 0, 0, c.width, c.height);
+      resolve({ mime: 'image/jpeg', width: c.width, height: c.height, data: c.toDataURL('image/jpeg', 0.85).split(',')[1] });
+    } catch (err) { reject(err); }
+  }));
+}
+// Annotate (decisions.csv): apply_rule (the current rules, one row per segmentation), exclude, resegment or reset; the
+// page asks the user before a non-empty decision is replaced, as for the context menu.
+async function decide({ sections, action, segmentation = null } = {}) {
+  await startedP;
+  if (!['apply_rule', 'exclude', 'resegment', 'reset'].includes(action)) throw new Error('action: apply_rule, exclude, resegment or reset');
+  const tiles = tilesFor(sections, segmentation);
+  const hidden = tiles.filter(s => !order.includes(s));
+  if (hidden.length) throw new Error(`not shown, so not decidable (best only): ${hidden.map(s => s.id).join(', ')}`);
+  if (action === 'apply_rule' && S.segMode && !segmentation) {
+    const multi = sections.filter(id => !S.sections.some(s => s.id === id) && S.sections.filter(s => s.object === id).length > 1);
+    if (multi.length) throw new Error(`${multi.join(', ')}: several segmentations; pass segmentation (${[...new Set(S.sections.filter(s => s.object === multi[0]).map(segName))].join(', ')}) or tile ids`);
+  }
+  const unsavedBefore = D.unsaved;
+  const ok = action === 'apply_rule' ? await applyRule(tiles) : action === 'reset' ? await resetTiles(tiles) : await decideSections(tiles, action);
+  const ids = new Set(tiles.map(s => s.object));
+  const rows = D.rows.filter(r => ids.has(r.id)).map(r => ({ ...r }));
+  if (ok === false) return { done: false, reason: D.unsaved && !unsavedBefore ? D.status : 'the user cancelled (confirmation)', rows };
+  return { done: true, rows, saved: !D.unsaved, ...(action === 'apply_rule' ? { rules: currentRules().text } : {}) };
+}
+// undo of an agent's decision: the rows as they were (saved like any change; the server keeps a backup)
+async function restoreDecisions(rows) {
+  D.rows = rows.map(r => ({ id: r.id, decision: r.decision || '', rule_set: r.rule_set || '' }));
+  decisionsChanged();
+  return saveDecisions();
+}
+window.qcViewer = {
+  version: 1,
+  ready: () => startedP,
+  getState, setState: patch => setState(patch), options,
+  sections: async () => { await startedP; return sectionsList(); },
+  section: sectionInfo, histogram, screenshot, decide, restoreDecisions,
+  getDecisions: () => ({ rows: D.rows.map(r => ({ ...r })), csv: toCSV(), status: D.status }),
+  // annotations (notes, tags) come later (API_SPECS.md section 3)
+  getAnnotations: () => ({ version: 1, dataset: { samplesheet: S.dataset.samplesheet }, tags: [], sections: {} }),
+  setAnnotation: async () => { throw new Error('annotations (notes, tags) are not available yet (API_SPECS.md section 3)'); },
+};
+
 // ---- frame -------------------------------------------------------------------------------------------------------
 let frameQueued = false;
 const afterFrame = [];
@@ -1732,7 +2045,7 @@ async function start() {
   await Promise.all(visibleFirst().map(s => limit(() => loadSection(s).catch(err => { s.error = err.message; }))));
   await loadDecisions();
   renderSortOptions(); S.group = S.group.filter(c => groupColumns().includes(c)); renderGroupPopover(); if (S.segMode) renderScoreOptions(); applySort();
-  S.started = true;
+  S.started = true; startedResolve();
   if (url.side) setSide(true);
   if (url.info) setInfo(true);
   if (url.layer) setColour(url.layer);
