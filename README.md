@@ -16,6 +16,16 @@ section's SpatialData, prepared once by a precompute step, and the input is a si
 - **What sets it apart:** [SPECS.md](SPECS.md). **Data layout:** [DATA_SPECS.md](DATA_SPECS.md). **Access API:**
   [API_SPECS.md](API_SPECS.md).
 
+## Use Lightbox with an agent
+
+`scripts/lightbox_bridge.py` lets an agent (Claude Code, Codex, any MCP client or shell) open Lightbox in your browser
+and answer questions about the live view, or change it: thresholds, sorting, which sections are excluded. Add it as an
+MCP server ([examples/mcp.json](examples/mcp.json) for a project's `.mcp.json` in Claude Code, or
+`claude mcp add lightbox -- python3 /path/to/lightbox/scripts/lightbox_bridge.py mcp`;
+[examples/codex_config.toml](examples/codex_config.toml) for Codex), then ask: "open Lightbox with samplesheet.csv".
+The plug icon in Lightbox's top bar sets what the agent may do (Read, + View, + Annotate), undoes its last action or
+disconnects. Details and the CLI: [API_SPECS.md](API_SPECS.md) section 4.
+
 ## Legacy viewer: Vitessce (v0.1.0)
 
 Everything below describes the earlier viewer (`viewer/viewer.html`, release v0.1.0): an interactive

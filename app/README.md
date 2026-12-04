@@ -137,6 +137,13 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
   napari. Every selected tile is ringed in the bubble chart; with "best only", only the displayed segmentations can be
   selected.
 
+## With an agent
+
+`python3 scripts/lightbox_bridge.py open <samplesheet.csv | Lightbox URL>` (or the MCP tool `open_lightbox`) opens the
+page with the agent bridge; the plug icon at the right of the toolbar shows the connection and the agent's access
+(Read / Read + View / Read + View + Annotate; Read + View by default), undoes the agent's last action and disconnects.
+`bridge.js` is the page side; see [API_SPECS.md](../API_SPECS.md) section 4.
+
 ## How it works
 
 - **Start-up** reads per section only `uns/qc_viewer`'s summary attribute, the obs column list, `viewer_cell_key`,

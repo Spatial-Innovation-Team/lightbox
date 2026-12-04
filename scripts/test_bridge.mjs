@@ -1,0 +1,149 @@
+// End-to-end test of the agent bridge: the helper + its MCP server (scripts/lightbox_bridge.py mcp) + a Lightbox page in
+// headless Chromium (Playwright). Starts its own helper with LIGHTBOX_HOME = a temporary folder (~/.lightbox is not touched).
+//
+//   node scripts/test_bridge.mjs <lightbox index.html URL or samplesheet.csv> [--metric M] [--min 0.5] [--annotate] [--shots dir]
+//
+// --annotate also writes decisions (apply_rule, then undo): ONLY on a test site, never on pages people use.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const argv = process.argv.slice(2), opt = k => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
+const target = argv[0], annotate = argv.includes('--annotate'), shots = opt('--shots');
+if (!target) { console.error('usage: node scripts/test_bridge.mjs <url | samplesheet> [--metric M] [--min v] [--annotate] [--shots dir]'); process.exit(2); }
+const here = dirname(fileURLToPath(import.meta.url));
+const home = mkdtempSync(join(tmpdir(), 'lbtest-'));
+const env = { ...process.env, LIGHTBOX_HOME: home };
+const python = process.env.PYTHON || 'python3';
+const bridge = process.env.LIGHTBOX_BRIDGE || join(here, 'lightbox_bridge.py'); // when this file is copied next to node_modules
+if (shots) mkdirSync(shots, { recursive: true });
+
+// --- a tiny MCP client (newline-delimited JSON-RPC over the server's stdio) ---
+const mcp = spawn(python, [bridge, 'mcp'], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+let buf = '', nextId = 1; const waiting = new Map();
+mcp.stdout.on('data', d => { buf += d; let k; while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, k); buf = buf.slice(k + 1); if (!line.trim()) continue; const m = JSON.parse(line); waiting.get(m.id)?.(m); waiting.delete(m.id); } });
+const rpc = (method, params) => new Promise(res => { const id = nextId++; waiting.set(id, res); mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
+const log = [];
+async function tool(name, args = {}, { expectError = false } = {}) {
+  const t0 = Date.now(), m = await rpc('tools/call', { name, arguments: args });
+  const r = m.result, text = r.content.find(c => c.type === 'text')?.text, ms = Date.now() - t0;
+  log.push({ tool: name, args, ms, error: r.isError ? text : undefined });
+  if (!!r.isError !== expectError) throw new Error(`${name}(${JSON.stringify(args)}) ${r.isError ? 'failed' : 'should have failed'}: ${text?.slice(0, 400)}`);
+  if (r.isError) return text;
+  const img = r.content.find(c => c.type === 'image');
+  return img ? { image: img, text } : JSON.parse(text);
+}
+const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) process.exitCode = 1; };
+const poll = async (fn, ms = 60000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await new Promise(r => setTimeout(r, 300)); } return null; };
+
+const browser = await chromium.launch();
+try {
+  const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test_bridge', version: '1' } });
+  mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+  check(init.result?.serverInfo?.name === 'lightbox', `MCP initialize (${init.result?.protocolVersion})`);
+  const tools = (await rpc('tools/list', {})).result.tools;
+  check(tools.length >= 19, `tools/list: ${tools.length} tools`);
+
+  const opened = await tool('open_lightbox', { target, browser: 'none', wait: 0 });
+  check(/#lb-bridge=\d+\.[\w-]+\.\w+$/.test(opened.open_this), 'open_lightbox gives the URL with the bridge parameters');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errors = []; page.on('pageerror', e => errors.push(String(e))); page.on('dialog', d => d.accept());
+  await page.goto(opened.open_this);
+  const tab = await poll(async () => (await tool('list_tabs')).find(t => t.tab === opened.tab));
+  check(!!tab, `the page connected (${tab?.browser}, access ${tab?.access})`);
+  check(!page.url().includes('lb-bridge'), `token removed from the address bar (${page.url()})`);
+  check(await page.evaluate(() => !!sessionStorage.getItem('lb-bridge')), 'kept in sessionStorage');
+  check(await page.locator('#agentPop').isVisible(), 'access popover shown once on connecting');
+  if (shots) await page.screenshot({ path: join(shots, 'agent_connected.png') });
+  await page.keyboard.press('Escape');
+
+  // --- Read ---
+  const st = await tool('get_state');
+  check(st.access === 'view' && st.version === 1, `get_state: version ${st.version}, access ${st.access}, ${st.computed.totals.sections} tiles, ${st.computed.totals.cells} cells`);
+  const metric = opt('--metric') || st.available.metrics.find(m => /hqcr/.test(m)) || st.available.metrics[0];
+  const hist = await tool('get_histogram', { metric, bins: 10 });
+  check(hist.bins.length === 10 && hist.cells > 0, `get_histogram ${metric}: median ${hist.quantiles.all.p50}, range ${hist.range}`);
+  const shot = await tool('screenshot', { max_width: 800 });
+  check(shot.image?.mimeType === 'image/jpeg' && shot.image.data.length > 1000, `screenshot ${shot.text}`);
+
+  // --- View ---
+  const min = Number(opt('--min') || hist.quantiles.all.p25);
+  const thr = await tool('set_threshold', { metric, min });
+  check(Math.abs(thr.rule.keep[0] - min) <= (hist.range[1] - hist.range[0]) / 999 && thr.rule.keep[1] == null && thr.totals.excluded > 0,
+        `set_threshold ${metric} >= ${min}: applied keep ${JSON.stringify(thr.rule.keep)}, ${thr.totals.pct_excluded} % excluded`);
+  const pageRule = await page.evaluate(m => window.qcViewer.getState({ computed: false }).rules.find(r => r.metric === m), metric);
+  check(pageRule?.keep[0] === thr.rule.keep[0], 'the page shows the same rule');
+  const secs = await tool('list_sections');
+  check(secs.length === st.computed.totals.sections && secs.every(s => s.median_kept?.[metric] == null || s.median_kept[metric] >= thr.rule.keep[0]),
+        `list_sections: ${secs.length} tiles, medians over kept cells >= threshold`);
+  const seg = st.available.several_segmentations;
+  const sorted = await tool('sort_by', seg ? { by: 'score', dir: 'desc' } : { by: 'pct_excluded', dir: 'desc' });
+  check(sorted.sort.by === (seg ? 'score' : 'pct_excluded'), `sort_by: first ${sorted.order.slice(0, 3).join(', ')}`);
+  check((await page.evaluate(() => location.search)).includes('sort='), 'the sort is in the page URL');
+  const one = await tool('get_section', { id: secs[0].object || secs[0].id });
+  check(one.length >= 1 && one[0].cells > 0, `get_section ${secs[0].object || secs[0].id}: ${one.length} tile(s)`);
+  await tool('select_section', { id: secs[0].id, info: true });
+  check(await page.evaluate(() => window.qcViewer.getState({ computed: false }).selected) === secs[0].id, 'select_section');
+  const g = await tool('group_by', { levels: [seg ? 'segmentation' : st.available.group_columns.at(-1)] });
+  check(g.group.length === 1, `group_by ${g.group}`);
+  await tool('set_layer', { dapi: false });
+  check(await page.evaluate(() => !document.getElementById('showDapi').checked), 'set_layer: DAPI off (checkbox follows)');
+  await tool('set_tiles_per_row', { n: 3 });
+  const ov = await tool('add_plot', { type: 'overview', x: 'pct_excluded', y: `median:${metric}` });
+  check(ov.charts.length === 1, 'add_plot overview');
+  if (seg) {
+    const b = await tool('set_best', { best_only: true });
+    check(b.best_only === true && b.best.length === new Set(secs.map(s => s.object)).size, `set_best: best only, best = ${b.best.join(', ')}`);
+    const u = await tool('undo');
+    check(u.undone === 'set_best' && u.state.best_only === false, 'undo: best only back off');
+  }
+  const bad = await tool('set_threshold', { metric: 'no_such_metric', min: 1 }, { expectError: true });
+  check(/unknown metric/.test(bad), 'unknown metric: a clear error');
+  if (shots) { await page.waitForTimeout(800); await page.screenshot({ path: join(shots, 'agent_view.png') }); }
+
+  // --- access levels, enforced in the page ---
+  await page.click('#agentBtn'); await page.check('#agentPop input[value="read"]');
+  const denied = await tool('set_tiles_per_row', { n: 4 }, { expectError: true });
+  check(/needs Read \+ View/.test(denied), 'Read: a View tool is refused by the page');
+  check((await tool('list_tabs')).find(t => t.tab === opened.tab)?.access === 'read', 'the helper sees the level change');
+  await page.check('#agentPop input[value="view"]'); await page.keyboard.press('Escape');
+  const noAnn = await tool('set_decision', { action: 'exclude', sections: [secs[0].object || secs[0].id] }, { expectError: true });
+  check(/needs Read \+ View \+ Annotate/.test(noAnn), 'Read + View: set_decision is refused');
+
+  if (annotate) {
+    await page.click('#agentBtn'); await page.check('#agentPop input[value="annotate"]'); await page.keyboard.press('Escape');
+    const before = await page.evaluate(() => window.qcViewer.getDecisions().rows);
+    const id = secs[0].object || secs[0].id;
+    const d = await tool('set_decision', { action: 'apply_rule', sections: [id], ...(seg ? { segmentation: secs[0].segmentation } : {}) });
+    check(d.done && d.saved && d.rows.some(r => r.rule_set.startsWith('filter/')), `set_decision apply_rule ${id}: ${JSON.stringify(d.rows)}`);
+    const u = await tool('undo');
+    const after = await page.evaluate(() => window.qcViewer.getDecisions().rows);
+    check(u.undone === 'set_decision' && JSON.stringify(after) === JSON.stringify(before), 'undo: decisions back as before (saved)');
+  }
+
+  // --- reload reconnects; a wrong token is refused; disconnect ---
+  await page.reload();
+  check(!!await poll(async () => (await tool('list_tabs')).some(t => t.tab.startsWith(opened.tab))), 'a reload reconnects (sessionStorage)');
+  const port = opened.open_this.match(/lb-bridge=(\d+)/)[1];
+  const code = await page.evaluate(p => new Promise(res => { const w = new WebSocket(`ws://127.0.0.1:${p}/page`); w.onopen = () => w.send(JSON.stringify({ type: 'hello', token: 'wrong', tab: 'x' })); w.onclose = e => res(e.code); }), port);
+  check(code === 4001, `a wrong token is refused (close code ${code})`);
+  const other = await ctx.newPage();
+  const refused = await other.evaluate(p => new Promise(res => { const w = new WebSocket(`ws://127.0.0.1:${p}/page`); w.onopen = () => res('open'); w.onerror = () => res('refused'); }), port).catch(() => 'n/a');
+  check(refused === 'refused', `a page from another origin (about:blank) can't connect: ${refused}`);
+  await other.close();
+  await page.click('#agentBtn'); await page.click('#agentPop button:has-text("Disconnect")');
+  check(!!await poll(async () => !(await tool('list_tabs')).length, 5000), 'Disconnect: the tab is gone from the helper');
+  check(await page.locator('#agentBtn').count() === 0 && await page.evaluate(() => !sessionStorage.getItem('lb-bridge')), 'Disconnect: icon and sessionStorage cleared');
+  check(!errors.length, `no page errors ${errors.join(' | ')}`);
+} catch (err) { console.error(err); process.exitCode = 1; }
+finally {
+  if (shots) writeFileSync(join(shots, 'bridge_calls.json'), JSON.stringify(log, null, 1));
+  await browser.close();
+  mcp.stdin.end();
+  await new Promise(r => { const p = spawn(python, [bridge, 'stop'], { env, stdio: 'inherit' }); p.on('exit', r); });
+  rmSync(home, { recursive: true, force: true });
+}

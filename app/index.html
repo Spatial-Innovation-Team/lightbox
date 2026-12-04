@@ -156,6 +156,8 @@
 </div>
 <div id="plotPop" class="pop" role="dialog" aria-label="Plot settings"></div>
 <div id="toast" role="status"></div>
+<!-- bridge.js first: it takes the agent-bridge parameters out of the address bar before main.js writes the URL -->
+<script type="module" src="bridge.js"></script>
 <script type="module" src="main.js"></script>
 </body>
 </html>
