@@ -23,10 +23,14 @@ const bridge = process.env.LIGHTBOX_BRIDGE || join(here, 'lightbox_bridge.py'); 
 if (shots) mkdirSync(shots, { recursive: true });
 
 // --- a tiny MCP client (newline-delimited JSON-RPC over the server's stdio) ---
-const mcp = spawn(python, [bridge, 'mcp'], { env, stdio: ['pipe', 'pipe', 'inherit'] });
-let buf = '', nextId = 1; const waiting = new Map();
-mcp.stdout.on('data', d => { buf += d; let k; while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, k); buf = buf.slice(k + 1); if (!line.trim()) continue; const m = JSON.parse(line); waiting.get(m.id)?.(m); waiting.delete(m.id); } });
-const rpc = (method, params) => new Promise(res => { const id = nextId++; waiting.set(id, res); mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
+function mcpSession() {
+  const proc = spawn(python, [bridge, 'mcp'], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+  let buf = '', nextId = 1; const waiting = new Map();
+  proc.stdout.on('data', d => { buf += d; let k; while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, k); buf = buf.slice(k + 1); if (!line.trim()) continue; const m = JSON.parse(line); waiting.get(m.id)?.(m); waiting.delete(m.id); } });
+  const rpc = (method, params) => new Promise(res => { const id = nextId++; waiting.set(id, res); proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
+  return { proc, rpc };
+}
+const { proc: mcp, rpc } = mcpSession();
 const log = [];
 async function tool(name, args = {}, { expectError = false } = {}) {
   const t0 = Date.now(), m = await rpc('tools/call', { name, arguments: args });
@@ -45,6 +49,8 @@ try {
   const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test_bridge', version: '1' } });
   mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   check(init.result?.serverInfo?.name === 'lightbox', `MCP initialize (${init.result?.protocolVersion})`);
+  check(/lightbox:[A-Z]{3}-[0-9]{3}/.test(init.result?.instructions) && /connect_tab/.test(init.result.instructions) && /open_lightbox/.test(init.result.instructions),
+        'initialize: instructions say what to do with a pasted lightbox:XXX-XXX code (connect_tab) and a URL (open_lightbox)');
   const tools = (await rpc('tools/list', {})).result.tools;
   check(tools.length >= 19, `tools/list: ${tools.length} tools`);
 
@@ -164,7 +170,8 @@ try {
     await p2.goto(o2.open_this);
     const s2 = await poll(async () => { try { const s = await tool('get_state', { tab: o2.tab }); return s.view.tiles_per_row === 2 && keepOf(s) ? s : null; } catch { return null; } });
     check(!!s2 && keepOf(s2)[0] === keep0[0], `open_lightbox view: applied when the page connected (${JSON.stringify(s2 && keepOf(s2))}, ${s2?.view.tiles_per_row} per row)`);
-    const u2 = await tool('undo', { tab: o2.tab });
+    // the view shows while set_state is still finishing; its undo step exists once set_state has returned
+    const u2 = await poll(async () => { try { return await tool('undo', { tab: o2.tab }); } catch { return null; } }, 30000) || {};
     check(u2.undone === 'set_state', 'the initial view is one undo step');
     await p2.close();
   }
@@ -193,8 +200,69 @@ try {
   check(refused === 'refused', `a page from another origin (about:blank) can't connect: ${refused}`);
   await other.close();
   await page.click('#agentBtn'); await page.click('#agentPop button:has-text("Disconnect")');
-  check(!!await poll(async () => !(await tool('list_tabs')).length, 5000), 'Disconnect: the tab is gone from the helper');
-  check(await page.locator('#agentBtn').count() === 0 && await page.evaluate(() => !sessionStorage.getItem('lb-bridge')), 'Disconnect: icon and sessionStorage cleared');
+  check(!!await poll(async () => !(await tool('list_tabs')).some(t => t.tab.startsWith(opened.tab)), 5000), 'Disconnect: the tab is gone from the helper');
+  check(await page.getAttribute('#agentBtn', 'data-state') === 'idle' && await page.evaluate(() => !sessionStorage.getItem('lb-bridge')), 'Disconnect: back to "not connected" (grey plug), sessionStorage cleared');
+
+  // --- a tab the agent didn't open: "Connect agent" shows a code, connect_tab(code) connects it (no reload) ---
+  const plain = opened.url; // the Lightbox URL without the bridge parameters
+  const pairPage = async () => {
+    const p = await ctx.newPage(); p.on('pageerror', e => errors.push(String(e)));
+    await p.addInitScript(port => localStorage.setItem('lb-bridge-port', port), env.LIGHTBOX_BRIDGE_PORT);
+    await p.goto(plain); await p.waitForSelector('#agentBtn'); if (shots) await p.waitForTimeout(5000);
+    return p;
+  };
+  const showCode = async p => {
+    await p.click('#agentBtn'); await p.click('#agentPop button:has-text("Connect agent")');
+    return (await p.textContent('#agentPop .pair-code')).trim();
+  };
+  const p3 = await pairPage();
+  check(await p3.getAttribute('#agentBtn', 'data-state') === 'idle', 'a Lightbox tab without the bridge parameters: grey plug icon');
+  const pcode = await showCode(p3);
+  check(/^lightbox:[A-Z2-9]{3}-[A-Z2-9]{3}$/.test(pcode), `Connect agent shows a code (${pcode})`);
+  if (shots) await p3.screenshot({ path: join(shots, 'agent_pair_code.png') });
+  const wrong = await tool('connect_tab', { code: pcode === 'lightbox:AAA-AAA' ? 'lightbox:BBB-BBB' : 'lightbox:AAA-AAA', wait: 1 }, { expectError: true });
+  check(/no Lightbox tab is showing the code/.test(wrong), 'a wrong code is refused');
+  await p3.waitForTimeout(2500); // the page offers its code to the helper (every 2 s until it is there)
+  const nav0 = await p3.evaluate(() => performance.getEntriesByType('navigation').length + ':' + performance.timeOrigin);
+  const ct = await tool('connect_tab', { code: ` LightBox: ${pcode.slice(9, 12).toLowerCase()} ${pcode.slice(13)} ` }); // prefix, case and spaces tolerated
+  check(!!ct.tab && ct.access === 'view', `connect_tab: tab ${ct.tab} connected (${ct.url})`);
+  check(!!await poll(async () => (await p3.getAttribute('#agentBtn', 'data-state')) === 'on', 10000), 'the page shows "connected" (no reload)');
+  check(await p3.evaluate(() => performance.getEntriesByType('navigation').length + ':' + performance.timeOrigin) === nav0, 'no reload happened');
+  await tool('set_tiles_per_row', { tab: ct.tab, n: 2 });
+  check(await p3.evaluate(() => window.qcViewer.getState({ computed: false }).view.tiles_per_row) === 2, 'the agent changes the paired tab');
+  check(/needs Read \+ View \+ Annotate/.test(await tool('set_decision', { tab: ct.tab, action: 'exclude', sections: ['x'] }, { expectError: true })), 'paired tab: Read + View by default (Annotate refused)');
+  const again = await tool('connect_tab', { code: pcode, wait: 1 }, { expectError: true });
+  check(/no Lightbox tab is showing/.test(again), 'a code works once');
+  await p3.reload();
+  check(!!await poll(async () => (await tool('list_tabs')).some(t => t.tab === ct.tab)), 'the paired tab reconnects after a reload');
+  if (shots) { await p3.waitForTimeout(5000); await p3.click('#agentBtn'); await p3.screenshot({ path: join(shots, 'agent_paired.png') }); await p3.keyboard.press('Escape'); }
+  // the helper is not running yet when the user presses Connect agent: it starts when the agent uses the code
+  process.kill(JSON.parse(readFileSync(join(home, 'bridge.json'), 'utf8')).pid, 'SIGKILL');
+  const p4 = await pairPage();
+  const code4 = await showCode(p4);
+  await p4.waitForTimeout(3000);
+  // a FRESH MCP session (no context) gets only the pasted text: its instructions and tool list point to connect_tab
+  const fresh = mcpSession();
+  const init2 = await fresh.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fresh', version: '1' } });
+  const tools2 = (await fresh.rpc('tools/list', {})).result.tools;
+  const pasted = await p4.evaluate(() => document.querySelector('#agentPop .pair-code').textContent); // what Copy copies
+  const prefix = pasted.split(':')[0];
+  const naming = tools2.filter(t => t.description.includes(`${prefix}:XXX-XXX`) || t.description.includes(`${prefix}:K7F-3QX`)).map(t => t.name);
+  check(init2.result.instructions.includes('connect_tab') && JSON.stringify(naming) === '["connect_tab"]', `fresh session, pasted "${pasted}": instructions + the only tool describing that format = ${naming}`);
+  const r4 = (await fresh.rpc('tools/call', { name: 'connect_tab', arguments: { code: pasted } })).result;
+  const ct4 = JSON.parse(r4.content[0].text);
+  check(!r4.isError && !!ct4.tab && !!await poll(async () => (await p4.getAttribute('#agentBtn', 'data-state')) === 'on', 10000), `no helper running at "Connect agent": the fresh session's connect_tab starts it and connects (${ct4.tab})`);
+  fresh.proc.stdin.end();
+  // the CLI takes the code without the prefix, any case
+  const p5 = await pairPage(); const code5 = await showCode(p5); await p5.waitForTimeout(2500);
+  const cli = await new Promise(res => { const c = spawn(python, [bridge, 'connect', code5.slice(9).toLowerCase()], { env }); let o = ''; c.stdout.on('data', d => { o += d; }); c.on('exit', k => res({ k, o })); });
+  check(cli.k === 0 && /"tab"/.test(cli.o) && !!await poll(async () => (await p5.getAttribute('#agentBtn', 'data-state')) === 'on', 10000), `CLI: connect ${code5.slice(9).toLowerCase()} (no prefix, lower case) connects`);
+  await p5.close();
+  // a pasted Lightbox URL: open_lightbox opens that view in a new connected tab
+  const viewUrl = await p3.evaluate(() => location.href);
+  const o5 = await tool('open_lightbox', { target: viewUrl, browser: 'none', wait: 0 });
+  check(o5.open_this.startsWith(viewUrl + '#lb-bridge='), `a pasted Lightbox URL opens that view (${viewUrl.split('?')[1] || 'no query'}) in a new tab`);
+  await p3.close(); await p4.close();
   check(!errors.length, `no page errors ${errors.join(' | ')}`);
 } catch (err) { console.error(err); process.exitCode = 1; }
 finally {

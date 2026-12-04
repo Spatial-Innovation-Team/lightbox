@@ -142,6 +142,8 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
 `python3 scripts/lightbox_bridge.py open <samplesheet.csv | Lightbox URL>` (or the MCP tool `open_lightbox`) opens the
 page with the agent bridge; the plug icon at the right of the toolbar shows the connection and the agent's access
 (Read / Read + View / Read + View + Annotate; Read + View by default), undoes the agent's last action and disconnects.
+Without an agent the plug is grey; **Connect agent** shows a one-time code (`lightbox:XXX-XXX`) to paste into the agent chat (its
+`connect_tab` tool connects this tab, no reload).
 `bridge.js` is the page side; see [API_SPECS.md](../API_SPECS.md) section 4.
 
 ## How it works
