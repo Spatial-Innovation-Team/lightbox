@@ -42,7 +42,7 @@ let cfg = store.get(), fresh = false;
   css.textContent = `#agentBtn[data-state="on"] .line-icon { color: #5fd0c0; } #agentBtn[data-state="wait"] .line-icon, #agentBtn[data-state="pair"] .line-icon { color: #f5a524; }
     #agentBtn[data-state="off"] .line-icon, #agentBtn[data-state="idle"] .line-icon { color: #8a8a8a; } .tb-end { gap: 8px; }
     #agentPop label { display: flex; gap: 6px; align-items: center; margin: 3px 0; color: #ddd; } #agentPop .pop-row button:disabled { opacity: .4; }
-    #agentPop .pair-code { font: 600 22px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 2px; color: #fff; margin: 6px 0 2px; user-select: all; }
+    #agentPop .pair-code { font: 600 19px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 1px; color: #fff; margin: 6px 0 2px; user-select: all; }
     #agentPop .muted { color: #9a9a9a; font-size: 12px; max-width: 230px; }`;
   document.head.append(css);
   const btn = Object.assign(document.createElement('button'), { className: 'pill', id: 'agentBtn', innerHTML: PLUG });
@@ -92,13 +92,13 @@ let cfg = store.get(), fresh = false;
   // not connected: "Connect agent" shows a code to paste into the agent chat (the agent's connect_tab tool)
   function renderPair() {
     if (!pairing) {
-      const go = el('button', { textContent: 'Connect agent', title: 'Show a code to give to your agent (Claude Code, Codex, … with the Lightbox tools)' });
+      const go = el('button', { textContent: 'Connect agent', title: 'Show a code (lightbox:XXX-XXX) to give to your agent (Claude Code, Codex, … with the Lightbox tools)' });
       go.onclick = () => { startPair(); render(); };
       const row = el('div', { className: 'pop-row' }); row.append(go); pop.append(row);
       return;
     }
-    const text = `Lightbox code ${pairing.code}`;
-    pop.append(el('span', { className: 'pop-label', textContent: 'Give your agent this code' }), el('div', { className: 'pair-code', textContent: pairing.code }));
+    const text = `lightbox:${pairing.code}`; // the prefix tells any agent with the Lightbox tools what it is (connect_tab)
+    pop.append(el('span', { className: 'pop-label', textContent: 'Give your agent this code' }), el('div', { className: 'pair-code', textContent: text }));
     pop.append(el('div', { className: 'muted', textContent: 'Paste it into your agent chat.' }));
     const row = el('div', { className: 'pop-row' });
     const copy = el('button', { textContent: 'Copy' });

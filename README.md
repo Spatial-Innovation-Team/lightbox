@@ -23,7 +23,7 @@ and answer questions about the live view, or change it: thresholds, sorting, whi
 MCP server ([examples/mcp.json](examples/mcp.json) for a project's `.mcp.json` in Claude Code, or
 `claude mcp add lightbox -- python3 /path/to/lightbox/scripts/lightbox_bridge.py mcp`;
 [examples/codex_config.toml](examples/codex_config.toml) for Codex), then ask: "open Lightbox with samplesheet.csv".
-Already have Lightbox open? Click the plug icon in its top bar, **Connect agent**, and paste the code it shows into
+Already have Lightbox open? Click the plug icon in its top bar, **Connect agent**, and paste the code it shows (`lightbox:XXX-XXX`) into
 the agent chat (or paste the page's URL: the agent opens that view in a new connected tab). The plug icon also sets what
 the agent may do (Read, + View, + Annotate), undoes its last action or disconnects. Details and the CLI: [API_SPECS.md](API_SPECS.md) section 4.
 

@@ -171,8 +171,9 @@ a CLI. It works in Chrome, Safari and Firefox without extensions or browser sett
 - **Off by default:** the page connects only when it was opened with these parameters, or when the user connects it
   (next point).
 - **Connecting a tab the agent didn't open:** the plug icon is always in the top bar (grey = not connected). Its
-  **Connect agent** shows a one-time code (6 characters, e.g. `K7F-3QX`, with a Copy button that copies
-  `Lightbox code K7F-3QX`). The user pastes it into the agent chat; the agent calls `connect_tab <code>` and the tab is
+  **Connect agent** shows a one-time code, `lightbox:XXX-XXX` (e.g. `lightbox:K7F-3QX`, 6 characters after the prefix; Copy
+  copies it). The prefix lets a fresh agent session with only the MCP installed see at once what it is (the MCP
+  server's `instructions` and `connect_tab`'s description name the format). The user pastes it into the agent chat; the agent calls `connect_tab <code>` and the tab is
   connected without a reload (Read + View; the token then goes to sessionStorage as above). Mechanism: the page makes
   the code itself and offers it to the helper on its fixed port (`{type: 'pair', code}`), retrying every 2 s for 10
   minutes, so the helper may start only when the agent uses the code (`connect_tab` waits up to 20 s for the page). The
@@ -212,7 +213,7 @@ python3 scripts/lightbox_bridge.py threshold spoqc_hqcr_mean --min 0.5
 python3 scripts/lightbox_bridge.py sections                          # summaries in display order
 python3 scripts/lightbox_bridge.py sort score --dir desc
 python3 scripts/lightbox_bridge.py open samplesheet.csv --view '{"rules": [{"metric": "spoqc_hqcr_mean", "keep": [0.5, null]}], "view": {"tiles_per_row": 3}}'
-python3 scripts/lightbox_bridge.py connect K7F-3QX                   # the code from "Connect agent" in a Lightbox tab
+python3 scripts/lightbox_bridge.py connect lightbox:K7F-3QX                  # the code from "Connect agent" in a Lightbox tab
 python3 scripts/lightbox_bridge.py status                            # tabs and recent connection events
 python3 scripts/lightbox_bridge.py stop
 ```
