@@ -170,7 +170,8 @@ try {
     await p2.goto(o2.open_this);
     const s2 = await poll(async () => { try { const s = await tool('get_state', { tab: o2.tab }); return s.view.tiles_per_row === 2 && keepOf(s) ? s : null; } catch { return null; } });
     check(!!s2 && keepOf(s2)[0] === keep0[0], `open_lightbox view: applied when the page connected (${JSON.stringify(s2 && keepOf(s2))}, ${s2?.view.tiles_per_row} per row)`);
-    const u2 = await tool('undo', { tab: o2.tab });
+    // the view shows while set_state is still finishing; its undo step exists once set_state has returned
+    const u2 = await poll(async () => { try { return await tool('undo', { tab: o2.tab }); } catch { return null; } }, 30000) || {};
     check(u2.undone === 'set_state', 'the initial view is one undo step');
     await p2.close();
   }
