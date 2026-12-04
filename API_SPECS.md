@@ -27,7 +27,7 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
     { "id": "r2", "metric": "doublet", "exclude": ["1"], "sections": "all", "color": "#56B4E9" }
   ],
   "sort":   { "by": "median", "metric": "spoqc_mean_hqcr_hqtr_hqpr", "dir": "asc" },
-  "score":  { "by": "pct_kept", "metric": null },
+  "score":  { "by": "pct_kept", "metric": null, "update": "delayed" },
   "group":  ["tissue", "decision"],
   "charts": [
     { "id": "c1", "type": "bubble", "x": "pct_excluded", "y": "median:spoqc_mean_hqcr_hqtr_hqpr", "color": "group",
@@ -43,11 +43,11 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
 | `layers.colour` | `null` or one colour layer: `{"kind": "obs", "name": <obs column>}` or `{"kind": "gene", "name": <gene>}`, per 128² pixel (numbers: mean over the pixel's cells; categories: the most frequent one), the same scale in every section |
 | `rules` | one rule per "Filter cells" histogram, in the sidebar's order. A precomputed metric: `dir` = `"below"` / `"above"` / `"both"` (which side is excluded), `keep` = the kept range, `null` = open end. A flag or categorical obs column: `exclude` = the ticked values. A cell is excluded if it fails any rule. `sections`: `"all"` now, a list of section IDs later. `color`: the histogram's colour. `best` (several segmentations per section): which segmentations the histogram counts: `"none"` (default, all) or `"remove"` (only the best segmentation of each section, recomputed live from the section score). The rule itself always applies to every segmentation's cells; `best` only changes what the histogram shows. The toolbar switch "best only" only changes which tiles are shown |
 | `sort.by` | `name`, `cells`, `pct_excluded`, `score` (several segmentations) or `median` (with `metric`); `dir`: `asc` / `desc`. **Default: `name`, `asc`** when no sort is given. In the URL as `?sort=score&dir=desc` (`sort=median:<metric>` for a median); the default isn't written |
-| `score` | section score for ranking and "best only" (several segmentations per object): `by` = `pct_kept` (default), `kept` or `median` (with `metric`, over the kept cells); higher = better |
+| `score` | section score for ranking and "best only" (several segmentations per object): `by` = `pct_kept` (default), `kept` or `median` (with `metric`, over the kept cells); higher = better. `update` (Best menu "Update"): when best changes during a threshold-handle drag: `"delayed"` (default; best and the header dot order stay as they were until release, the dots sized by score ÷ 1st score) or `"instant"` (best, the shown tile and the dot order follow while dragging). In the URL as `?best_update=instant`; the default isn't written |
 | `group` | grouping levels, outermost first: `"decision"` (section level: `done` / `exclude` / `resegment` / `NaN`), `"segmentation"` (one group per segmentation, e.g. cell / nucleus / cellpose), `"id"` (one group per section, all its segmentations together) or samplesheet column names; `[]` = no grouping |
 | `charts` | the "Overview" bubble charts, in the sidebar's order. `x`, `y`: `pct_excluded`, `pct_kept`, `cells`, `kept`, `score`, `<stat>:<metric>` (`median` / `mean` / `min` / `max` over the kept cells) or `meta:<column>` (numeric samplesheet column). `color`: the same keys, or `none`, `group` (the first Group level) or `meta:<column>` (categories). `thresholds`: per axis `null` or `{value, bad}` (`bad` = `"high"` / `"low"`); sections on the bad side get a red frame in the grid. `best` (several segmentations per section): `"colour"` (default; best highlighted, the others muted), `"remove"` (only the best one's bubble) or `"none"` (all alike) |
 
-**In the URL:** `?group=tissue,decision&cols=6&sort=score&dir=desc&side=1&info=1&layer=obs:transcript_counts` (or `layer=gene:EPCAM`). Plots aren't in the URL yet.
+**In the URL:** `?group=tissue,decision&cols=6&sort=score&dir=desc&side=1&info=1&layer=obs:transcript_counts&best_update=instant` (or `layer=gene:EPCAM`). Plots aren't in the URL yet.
 
 When read, the state also contains a read-only `computed` part:
 
