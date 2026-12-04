@@ -158,11 +158,21 @@ a CLI. It works in Chrome, Safari and Firefox without extensions or browser sett
   and serves it on `127.0.0.1` (`serve_cors.py`, which also saves the decisions); with the URL of a running Lightbox
   (e.g. the cluster server through an SSH tunnel) it opens that URL. It adds `#lb-bridge=<port>.<token>.<tab>`; the page
   reads it, removes it from the address bar at once and keeps it in sessionStorage (a reload reconnects).
+  `open_lightbox` takes an optional **initial view** (`view`: the same JSON as `set_state`, e.g. rules, plots, sort,
+  tiles per row), applied as soon as the page connects, before the user starts; it is the agent's first undo step.
+- **Staying connected:** the helper listens on a fixed port, **47823** (`LIGHTBOX_BRIDGE_PORT`; another free port only
+  if that one is busy). Its tokens are kept in `bridge.json`, so a helper that restarts (crash, logout, a second start)
+  accepts the open tabs again; only `stop` forgets them. Heartbeat: the helper sends a message and a WebSocket ping to
+  every page every 15 s and drops a page that sent nothing (not even a pong) for 75 s; the page sends one every 15 s and
+  replaces a connection that received nothing for 50 s. The page reconnects on its own (1 s .. 10 s backoff, for as
+  long as the tab has the token, at once when the tab becomes visible again or the network comes back). A helper that
+  has just started waits up to 15 s for tabs to reconnect before a call fails with "no tab". `status` shows the
+  connected tabs and the recent connection events.
 - **Off by default:** the page connects only when it was opened with these parameters. (A "connect agent" button with a
   pasted code comes later.)
 - **Security:** the helper listens on `127.0.0.1` only. The page needs the token from the link, and the WebSocket must
   come from a loopback page or from a URL the helper opened. The CLI and the MCP server talk to the helper through a
-  control port with a second token, kept in `~/.lightbox/bridge.json` (mode 0600; port, pid, token). Several tabs are
+  control port with a second token, kept in `~/.lightbox/bridge.json` (mode 0600; port, pid, both tokens). Several tabs are
   told apart by their tab id. `lightbox_bridge.py stop` stops the helper and the servers it started; `status` shows it.
 - **Access levels, enforced in the page:** shown once when the page connects (the plug icon in the top bar). The user
   can change the level, undo the agent's last action or disconnect there at any time.
@@ -189,5 +199,7 @@ python3 scripts/lightbox_bridge.py open samplesheet.csv              # or a Ligh
 python3 scripts/lightbox_bridge.py threshold spoqc_hqcr_mean --min 0.5
 python3 scripts/lightbox_bridge.py sections                          # summaries in display order
 python3 scripts/lightbox_bridge.py sort score --dir desc
+python3 scripts/lightbox_bridge.py open samplesheet.csv --view '{"rules": [{"metric": "spoqc_hqcr_mean", "keep": [0.5, null]}], "view": {"tiles_per_row": 3}}'
+python3 scripts/lightbox_bridge.py status                            # tabs and recent connection events
 python3 scripts/lightbox_bridge.py stop
 ```

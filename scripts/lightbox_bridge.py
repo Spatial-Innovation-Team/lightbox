@@ -20,10 +20,12 @@ How it works (API_SPECS.md, "Agent access"):
     changes the level, undoes the agent's last action or disconnects with the plug icon in the top bar.
   - With a samplesheet of local paths, `open` builds the site (scripts/build_app.py) in a temporary folder and serves it
     with scripts/serve_cors.py on a free 127.0.0.1 port (decisions.csv is written next to the samplesheet, as always).
-  - State: ~/.lightbox/bridge.json (port, pid, control token; mode 0600). Nothing else is written outside the repo except
-    the temporary site folders. LIGHTBOX_HOME=<dir> moves the state file (tests).
+  - State: ~/.lightbox/bridge.json (port, pid, control and page tokens; mode 0600). Nothing else is written outside the
+    repo except the temporary site folders. LIGHTBOX_HOME=<dir> moves the state file (tests).
+  - Staying connected: fixed port 47823 (LIGHTBOX_BRIDGE_PORT), tokens kept across helper restarts (only `stop` forgets
+    them), heartbeats both ways, and the page reconnects on its own.
 """
-import argparse, base64, hashlib, json, os, secrets, signal, socket, struct, subprocess, sys, tempfile, threading, time
+import argparse, base64, collections, hashlib, json, os, secrets, signal, socket, struct, subprocess, sys, tempfile, threading, time
 import urllib.error, urllib.parse, urllib.request, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,6 +35,9 @@ HOME = Path(os.environ.get("LIGHTBOX_HOME") or Path.home() / ".lightbox")
 STATE = HOME / "bridge.json"
 SCRIPTS = Path(__file__).resolve().parent
 LOOPBACK = {"127.0.0.1", "localhost", "[::1]", "::1"}
+DEFAULT_PORT = int(os.environ.get("LIGHTBOX_BRIDGE_PORT") or 47823)  # fixed, so pages find a restarted helper again
+HEARTBEAT = float(os.environ.get("LIGHTBOX_BRIDGE_HEARTBEAT") or 15)  # s between heartbeats to each page (message + WebSocket ping)
+SILENT_DROP = 5 * HEARTBEAT   # a page that sent nothing (not even a pong) for this long is dropped
 
 # ---- the tools (one list for the MCP and the CLI) ---------------------------------------------------------------------
 # level: what the page requires ("bridge" = handled by the helper itself). cli: the CLI name; pos: positional parameter.
@@ -48,7 +53,12 @@ TOOLS = [
          params={"target": dict(S, description="samplesheet.csv path or http(s) URL of a Lightbox index.html"),
                  "browser": dict(S, description="'default' (default), an app name on macOS (e.g. 'Safari', 'Google Chrome', "
                                                 "'Firefox'), or 'none' to only return the URL (for browser automation)"),
-                 "wait": dict(N, description="seconds to wait for the page to connect (default 60)")},
+                 "wait": dict(N, description="seconds to wait for the page to connect (default 60)"),
+                 "view": {"type": "object", "description": "optional initial view state, applied as soon as the page has "
+                          "connected, before the user starts working (same JSON as set_state / API_SPECS.md section 1, "
+                          "e.g. {\"rules\": [{\"metric\": \"spoqc_hqcr_mean\", \"keep\": [0.5, null]}], \"sort\": "
+                          "{\"by\": \"score\", \"dir\": \"desc\"}, \"view\": {\"tiles_per_row\": 3}}); counts as the "
+                          "agent's first action (the user can undo it)"}},
          required=["target"]),
     dict(name="list_tabs", cli="tabs", level="bridge", description="The connected Lightbox tabs: id, URL, title, browser, access level.", params={}),
     dict(name="get_state", cli="state", level="read",
@@ -155,6 +165,7 @@ MAX_MSG = 64 << 20
 class WebSocket:
     def __init__(self, sock):
         self.sock, self.lock, self.closed = sock, threading.Lock(), False
+        self.seen = time.time()   # last time anything arrived (a message, a pong, ...)
 
     def _read(self, n):
         buf = b""
@@ -162,6 +173,7 @@ class WebSocket:
             chunk = self.sock.recv(n - len(buf))
             if not chunk:
                 raise ConnectionError("closed")
+            self.seen = time.time()
             buf += chunk
         return buf
 
@@ -205,12 +217,23 @@ class WebSocket:
     def send(self, text):
         self._send(text.encode(), 1)
 
+    def ping(self):
+        self._send(b"", 9)
+
     def close(self, code=1000):
         if self.closed:
             return
         self.closed = True
         try:
             self._send(struct.pack("!H", code), 8)
+        except OSError:
+            pass
+
+    def abort(self):
+        """Drop a dead connection: the reader thread gets an error at once."""
+        self.closed = True
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
 
@@ -236,14 +259,45 @@ class Tab:
 
 
 class Helper:
-    def __init__(self, log):
-        self.log = log
-        self.control_token, self.page_token = secrets.token_urlsafe(24), secrets.token_urlsafe(18).replace("-", "_")
+    def __init__(self, log, old=None):
+        self.events = collections.deque(maxlen=200)   # recent events, shown by `status`
+        self._log = log
+        # tokens survive a helper restart (crash, reboot, a second start): open tabs reconnect with what they have.
+        # `stop` deletes the state file, so after a stop old links no longer work.
+        old = old or {}
+        self.control_token = old.get("token") or secrets.token_urlsafe(24)
+        self.page_token = old.get("page_token") or secrets.token_urlsafe(18).replace("-", "_")
         self.tabs, self.lock, self.changed = {}, threading.Lock(), threading.Condition()
         self.origins = set()          # origins of Lightbox URLs opened with `open` (besides loopback)
         self.servers = {}             # samplesheet -> {port, proc, site}
         self.call_id = 0
         self.port = None
+        self.stopped = False
+        self.started = time.time()
+        self.views = {}               # tab id -> initial view of open_lightbox, applied when the tab connects
+        self.view_done = {}           # tab id -> {"event", "result"}
+
+    def log(self, msg):
+        self.events.append(f"{time.strftime('%H:%M:%S')} {msg}")
+        self._log(msg)
+
+    def heartbeat(self):
+        """Every HEARTBEAT s: a message and a WebSocket ping to each page; drop pages that went silent."""
+        while True:
+            time.sleep(HEARTBEAT)
+            with self.lock:
+                tabs = list(self.tabs.values())
+            for tab in tabs:
+                quiet = time.time() - tab.ws.seen
+                if quiet > SILENT_DROP:
+                    self.log(f"tab {tab.id}: nothing for {quiet:.0f} s, dropping the connection (the page reconnects)")
+                    tab.ws.abort()
+                    continue
+                try:
+                    tab.ws.send(json.dumps({"type": "hb"}))
+                    tab.ws.ping()
+                except OSError:
+                    tab.ws.abort()
 
     # page connections
     def origin_ok(self, origin):
@@ -263,6 +317,15 @@ class Helper:
             return
         with self.lock:
             tid = str(hello.get("tab") or secrets.token_hex(4))
+            old = self.tabs.get(tid)
+        if old is not None and not self.answers(old):
+            # the same page reconnecting while its old connection is still listed (it died without a close): replace it
+            self.log(f"tab {tid}: replacing its old connection, which no longer answers")
+            old.ws.abort()
+            with self.lock:
+                if self.tabs.get(tid) is old:
+                    del self.tabs[tid]
+        with self.lock:
             base, k = tid, 2
             while tid in self.tabs:   # a duplicated browser tab keeps the same sessionStorage: give it its own id
                 tid, k = f"{base}_{k}", k + 1
@@ -270,6 +333,10 @@ class Helper:
             self.tabs[tid] = tab
         ws.send(json.dumps({"type": "welcome", "tab": tid, "helper": VERSION}))
         self.log(f"tab {tid} connected: {tab.browser()} {tab.url} (access {tab.level})")
+        with self.lock:
+            view = self.views.pop(tid, None)
+        if view is not None:   # the initial view of open_lightbox (in a thread: this one reads the page's answers)
+            threading.Thread(target=self.apply_view, args=(tid, view), daemon=True).start()
         with self.changed:
             self.changed.notify_all()
         try:
@@ -281,7 +348,9 @@ class Helper:
                     msg = json.loads(text)
                 except ValueError:
                     continue
-                if msg.get("type") == "level" and msg.get("level") in ("read", "view", "annotate"):
+                if msg.get("type") == "hb":
+                    ws.send(json.dumps({"type": "hb"}))
+                elif msg.get("type") == "level" and msg.get("level") in ("read", "view", "annotate"):
                     tab.level = msg["level"]
                     self.log(f"tab {tid}: the user set access {tab.level}")
                 elif msg.get("type") == "result":
@@ -302,7 +371,37 @@ class Helper:
                     slot["event"].set()
             self.log(f"tab {tid} disconnected")
 
+    def apply_view(self, tid, view):
+        try:
+            res = self.forward("set_state", {"state": view}, tid)
+        except LookupError as err:
+            res = {"ok": False, "error": str(err)}
+        self.log(f"tab {tid}: initial view {'applied' if res.get('ok') else 'failed: ' + str(res.get('error'))}")
+        done = self.view_done.setdefault(tid, {"event": threading.Event()})
+        done["result"] = res
+        done["event"].set()
+
+    @staticmethod
+    def answers(tab, wait=2.0):
+        """Does an open connection still answer? (a WebSocket ping; browsers answer it even in background tabs)"""
+        t0 = tab.ws.seen
+        try:
+            tab.ws.ping()
+        except OSError:
+            return False
+        end = time.time() + wait
+        while time.time() < end:
+            if tab.ws.seen > t0:
+                return True
+            time.sleep(0.05)
+        return False
+
     def pick_tab(self, tid):
+        # a helper that has just (re)started: give open tabs time to reconnect (they retry at least every 10 s)
+        end = self.started + 15
+        with self.changed:
+            while time.time() < end and (not self.tabs if not tid else tid not in self.tabs):
+                self.changed.wait(timeout=min(0.5, max(0.01, end - time.time())))
         with self.lock:
             if tid:
                 if tid not in self.tabs:
@@ -372,7 +471,9 @@ class Helper:
         self.save()
         return url
 
-    def open(self, target, browser="default", wait=60):
+    def open(self, target, browser="default", wait=60, view=None):
+        if view is not None and not isinstance(view, dict):
+            raise ValueError("view must be a JSON object (a view state)")
         if str(target).startswith(("http://", "https://")):
             url = target
             u = urllib.parse.urlsplit(url)
@@ -383,6 +484,10 @@ class Helper:
         else:
             url = self.serve_samplesheet(target)
         tid = secrets.token_hex(4)
+        if view is not None:
+            with self.lock:
+                self.views[tid] = view
+                self.view_done[tid] = {"event": threading.Event()}
         sep = "&" if "#" in url else "#"
         full = f"{url}{sep}lb-bridge={self.port}.{self.page_token}.{tid}"
         if browser in (None, "", "default"):
@@ -403,12 +508,19 @@ class Helper:
                 self.changed.wait(timeout=0.5)
         if tid in self.tabs:
             res.update(connected=True, access=self.tabs[tid].level, title=self.tabs[tid].title)
+            if view is not None:
+                done = self.view_done[tid]
+                done["event"].wait(CALL_TIMEOUT["set_state"])
+                r = done.get("result") or {"ok": False, "error": "the initial view is still being applied"}
+                res["view"] = r.get("result") if r.get("ok") else {"error": r.get("error")}
+                self.view_done.pop(tid, None)
         else:
-            res.update(connected=False, note="the page hasn't connected yet; check that the browser opened it (list_tabs shows connected tabs)")
+            res.update(connected=False, note="the page hasn't connected yet; check that the browser opened it (list_tabs shows connected tabs)"
+                       + ("; the initial view is applied when it connects" if view is not None else ""))
         return res
 
     def save(self):
-        write_state({"pid": os.getpid(), "port": self.port, "token": self.control_token, "version": VERSION,
+        write_state({"pid": os.getpid(), "port": self.port, "token": self.control_token, "page_token": self.page_token, "version": VERSION,
                      "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
                      "servers": [{"samplesheet": k, "port": v["port"], "pid": v["proc"].pid, "site": v["site"]} for k, v in self.servers.items()]})
 
@@ -478,7 +590,10 @@ def make_handler(helper):
                 return self._json(400, {"error": "bad JSON"})
             if self.path == "/call":
                 return self._json(200, helper.call(body.get("tool"), body.get("args") or {}))
+            if self.path == "/events":
+                return self._json(200, {"ok": True, "events": list(helper.events)})
             if self.path == "/stop":
+                helper.stopped = True
                 self._json(200, {"ok": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
@@ -487,14 +602,25 @@ def make_handler(helper):
     return Handler
 
 
-def serve(port=0, quiet=False):
+def serve(port=None, quiet=False):
     st = read_state()
     if st and alive(st.get("pid")) and ping(st):
         print(f"the helper is already running (pid {st['pid']}, port {st['port']})")
         return
     log = (lambda m: None) if quiet else (lambda m: print(time.strftime("%H:%M:%S"), m, flush=True))
-    helper = Helper(log)
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(helper))
+    helper = Helper(log, st)   # a state file left by a helper that died: keep its tokens (and port)
+    httpd = None
+    for p in ([port] if port is not None else [DEFAULT_PORT, (st or {}).get("port"), 0]):
+        if p is None:
+            continue
+        try:
+            httpd = ThreadingHTTPServer(("127.0.0.1", p), make_handler(helper))
+            break
+        except OSError as err:
+            if port is not None or p == 0:
+                raise
+            log(f"port {p} is busy ({err.strerror}); trying another")
+    threading.Thread(target=helper.heartbeat, daemon=True).start()
     httpd.daemon_threads = True
     helper.port = httpd.server_address[1]
     helper.save()
@@ -507,7 +633,8 @@ def serve(port=0, quiet=False):
     finally:
         helper.shutdown()
         st = read_state()
-        if st and st.get("pid") == os.getpid():
+        # `stop` forgets the tokens (old links stop working); any other end (SIGTERM, logout) keeps them for the next start
+        if helper.stopped and st and st.get("pid") == os.getpid():
             STATE.unlink(missing_ok=True)
         log("stopped")
 
@@ -544,7 +671,8 @@ def post(st, path, doc, timeout):
 
 def call_tool(name, args):
     st = ensure_helper()
-    timeout = CALL_TIMEOUT.get(name, 180) + (float(args.get("wait") or 60) if name == "open_lightbox" else 0) + 15
+    timeout = CALL_TIMEOUT.get(name, 180) + (float(args.get("wait") or 60) + (CALL_TIMEOUT["set_state"] if args.get("view") else 0)
+                                             if name == "open_lightbox" else 0) + 15
     return post(st, "/call", {"tool": name, "args": args}, timeout)
 
 
@@ -568,6 +696,7 @@ def stop():
                 os.kill(s["pid"], signal.SIGTERM)
             except OSError:
                 pass
+    STATE.unlink(missing_ok=True)
     print(f"stopped the helper (pid {st['pid']})")
 
 
@@ -642,7 +771,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n", 2)[2])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("serve", help="run the helper in the foreground (with a log)")
-    p.add_argument("--port", type=int, default=0)
+    p.add_argument("--port", type=int, default=None, help=f"default {DEFAULT_PORT} (LIGHTBOX_BRIDGE_PORT); 0 = any free port")
     p.add_argument("--quiet", action="store_true")
     sub.add_parser("stop", help="stop the helper and the servers it started")
     sub.add_parser("status", help="is the helper running; connected tabs")
@@ -684,7 +813,9 @@ def main():
             print("the helper is not running")
             return
         tabs = post(st, "/call", {"tool": "list_tabs", "args": {}}, 10)
-        print(json.dumps({"pid": st["pid"], "port": st["port"], "state_file": str(STATE), "servers": st.get("servers", []), "tabs": tabs.get("result")}, indent=1))
+        events = post(st, "/events", {}, 10).get("events", [])
+        print(json.dumps({"pid": st["pid"], "port": st["port"], "state_file": str(STATE), "servers": st.get("servers", []),
+                          "tabs": tabs.get("result"), "recent_events": events[-30:]}, indent=1))
         return
     t = next(x for x in TOOLS if x["cli"] == a.cmd)
     args = {}

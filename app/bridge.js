@@ -83,34 +83,65 @@ if (cfg) {
     if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'level', level: lv }));
   }
   function disconnect() {
-    closedByUser = true; clearTimeout(timer);
+    closedByUser = true; clearTimeout(timer); clearInterval(hbTimer);
     try { ws?.close(1000, 'disconnected by the user'); } catch { /* closed */ }
     store.set(null); btn.remove(); pop.remove();
   }
 
+  // Connection: reconnects on its own (backoff 1 s .. 10 s, for as long as this tab has the token) and at once when the
+  // tab becomes visible again or the network comes back. Heartbeat: the helper sends {type: 'hb'} every 15 s and the
+  // page every 15 s; if nothing arrives for 50 s the connection is taken as dead and replaced (a sleeping laptop, a
+  // frozen background tab, a helper that restarted).
+  const HB = 15000, DEAD = 50000;
+  let lastSeen = 0, hbTimer = null;
   function connect() {
-    if (closedByUser) return;
+    if (closedByUser || ws) return;
+    clearTimeout(timer);
     setStateIcon('wait');
-    try { ws = new WebSocket(`ws://127.0.0.1:${cfg.port}/page`); } catch { return later(); }
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token: cfg.token, tab: cfg.tab, level: cfg.level, url: location.href, title: document.title, ua: navigator.userAgent }));
-    ws.onmessage = async ev => {
+    let sock;
+    try { sock = new WebSocket(`ws://127.0.0.1:${cfg.port}/page`); } catch { return later(); }
+    ws = sock;
+    setTimeout(() => { if (ws === sock && sock.readyState === 0) { ws = null; try { sock.close(); } catch { /* */ } later(); } }, 10000);
+    sock.onopen = () => { lastSeen = Date.now(); sock.send(JSON.stringify({ type: 'hello', token: cfg.token, tab: cfg.tab, level: cfg.level, url: location.href, title: document.title, ua: navigator.userAgent })); };
+    sock.onmessage = async ev => {
+      lastSeen = Date.now();
       let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+      if (msg.type === 'hb') return;
       if (msg.type === 'welcome') {
         retry = 0; if (msg.tab && msg.tab !== cfg.tab) { cfg.tab = msg.tab; store.set(cfg); }
         setStateIcon('on');
+        clearInterval(hbTimer); hbTimer = setInterval(beat, HB);
         if (fresh) { fresh = false; openPop(); } // shown once when connecting
         return;
       }
-      if (msg.type === 'call') ws.send(JSON.stringify({ type: 'result', id: msg.id, ...(await run(msg.tool, msg.args || {})) }));
+      if (msg.type === 'call') { const res = await run(msg.tool, msg.args || {}); if (ws === sock && sock.readyState === 1) sock.send(JSON.stringify({ type: 'result', id: msg.id, ...res })); }
     };
-    ws.onclose = ev => {
-      ws = null;
+    sock.onclose = ev => {
+      if (ws !== sock) return; // an old connection that was already replaced
+      ws = null; clearInterval(hbTimer);
       if (closedByUser) return;
-      if (ev.code === 4001) { setStateIcon('off'); btn.title = 'Agent: the helper restarted or the link is old; ask the agent to open Lightbox again'; return; }
+      if (ev.code === 4001) { setStateIcon('off'); btn.title = 'Agent: the helper was stopped or the link is old; ask the agent to open Lightbox again'; return; }
       setStateIcon('wait'); later();
     };
   }
+  function beat() {
+    if (!ws || ws.readyState !== 1) return;
+    if (Date.now() - lastSeen > DEAD) { drop(); return; }
+    try { ws.send('{"type":"hb"}'); } catch { drop(); }
+  }
+  function drop() { // the connection is dead without a close event: forget it and reconnect now
+    const old = ws; ws = null; clearInterval(hbTimer);
+    try { old?.close(); } catch { /* closed */ }
+    if (!closedByUser) { setStateIcon('wait'); retry = 0; connect(); }
+  }
   const later = () => { clearTimeout(timer); timer = setTimeout(connect, Math.min(10000, 1000 * 2 ** retry++)); };
+  const wake = () => { // back from the background / sleep / offline: check at once
+    if (closedByUser || state === 'off') return;
+    if (!ws) { retry = 0; connect(); } else if (ws.readyState === 1 && Date.now() - lastSeen > DEAD) drop();
+  };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
+  window.addEventListener('online', wake);
+  window.addEventListener('pageshow', ev => { if (ev.persisted) wake(); });
 
   // 2. the tools: level check, then window.qcViewer; mutating calls get an undo step
   const V = () => window.qcViewer;
@@ -196,11 +227,17 @@ if (cfg) {
       return r;
     },
   };
+  // calls can arrive before main.js has started (e.g. open_lightbox's initial view): wait for window.qcViewer
+  async function viewerReady() {
+    for (let i = 0; !window.qcViewer && i < 600; i++) await new Promise(r => setTimeout(r, 100));
+    if (!window.qcViewer) throw new Error('Lightbox has not finished loading');
+    await window.qcViewer.ready();
+  }
   async function run(tool, args) {
     const need = TOOL_LEVEL[tool];
     if (!need || !HANDLERS[tool]) return { ok: false, error: `unknown tool ${tool}` };
     if (!allowed(cfg.level, need)) return { ok: false, error: `${tool} needs ${LEVEL_NAMES[need]} access; the user gave ${LEVEL_NAMES[cfg.level]} (they can change it with the plug icon in Lightbox's top bar)` };
-    try { const result = await HANDLERS[tool](args); if (pop.style.display === 'block') render(); return { ok: true, result }; }
+    try { await viewerReady(); const result = await HANDLERS[tool](args); if (pop.style.display === 'block') render(); return { ok: true, result }; }
     catch (err) { return { ok: false, error: String(err?.message || err) }; }
   }
 
