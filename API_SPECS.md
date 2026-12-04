@@ -185,7 +185,8 @@ a CLI. It works in Chrome, Safari and Firefox without extensions or browser sett
 - **Security:** the helper listens on `127.0.0.1` only. The page needs the token from the link, and the WebSocket must
   come from a loopback page or from a URL the helper opened. The CLI and the MCP server talk to the helper through a
   control port with a second token, kept in `~/.lightbox/bridge.json` (mode 0600; port, pid, both tokens, the origins of
-  connected non-local pages). Several tabs are
+  connected non-local pages, the browser the user last connected from: `open_lightbox` opens new tabs there unless
+  `browser` is given). Several tabs are
   told apart by their tab id. `lightbox_bridge.py stop` stops the helper and the servers it started; `status` shows it.
 - **Access levels, enforced in the page:** shown once when the page connects (the plug icon in the top bar). The user
   can change the level, undo the agent's last action or disconnect there at any time.

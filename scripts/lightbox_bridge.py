@@ -53,8 +53,9 @@ TOOLS = [
                      "tab). Waits until the page has connected (the page asks nothing; the user can change the "
                      "access level with the plug icon). Returns the tab id.",
          params={"target": dict(S, description="samplesheet.csv path or http(s) URL of a Lightbox index.html"),
-                 "browser": dict(S, description="'default' (default), an app name on macOS (e.g. 'Safari', 'Google Chrome', "
-                                                "'Firefox'), or 'none' to only return the URL (for browser automation)"),
+                 "browser": dict(S, description="'default' (default: the browser the user last connected from, else the "
+                                                "system's default browser), an app name on macOS (e.g. 'Safari', 'Google "
+                                                "Chrome', 'Firefox'), or 'none' to only return the URL (for browser automation)"),
                  "wait": dict(N, description="seconds to wait for the page to connect (default 60)"),
                  "view": {"type": "object", "description": "optional initial view state, applied as soon as the page has "
                           "connected, before the user starts working (same JSON as set_state / API_SPECS.md section 1, "
@@ -279,6 +280,7 @@ class Helper:
         self.control_token = old.get("token") or secrets.token_urlsafe(24)
         self.page_token = old.get("page_token") or secrets.token_urlsafe(18).replace("-", "_")
         self.tabs, self.lock, self.changed = {}, threading.Lock(), threading.Condition()
+        self.last_browser = old.get("last_browser")   # macOS app name of the browser the user last connected from
         self.origins = set(old.get("origins") or [])   # origins of Lightbox URLs opened or connected (besides loopback)
         self.servers = {}             # samplesheet -> {port, proc, site}
         self.call_id = 0
@@ -352,6 +354,7 @@ class Helper:
             self.tabs[tid] = tab
         ws.send(json.dumps({"type": "welcome", "tab": tid, "helper": VERSION}))
         self.log(f"tab {tid} connected: {tab.browser()} {tab.url} (access {tab.level})")
+        self.remember_browser(tab)
         with self.lock:
             view = self.views.pop(tid, None)
         if view is not None:   # the initial view of open_lightbox (in a thread: this one reads the page's answers)
@@ -460,11 +463,21 @@ class Helper:
             entry["tab"] = tab
         ws.send(json.dumps({"type": "welcome", "tab": tid, "port": self.port, "token": self.page_token, "helper": VERSION}))
         self.log(f"tab {tid} connected with a code: {tab.browser()} {tab.url} (access {tab.level})")
+        self.remember_browser(tab)
         with self.changed:
             self.changed.notify_all()
         res = tab.info()
         res["note"] = "connected; the user can change the access level or disconnect with the plug icon"
         return res
+
+    APPS = {"Safari": "Safari", "Chrome": "Google Chrome", "Firefox": "Firefox", "Edge": "Microsoft Edge"}
+
+    def remember_browser(self, tab):
+        """open_lightbox opens new tabs in the browser the user last connected from (kept in bridge.json)."""
+        app = self.APPS.get(tab.browser())   # not headless browsers (tests)
+        if app and app != self.last_browser:
+            self.last_browser = app
+            self.save()
 
     def apply_view(self, tid, view):
         try:
@@ -589,6 +602,8 @@ class Helper:
                 self.view_done[tid] = {"event": threading.Event()}
         sep = "&" if "#" in url else "#"
         full = f"{url}{sep}lb-bridge={self.port}.{self.page_token}.{tid}"
+        if browser in (None, "", "default") and self.last_browser and sys.platform == "darwin":
+            browser = self.last_browser   # the browser the user last connected from (macOS app name)
         if browser in (None, "", "default"):
             webbrowser.open(full)
         elif browser != "none":
@@ -619,7 +634,7 @@ class Helper:
         return res
 
     def save(self):
-        write_state({"pid": os.getpid(), "port": self.port, "token": self.control_token, "page_token": self.page_token, "origins": sorted(self.origins), "version": VERSION,
+        write_state({"pid": os.getpid(), "port": self.port, "token": self.control_token, "page_token": self.page_token, "origins": sorted(self.origins), "last_browser": self.last_browser, "version": VERSION,
                      "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
                      "servers": [{"samplesheet": k, "port": v["port"], "pid": v["proc"].pid, "site": v["site"]} for k, v in self.servers.items()]})
 

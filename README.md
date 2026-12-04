@@ -25,7 +25,23 @@ MCP server ([examples/mcp.json](examples/mcp.json) for a project's `.mcp.json` i
 [examples/codex_config.toml](examples/codex_config.toml) for Codex), then ask: "open Lightbox with samplesheet.csv".
 Already have Lightbox open? Click the plug icon in its top bar, **Connect agent**, and paste the code it shows (`lightbox:XXX-XXX`) into
 the agent chat (or paste the page's URL: the agent opens that view in a new connected tab). The plug icon also sets what
-the agent may do (Read, + View, + Annotate), undoes its last action or disconnects. Details and the CLI: [API_SPECS.md](API_SPECS.md) section 4.
+the agent may do (Read, + View, + Annotate), undoes its last action or disconnects. New tabs open in the browser that
+connected last, unless the agent names one. Details and the CLI: [API_SPECS.md](API_SPECS.md) section 4.
+
+| Setup | Direction | Chrome | Safari | Firefox |
+|---|---|---|---|---|
+| Cluster server through an SSH tunnel (`http://localhost:8799`) | Agent opens the page | ✅ tested by a human<br>✅ tested by an agent (automated) | ✅ tested by a human | ⚠️ not tested |
+|  | Pairing code | ✅ tested by a human<br>✅ tested by an agent (automated) | ✅ tested by a human | ✅ tested by a human |
+| Local samplesheet (the helper serves the site on localhost) | Agent opens the page | ✅ tested by an agent (automated) | ⚠️ not tested | ⚠️ not tested |
+|  | Pairing code | ✅ tested by an agent (automated) | ⚠️ not tested | ⚠️ not tested |
+| Public https website | Agent opens the page | ⚠️ not tested | ❌ not supported yet | ⚠️ not tested |
+|  | Pairing code | ⚠️ not tested | ❌ not supported yet | ⚠️ not tested |
+| Agent running on the cluster (not on the laptop) | both | ❌ not supported yet | ❌ not supported yet | ❌ not supported yet |
+
+Tests by an agent run in Chromium (Playwright, `scripts/test_bridge.mjs`). Expected for untested cases: Chrome asks for
+local-network permission before an https page may connect to the helper; Safari blocks an https page from connecting to
+`ws://127.0.0.1` (mixed content), so for https the helper has to serve the app locally (samplesheet mode); an agent on the
+cluster would reach the laptop's helper through a reverse SSH tunnel (documented in API_SPECS.md, not built).
 
 ## Legacy viewer: Vitessce (v0.1.0)
 
