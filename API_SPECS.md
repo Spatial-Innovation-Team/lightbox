@@ -6,7 +6,8 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
 ## Principles
 
 1. **View state and results:** the **view state** (what is shown right now, temporary) and the results (kept): the **decision table** `decisions.csv` with its rule files, and later the **annotations** (notes, tags).
-2. **Only what a person sets is stored.** Computed values (order, % excluded, medians) are returned when reading, never written.
+2. **Only what a person sets is stored.**
+   Computed values (order, % excluded, medians) are returned when reading, never written.
 3. **Names, not positions:** sections by ID, metrics by obs column name, thresholds as real values (not bucket numbers).
 4. **Versioned** (`version`), so saved views, links and agents keep working when the format changes.
 5. **Everything names its dataset** (the samplesheet; `decisions.csv` and its rule files lie next to it), so it always opens on the right data.
@@ -47,7 +48,8 @@ Goals: [SPECS.md](SPECS.md) (point 6: easy to reach for humans and agents; point
 | `group` | grouping levels, outermost first: `"decision"` (section level: `done` / `exclude` / `resegment` / `NaN`), `"segmentation"` (one group per segmentation, e.g. cell / nucleus / cellpose), `"id"` (one group per section, all its segmentations together) or samplesheet column names; `[]` = no grouping |
 | `charts` | the "Overview" bubble charts, in the sidebar's order. `x`, `y`: `pct_excluded`, `pct_kept`, `cells`, `kept`, `score`, `<stat>:<metric>` (`median` / `mean` / `min` / `max` over the kept cells) or `meta:<column>` (numeric samplesheet column). `color`: the same keys, or `none`, `group` (the first Group level) or `meta:<column>` (categories). `thresholds`: per axis `null` or `{value, bad}` (`bad` = `"high"` / `"low"`); sections on the bad side get a red frame in the grid. `best` (several segmentations per section): `"colour"` (default; best highlighted, the others muted), `"remove"` (only the best one's bubble) or `"none"` (all alike) |
 
-**In the URL:** `?group=tissue,decision&cols=6&sort=score&dir=desc&side=1&info=1&layer=obs:transcript_counts&best_update=instant` (or `layer=gene:EPCAM`). Plots aren't in the URL yet.
+**In the URL:** `?group=tissue,decision&cols=6&sort=score&dir=desc&side=1&info=1&layer=obs:transcript_counts&best_update=instant` (or `layer=gene:EPCAM`).
+Plots aren't in the URL yet.
 
 When read, the state also contains a read-only `computed` part:
 
@@ -62,7 +64,8 @@ When read, the state also contains a read-only `computed` part:
 
 ## 2. Decisions: `decisions.csv`
 
-One table per dataset, `decisions.csv` next to the samplesheet, loaded with the dataset. One row per decision:
+One table per dataset, `decisions.csv` next to the samplesheet, loaded with the dataset.
+One row per decision:
 
 ```
 id,decision,rule_set
@@ -81,11 +84,14 @@ section_06,,
 | `rule_set` | for a segmentation: its rule file, `filter/<datetime>.json` next to `decisions.csv`; empty otherwise |
 
 - **Several rows per section** only for different segmentations that go downstream (e.g. cellpose and segger), each with its own rule set.
-- **Annotate ▸ Apply current rule** (viewer: select tiles = section + segmentation, right-click) adds one row per selected tile, for the segmentation shown in it. All of them share one new rule file. A row of the same section and segmentation is replaced, and so is an `exclude` / `resegment` row.
+- **Annotate ▸ Apply current rule** (viewer: select tiles = section + segmentation, right-click) adds one row per selected tile, for the segmentation shown in it.
+  All of them share one new rule file.
+  A row of the same section and segmentation is replaced, and so is an `exclude` / `resegment` row.
 - **Annotate ▸ Exclude / Resegment** replace all of the section's rows with one row.
 - **Reset annotations** sets the selected segmentations back to undecided: their rows and the section's `exclude` / `resegment` row go; a section left without rows gets one empty row.
 - **On section level** (e.g. grouping by `decision`): `done` (at least one segmentation goes downstream), `exclude`, `resegment` or `NaN`.
-- The viewer asks before it replaces or removes a non-empty decision. Empty (NaN) rows are replaced silently.
+- The viewer asks before it replaces or removes a non-empty decision.
+  Empty (NaN) rows are replaced silently.
 - **Rule file** (one per Apply, shared by all sections of that action):
 
   ```json
@@ -95,12 +101,16 @@ section_06,,
     "sections": { "section_01": { "cellpose": 87.7 } } }
   ```
 
-  `rules` is in the view-state format. `pct_kept` is the % of kept cells over all sections at that time, and `sections` gives it per applied section and segmentation.
-- **Saving:** after every action through the data server (`scripts/serve_cors.py`: `GET` / `POST <site>/api/decisions`). The previous `decisions.csv` is first copied to `decisions_backup/`. **Download** gives one zip with `decisions.csv` and `filter/*.json` (`GET <site>/api/decisions.zip`, or built in the page if saving failed).
+  `rules` is in the view-state format.
+  `pct_kept` is the % of kept cells over all sections at that time, and `sections` gives it per applied section and segmentation.
+- **Saving:** after every action through the data server (`scripts/serve_cors.py`: `GET` / `POST <site>/api/decisions`).
+  The previous `decisions.csv` is first copied to `decisions_backup/`.
+  **Download** gives one zip with `decisions.csv` and `filter/*.json` (`GET <site>/api/decisions.zip`, or built in the page if saving failed).
 
 ## 3. Annotations (later)
 
-One file per dataset (e.g. `annotations.json` next to the samplesheet), loaded automatically with the dataset. It holds only notes and tags; the verdict and decision part is replaced by `decisions.csv` (section 2).
+One file per dataset (e.g. `annotations.json` next to the samplesheet), loaded automatically with the dataset.
+It holds only notes and tags; the verdict and decision part is replaced by `decisions.csv` (section 2).
 
 ```json
 {
@@ -118,7 +128,8 @@ One file per dataset (e.g. `annotations.json` next to the samplesheet), loaded a
 | `tags` | the tags in use (offered as choices in the viewer) |
 | `sections` | only annotated sections appear; per section a free-text note and tags; `changed` / `by` optional |
 
-- **Saving:** as for `decisions.csv`, with older versions kept as backups. Export / import works with any data source.
+- **Saving:** as for `decisions.csv`, with older versions kept as backups.
+  Export / import works with any data source.
 
 ## 4. Access
 
@@ -131,7 +142,8 @@ One file per dataset (e.g. `annotations.json` next to the samplesheet), loaded a
 | Headless CLI over the precomputed data | questions about the data without a browser (pipelines, overnight agents) | later |
 
 - The page is the single source of truth for the view; the helper only passes messages, so it works for every data source.
-- The API returns summaries, never per-cell data. Sections by ID, metrics by name, thresholds as real values.
+- The API returns summaries, never per-cell data.
+  Sections by ID, metrics by name, thresholds as real values.
 
 ### JS API (`window.qcViewer`)
 
@@ -149,48 +161,39 @@ One file per dataset (e.g. `annotations.json` next to the samplesheet), loaded a
 
 ### Agent access (helper, CLI and MCP)
 
-`scripts/lightbox_bridge.py` (Python 3.9+, standard library only) offers the same tools as an MCP server (stdio) and as
-a CLI. It works in Chrome, Safari and Firefox without extensions or browser settings.
+`scripts/lightbox_bridge.py` (Python 3.9+, standard library only; with a samplesheet it runs `lightbox launch`, which needs spatialdata only to precompute missing sections) offers the same tools as an MCP server (stdio) and as a CLI.
+It works in Chrome, Safari and Firefox without extensions or browser settings.
+With the package installed it is `lightbox bridge`; `lightbox install claude-code` registers `lightbox bridge mcp` (with the absolute path of the `lightbox` executable) in Claude Code, after showing the change and asking.
 
-- **The page connects out** to the helper over a WebSocket (`ws://127.0.0.1:<port>/page`); the helper never reaches into
-  the browser. Every tool call is answered by the page through `window.qcViewer`.
-- **Opening:** `open_lightbox` with a samplesheet of local paths builds the site (`build_app.py`, in a temporary folder)
-  and serves it on `127.0.0.1` (`serve_cors.py`, which also saves the decisions); with the URL of a running Lightbox
-  (e.g. the cluster server through an SSH tunnel; for a server that needs the token, its link with `#lb-token=`) it
-  opens that URL. It adds `#lb-bridge=<port>.<token>.<tab>` (after `&` if the URL has a `#` part already); the page
-  reads it, removes it from the address bar at once and keeps it in sessionStorage (a reload reconnects).
-  `open_lightbox` takes an optional **initial view** (`view`: the same JSON as `set_state`, e.g. rules, plots, sort,
-  tiles per row), applied as soon as the page connects, before the user starts; it is the agent's first undo step.
-- **Staying connected:** the helper listens on a fixed port, **47823** (`LIGHTBOX_BRIDGE_PORT`; another free port only
-  if that one is busy). Its tokens are kept in `bridge.json`, so a helper that restarts (crash, logout, a second start)
-  accepts the open tabs again; only `stop` forgets them. Heartbeat: the helper sends a message and a WebSocket ping to
-  every page every 15 s and drops a page that sent nothing (not even a pong) for 75 s; the page sends one every 15 s and
-  replaces a connection that received nothing for 50 s. The page reconnects on its own (1 s .. 10 s backoff, for as
-  long as the tab has the token, at once when the tab becomes visible again or the network comes back). A helper that
-  has just started waits up to 15 s for tabs to reconnect before a call fails with "no tab". `status` shows the
-  connected tabs and the recent connection events.
-- **Off by default:** the page connects only when it was opened with these parameters, or when the user connects it
-  (next point).
-- **Connecting a tab the agent didn't open:** the plug icon is always in the top bar (grey = not connected). Its
-  **Connect agent** shows a one-time code, `lightbox:XXX-XXX` (e.g. `lightbox:K7F-3QX`, 6 characters after the prefix; Copy
-  copies it). The prefix lets a fresh agent session with only the MCP installed see at once what it is (the MCP
-  server's `instructions` and `connect_tab`'s description name the format). The user pastes it into the agent chat; the agent calls `connect_tab <code>` and the tab is
-  connected without a reload (Read + View; the token then goes to sessionStorage as above). Mechanism: the page makes
-  the code itself and offers it to the helper on its fixed port (`{type: 'pair', code}`), retrying every 2 s for 10
-  minutes, so the helper may start only when the agent uses the code (`connect_tab` waits up to 20 s for the page). The
-  helper accepts that connection only when the agent presents the same code; a code works once; 10 wrong codes in 10
-  minutes block `connect_tab` for a while. Any http(s) page may offer a code, but nothing happens unless the user gives
-  that code to the agent; a connected page's origin is remembered (in `bridge.json`) so it can reconnect after a reload.
-  If the user pastes a Lightbox **URL** instead, the agent calls `open_lightbox` with it: the same view (sort, group,
-  tiles per row, … from the URL) opens in a new connected tab.
-- **Security:** the helper listens on `127.0.0.1` only. The page needs the token from the link, and the WebSocket must
-  come from a loopback page or from a URL the helper opened. The CLI and the MCP server talk to the helper through a
-  control port with a second token, kept in `~/.lightbox/bridge.json` (mode 0600; port, pid, both tokens, the origins of
-  connected non-local pages, the browser the user last connected from: `open_lightbox` opens new tabs there unless
-  `browser` is given). Several tabs are
-  told apart by their tab id. `lightbox_bridge.py stop` stops the helper and the servers it started; `status` shows it.
-- **Access levels, enforced in the page:** shown once when the page connects (the plug icon in the top bar). The user
-  can change the level, undo the agent's last action or disconnect there at any time.
+- **The page connects out** to the helper over a WebSocket (`ws://127.0.0.1:<port>/page`); the helper never reaches into the browser.
+  Every tool call is answered by the page through `window.qcViewer`.
+- **Opening:** `open_lightbox` with a samplesheet of local paths runs `scripts/launch.py` (as `lightbox launch`) on a free `127.0.0.1` port: the site is built in the cache folder next to the samplesheet and served by `serve_cors.py`, which also saves the decisions.
+  Sections that aren't precomputed yet are precomputed in the background and appear in the page when ready; the result lists them under `pending`.
+  With the URL of a running Lightbox (e.g. the cluster server through an SSH tunnel; for a server that needs the token, its link with `#lb-token=`) it opens that URL.
+  It adds `#lb-bridge=<port>.<token>.<tab>` (after `&` if the URL has a `#` part already); the page reads it, removes it from the address bar at once and keeps it in sessionStorage (a reload reconnects).
+  `open_lightbox` takes an optional **initial view** (`view`: the same JSON as `set_state`, e.g. rules, plots, sort, tiles per row), applied as soon as the page connects, before the user starts; it is the agent's first undo step.
+- **Staying connected:** the helper listens on a fixed port, **47823** (`LIGHTBOX_BRIDGE_PORT`; another free port only if that one is busy).
+  Its tokens are kept in `bridge.json`, so a helper that restarts (crash, logout, a second start) accepts the open tabs again; only `stop` forgets them.
+  Heartbeat: the helper sends a message and a WebSocket ping to every page every 15 s and drops a page that sent nothing (not even a pong) for 75 s; the page sends one every 15 s and replaces a connection that received nothing for 50 s.
+  The page reconnects on its own (1 s .. 10 s backoff, for as long as the tab has the token, at once when the tab becomes visible again or the network comes back).
+  A helper that has just started waits up to 15 s for tabs to reconnect before a call fails with "no tab".
+  `status` shows the connected tabs and the recent connection events.
+- **Off by default:** the page connects only when it was opened with these parameters, or when the user connects it (next point).
+- **Connecting a tab the agent didn't open:** the plug icon is always in the top bar (grey = not connected).
+  Its **Connect agent** shows a one-time code, `lightbox:XXX-XXX` (e.g. `lightbox:K7F-3QX`, 6 characters after the prefix; Copy copies it).
+  The prefix lets a fresh agent session with only the MCP installed see at once what it is (the MCP server's `instructions` and `connect_tab`'s description name the format).
+  The user pastes it into the agent chat; the agent calls `connect_tab <code>` and the tab is connected without a reload (Read + View; the token then goes to sessionStorage as above).
+  Mechanism: the page makes the code itself and offers it to the helper on its fixed port (`{type: 'pair', code}`), retrying every 2 s for 10 minutes, so the helper may start only when the agent uses the code (`connect_tab` waits up to 20 s for the page).
+  The helper accepts that connection only when the agent presents the same code; a code works once; 10 wrong codes in 10 minutes block `connect_tab` for a while.
+  Any http(s) page may offer a code, but nothing happens unless the user gives that code to the agent; a connected page's origin is remembered (in `bridge.json`) so it can reconnect after a reload.
+  If the user pastes a Lightbox **URL** instead, the agent calls `open_lightbox` with it: the same view (sort, group, tiles per row, … from the URL) opens in a new connected tab.
+- **Security:** the helper listens on `127.0.0.1` only.
+  The page needs the token from the link, and the WebSocket must come from a loopback page or from a URL the helper opened.
+  The CLI and the MCP server talk to the helper through a control port with a second token, kept in `~/.lightbox/bridge.json` (mode 0600; port, pid, both tokens, the origins of connected non-local pages, the browser the user last connected from: `open_lightbox` opens new tabs there unless `browser` is given).
+  Several tabs are told apart by their tab id.
+  `lightbox_bridge.py stop` stops the helper and the servers it started; `status` shows it.
+- **Access levels, enforced in the page:** shown once when the page connects (the plug icon in the top bar).
+  The user can change the level, undo the agent's last action or disconnect there at any time.
 
   | Level | Tools |
   |---|---|
@@ -198,14 +201,12 @@ a CLI. It works in Chrome, Safari and Firefox without extensions or browser sett
   | View (default, with Read) | `set_threshold`, `remove_rule`, `sort_by`, `select_section`, `group_by`, `set_layer`, `add_plot`, `set_tiles_per_row`, `set_best` (best only, section score), `set_state`, `undo` |
   | Annotate (only if the user picks it) | `set_decision` (`apply_rule`, `exclude`, `resegment`, `reset`), with the usual confirmation before a non-empty decision is replaced |
 
-  The helper's own tools: `open_lightbox`, `connect_tab`, `list_tabs`. Every agent change is live and is one undo step (the view as it
-  was, or the decision rows as they were, saved again with a backup).
-- **Where the helper runs:** on the computer with the browser. An agent on a cluster node can use it through a reverse
-  tunnel to the laptop's helper port (e.g. `ssh -R 8765:127.0.0.1:<helper port> <node>`), with the control token from
-  `bridge.json`; not built in yet.
-- **https pages:** a page served over https (e.g. a future public site) that connects to `ws://127.0.0.1` works in Chrome
-  (after its local-network-access prompt) and in Firefox, but Safari blocks it as mixed content. So for a public site,
-  the package's helper serves the page itself on `http://127.0.0.1` (as `open_lightbox` does for a samplesheet).
+  The helper's own tools: `open_lightbox`, `connect_tab`, `list_tabs`.
+  Every agent change is live and is one undo step (the view as it was, or the decision rows as they were, saved again with a backup).
+- **Where the helper runs:** on the computer with the browser.
+  An agent on a cluster node can use it through a reverse tunnel to the laptop's helper port (e.g. `ssh -R 8765:127.0.0.1:<helper port> <node>`), with the control token from `bridge.json`; not built in yet.
+- **https pages:** a page served over https (e.g. a future public site) that connects to `ws://127.0.0.1` works in Chrome (after its local-network-access prompt) and in Firefox, but Safari blocks it as mixed content.
+  So for a public site, the package's helper serves the page itself on `http://127.0.0.1` (as `open_lightbox` does for a samplesheet).
 
 CLI examples (`lightbox_bridge.py tools` lists every tool with its parameters):
 

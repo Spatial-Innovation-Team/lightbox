@@ -1,6 +1,7 @@
 #!/bin/bash
-# Run `lightbox launch` for a samplesheet on a cluster compute node. Precompute first (lightbox precompute, e.g. in its
-# own job). Submit from the folder you want the log in:
+# Run `lightbox launch` for a samplesheet on a cluster compute node. It shows the precomputed sections at once and
+# precomputes the missing ones in this job (they appear in the page when ready; many: precompute first in its own job,
+# lightbox precompute). Submit from the folder you want the log in:
 #
 #   mkdir -p logs
 #   sbatch -p <partition> --export=ALL,PORT=8765 /path/to/lightbox/scripts/slurm/launch.sbatch samplesheet.csv
@@ -12,8 +13,8 @@
 #   LOGIN_HOST      login node address shown in the tunnel command (default: user@<login node>)
 #   LIGHTBOX_TOKEN  the token (at least 16 characters from A-Z a-z 0-9 _ -); default: a new random one per job
 #SBATCH -J lightbox
-#SBATCH -c 2
-#SBATCH --mem 4G
+#SBATCH -c 4
+#SBATCH --mem 8G
 #SBATCH -t 08:00:00
 #SBATCH -o logs/%x_%j.log
 set -euo pipefail
