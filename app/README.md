@@ -94,6 +94,7 @@ It runs these scripts, which also work on their own:
 - **Toolbar** (as in the v0.1.0 viewer): a transparent row of icon-only buttons; hover one for its name and current value, click it for a small popover (click outside or Esc closes).
   **Sort** (key and direction), **Best** (best segmentation only, the segmentation score and Update instant / delayed; several segmentations per section only), **Layers**, **Group**, **Download** (the decisions zip), the **+ | −** pill for tiles per row, **(i)** to show or hide the selected-section info (in the sidebar), and at the right end the **sidebar** button.
 - **Sidebar:** only a **+** at first.
+  Drag its inner edge to change its width (240 px to 60 % of the window; the grid and the plots follow), double-click the edge for the default (360 px); the width is remembered in this browser.
   **+** adds a plot: **Filter cells** (a histogram) or **Overview** (a bubble chart).
   Every plot shows only its graph; ONE settings button (gear, on hover) opens all its settings.
 

@@ -35,7 +35,7 @@
   .pop-check { display: flex; gap: 6px; align-items: center; color: #ddd; }
   .pop-row.toggle { align-items: center; } .pop-row.toggle .pop-label { margin: 0 6px 0 0; flex: none; }
   .pop-row.toggle button[aria-pressed="true"] { background: #e8e8e8; color: #111; border-color: #e8e8e8; }
-  body.noinfo #infoPane { display: none; } body.noside #side { display: none; }
+  body.noinfo #infoPane { display: none; } body.noside #side, body.noside #sideEdge { display: none; }
   .add-wrap { position: relative; display: flex; justify-content: center; margin-top: 4px; }
   #addMenu { display: none; position: absolute; top: calc(100% + 6px); z-index: 12; background: #262626; border: 1px solid #4a4a4a; border-radius: 12px; padding: 4px; box-shadow: 0 4px 14px #0006; }
   #addMenu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 12px; border-radius: 8px; white-space: nowrap; }
@@ -55,6 +55,11 @@
   #toast { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: none; z-index: 20; background: #2a1d0d; color: #f5c27a; border: 1px solid #6b4a1a; border-radius: 8px; padding: 6px 12px; font-size: 12px; }
   .brand { display: inline-flex; align-items: center; gap: 6px; pointer-events: auto; }
   .brand b { font-size: 14px; letter-spacing: .01em; color: #fff; }
+  /* the sidebar's inner edge: drag to resize (main.js), double-click for the default width */
+  #sideEdge { flex: none; width: 8px; margin: 0 -4px; position: relative; z-index: 6; cursor: col-resize; touch-action: none; }
+  #sideEdge::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background .12s; }
+  #sideEdge:hover::after, body.resizing #sideEdge::after { background: #5a5a5a; }
+  body.resizing, body.resizing * { cursor: col-resize !important; user-select: none; }
   #side { width: 360px; flex: none; position: relative; background: var(--panel); border-left: 1px solid var(--line); overflow-y: auto; padding: 10px 12px 20px; }
   h1 { font-size: 14px; margin: 2px 0 2px; } h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
   .muted { color: var(--muted); } .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -115,6 +120,7 @@
     </div>
     <div id="status"></div>
   </div>
+  <div id="sideEdge" role="separator" aria-orientation="vertical" aria-label="Sidebar width" title="Drag to resize, double-click to reset"></div>
   <aside id="side">
     <div id="infoPane">
       <h2 id="infoHead">Selected section</h2>
