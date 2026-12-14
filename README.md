@@ -191,7 +191,14 @@ sbatch -p <partition> --export=ALL,DATA_DIR=$PWD/data,PORT=<port> scripts/slurm/
 cat logs/vitessce_serve_<jobid>.log   # shows the node name and the tunnel command
 ```
 
-On a compute node the server listens on all network interfaces (`--host 0.0.0.0`), so the login node can reach it. Other users inside the cluster network can then read the files while the job runs. Don't serve sensitive data this way; use the login-node route or a `ProxyJump` tunnel (below) instead.
+On a compute node the server listens on all network interfaces (`--host 0.0.0.0`), so the login node can reach it. Other machines in the cluster network can then reach the port too, so with any `--host` other than `127.0.0.1` the server requires a token for every request: data files, `sections.json` and the decisions (read and write). Without it the answer is `401` and nothing is served; there are no directory listings. The server makes a new random token each time it starts (or takes `--token` / the `LIGHTBOX_TOKEN` environment variable, so links stay valid across restarts) and prints the link to open, for example:
+
+```
+Every request needs the token. Open (through the SSH tunnel; with another local port, change it):
+  http://localhost:<port>/index.html#lb-token=<token>
+```
+
+The job log shows the same link (the script makes the log readable only by you). The token sits after `#`, so it never reaches the server's or the tunnel's logs, nor a `Referer` header; the page keeps it in a cookie for `localhost:<port>`, so a reload, a bookmark without the token and the agent bridge keep working. On `127.0.0.1` (the default, e.g. the login-node route below) nothing changes: no token.
 
 **3. Open a tunnel from your own computer.** Leave it running in a terminal:
 
@@ -209,13 +216,21 @@ If your cluster lets you SSH into compute nodes that run your jobs, you can keep
 ssh -N -J <user>@<login node> -L <port>:localhost:<port> <user>@<compute node>
 ```
 
-**4. Open** `http://localhost:<port>/viewer.html` in your browser.
+**4. Open** the link the server printed (the job log on a compute node), e.g. `http://localhost:<port>/viewer.html#lb-token=<token>`, or `http://localhost:<port>/viewer.html` for a server on `127.0.0.1`.
 
 When you're done, stop the tunnel with Ctrl+C and the server with Ctrl+C or `scancel <jobid>`.
 
 The local and remote port numbers in `-L local:host:remote` can differ, for example when the port is already taken on your computer. `--base-url` must use the **local** one, because that is what the browser sees.
 
-**Sharing with others.** Each person runs their own tunnel to the same server and opens the same URL. Everyone must use the local port in `--base-url`, or you build one copy of the config per port.
+**Sharing with others.** Each person runs their own tunnel to the same server and opens the same link, token included. Everyone with the link can see the data and change the decisions; there are no separate view or edit links. Everyone must use the local port in `--base-url`, or you build one copy of the config per port.
+
+| Server with the token (`--host 0.0.0.0`, SSH tunnel) | Chrome | Safari | Firefox |
+|---|---|---|---|
+| Lightbox: open the link, reload, decisions saved | ✅ tested by an agent (automated) | ⚠️ not tested | ⚠️ not tested |
+| Lightbox with the agent bridge (`open` with the link, pairing code) | ✅ tested by an agent (automated) | ⚠️ not tested | ⚠️ not tested |
+| Legacy viewer (`viewer.html`) | ⚠️ not tested | ⚠️ not tested | ⚠️ not tested |
+
+Tests by an agent: `scripts/test_serve_token.py` (the server: `401` for every request without the token, `127.0.0.1` unchanged) and Chromium (Playwright) on a test site through an SSH tunnel.
 
 ## Layout
 
@@ -601,6 +616,9 @@ After editing the viewer, re-run step 2 to install it into your data folder.
 | Panels on screen say "Not drawn: browsers show at most 14 panels at once" | More panels fit on the screen than can be drawn. Use fewer sections per row |
 | Panels show "Scroll here to load" and never load | The panel isn't within 200 px of the visible area, or `MAX_LIVE` panels are already drawn above it. Scroll it into view |
 | Tunnel: `bind: Address already in use` | The local port is taken. Use another local port in `-L` and rebuild with that port in `--base-url` |
+| Page says "Open the link with the token that the server printed." | The token is missing or wrong, e.g. the server restarted with a new token. Open the newest link from the server output or job log (set `LIGHTBOX_TOKEN` to keep one token across restarts) |
+| The token link opens nothing, but the tunnel is up | The local port differs from the server's: change the port in the link to the local one in `-L` |
+| `config.json` on vitessce.io fails with `401` | vitessce.io is another site and can't send the token; open `viewer.html` from the server instead, or serve on `127.0.0.1` |
 | Tunnel: `channel 2: open failed: connect failed` | Nothing is listening at the remote end. Check that the server job is running, the node name and port match, and that the server on a compute node uses `--host 0.0.0.0` |
 | Viewer page loads but images don't, after moving the data | `config.json` still points at the old `--base-url`. Re-run the build with the URL your browser uses |
 

@@ -57,7 +57,9 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
    empty or duplicate id, or a path that doesn't exist. A section without the precomputed viewer data is left out
    with a message. It links `<site_dir>/sdata/<id>` to each section and writes `sections.json` (the samplesheet
    path, its extra columns, and per section `{id, path, meta}`).
-   Open `http://localhost:8798/index.html` (through an SSH tunnel when it runs on a cluster node). `serve_cors.py`
+   With `--host 0.0.0.0` (a cluster node) every request needs a token: the server prints the link to open,
+   `http://localhost:8798/index.html#lb-token=<token>` (through an SSH tunnel; see the main README, Option B). On
+   `127.0.0.1` (the default) no token is needed: open `http://localhost:8798/index.html`. `serve_cors.py`
    also reads and writes the decision table (`decisions.csv` and `filter/*.json` next to the samplesheet, the previous
    `decisions.csv` backed up in `decisions_backup/` on every write); nothing else is ever written.
 
