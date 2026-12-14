@@ -31,7 +31,7 @@
   .pill.split button:hover:not(:disabled) { color: #fff; } .pill.split button:disabled { opacity: .35; cursor: default; }
   .split-divider { width: 1px; height: 16px; background: #4a4a4a; }
   .pop { min-width: 260px; } .pop-label { color: #aaa; font-size: 12px; display: block; margin: 6px 0 3px; }
-  .pop select { width: 100%; } .pop-row { display: flex; gap: 6px; margin-top: 6px; } .pop-row button { flex: 1; border-radius: 999px; }
+  .pop select { width: 100%; max-width: 240px; text-overflow: ellipsis; } .pop-row { display: flex; gap: 6px; margin-top: 6px; } .pop-row button { flex: 1; border-radius: 999px; }
   .pop-check { display: flex; gap: 6px; align-items: center; color: #ddd; }
   .pop-row.toggle { align-items: center; } .pop-row.toggle .pop-label { margin: 0 6px 0 0; flex: none; }
   .pop-row.toggle button[aria-pressed="true"] { background: #e8e8e8; color: #111; border-color: #e8e8e8; }
@@ -67,8 +67,7 @@
   .hist-best { margin-top: 4px; font-size: 12px; } .hist-best select { font-size: 12px; }
   .hist-foot { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 2px; }
   #bubbles { cursor: pointer; }
-  #info code { display: block; white-space: pre-wrap; word-break: break-all; background: #0d0d0d; padding: 6px; border-radius: 6px; font-size: 11px; margin: 4px 0; }
-  table.meta { border-collapse: collapse; margin: 6px 0; font-size: 12px; } table.meta td { padding: 1px 8px 1px 0; vertical-align: top; } table.meta td:first-child { color: var(--muted); }
+  #info pre { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); }
   .segonly { display: none; } body.seg .segonly { display: inline; } body.seg .pill.segonly { display: inline-flex; } .segonly-row { display: none !important; } body.seg .segonly-row { display: flex !important; }
   #ctx, .pop { position: fixed; display: none; z-index: 10; background: #1f1f1f; border: 1px solid #444; border-radius: 8px; padding: 6px; box-shadow: 0 6px 24px #0008; min-width: 220px; }
   #ctx .ctx-head { font-weight: 600; padding: 4px 8px 6px; border-bottom: 1px solid #333; margin-bottom: 4px; }
@@ -85,7 +84,6 @@
   .sel { color: var(--sel); font-weight: 600; }
   .warn { color: #f5a524; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); margin-top: 4px; }
-  .decrows { margin: 6px 0; }
   #tip { position: fixed; pointer-events: none; background: #000d; border: 1px solid #444; border-radius: 6px; padding: 4px 7px; font-size: 12px; display: none; z-index: 9; white-space: pre; }
 </style>
 </head>
@@ -109,7 +107,7 @@
         <div class="pill split" role="group" id="colsPill" title="Tiles per row">
           <button id="bigger" title="Bigger tiles, fewer per row (+)" aria-label="Bigger tiles"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button><span class="split-divider" aria-hidden="true"></span><button id="smaller" title="Smaller tiles, more per row (−)" aria-label="Smaller tiles"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
         </div>
-        <button class="pill" id="infoBtn" aria-pressed="false" title="Selected section info: hidden"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button>
+        <button class="pill" id="infoBtn" aria-pressed="false" title="Selected section: hidden"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></button>
       </div>
       <div class="tb-end">
         <button class="pill" id="sideBtn" aria-pressed="false" title="Sidebar (plots): closed"><svg class="line-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M15 3v18"/></svg></button>
@@ -120,7 +118,6 @@
   <aside id="side">
     <div id="infoPane">
       <h2 id="infoHead">Selected section</h2>
-      <div id="selCount" class="sel" style="display:none"></div>
       <div id="info" class="muted"></div>
     </div>
     <div id="plots"></div>
@@ -141,9 +138,9 @@
   <div class="pop-row"><button id="sortDir" aria-label="Sort direction">↓ Ascending</button></div>
 </div>
 <div id="bestPop" class="pop" role="dialog" aria-label="Best">
-  <label class="pop-check" title="Show only the best-scoring segmentation of each section"><input type="checkbox" id="bestOnly"> best only (show only the best segmentation per section)</label>
-  <label class="pop-label" for="scoreBy">Section score</label>
-  <select id="scoreBy" aria-label="Section score"></select>
+  <label class="pop-check" title="Show only the best-scoring segmentation of each section"><input type="checkbox" id="bestOnly"> best segmentation only</label>
+  <label class="pop-label" for="scoreBy">Segmentation score</label>
+  <select id="scoreBy" aria-label="Segmentation score"></select>
   <div class="pop-row toggle" id="bestUpdate" role="group" aria-label="Update"><span class="pop-label">Update</span><button data-v="instant" aria-pressed="false">instant</button><button data-v="delayed" aria-pressed="true">delayed</button></div>
 </div>
 <div id="groupPop" class="pop" role="dialog" aria-label="Group"></div>

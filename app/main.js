@@ -308,7 +308,7 @@ function applySort() {
   S.groups = S.group.length ? buildGroups(full, order) : null;
   // the selection holds displayed tiles only (a tile hidden by "best only" can't be selected or decided)
   const inOrder = new Set(order);
-  if ([...S.sel].some(s => !inOrder.has(s))) { S.sel = new Set([...S.sel].filter(s => inOrder.has(s))); if (S.selected && !inOrder.has(S.selected)) S.selected = [...S.sel].at(-1) || null; renderSelCount(); }
+  if ([...S.sel].some(s => !inOrder.has(s))) { S.sel = new Set([...S.sel].filter(s => inOrder.has(s))); if (S.selected && !inOrder.has(S.selected)) S.selected = [...S.sel].at(-1) || null; renderInfo(); }
   layout();
 }
 // Re-sorting (and "best only") follows the thresholds LIVE: a threshold move asks for a sort, and the next animation
@@ -1030,7 +1030,7 @@ function drawHist(h) {
 const STATS = ['median', 'mean', 'min', 'max'];
 const aggMetric = k => (k && k.includes(':') && STATS.includes(k.split(':')[0]) ? k.slice(k.indexOf(':') + 1) : null);
 function keyLabel(k) {
-  return { pct_excluded: '% excluded', pct_kept: '% kept', cells: 'cells', kept: 'kept cells', score: 'section score', none: 'none', group: 'group (Group by)' }[k]
+  return { pct_excluded: '% excluded', pct_kept: '% kept', cells: 'cells', kept: 'kept cells', score: 'segmentation score', none: 'none', group: 'group (Group by)' }[k]
     || (k?.startsWith('meta:') ? k.slice(5) : aggMetric(k) ? `${k.split(':')[0]} ${aggMetric(k)} (kept cells)` : k);
 }
 function chartKeys(colour = false) {
@@ -1190,7 +1190,7 @@ function tipText(c, b) {
   const lines = [s.name, `cells kept ${count(s.n - (e.n || 0))}/${count(s.n)} (${e.n == null ? '–' : (100 * e.n / s.n).toFixed(1)}% excluded)`,
                  `x · ${keyLabel(c.x)}: ${fmt(b.xv)}`, `y · ${keyLabel(c.y)}: ${fmt(b.yv)}`];
   if (c.color && c.color !== 'none') lines.push(`colour · ${keyLabel(c.color)}: ${c.color === 'group' ? (S.groups?.find(g => g.depth === 0 && g.tiles?.includes(s))?.value ?? '') : c.color.startsWith('meta:') && !chartKeys().includes(c.color) ? s.meta[c.color.slice(5)] : fmt(keyValue(s, c.color))}`);
-  if (S.segMode) lines.push(`section score: ${scoreText(s)}`);
+  if (S.segMode) lines.push(`segmentation score: ${scoreText(s)}`);
   for (const f of chartFails(s)) lines.push(`fails ${f}`);
   lines.push('click: show this section');
   return lines.join('\n');
@@ -1271,7 +1271,7 @@ function renderSettings(p) {
     for (const col of HIST_COLORS) { const b = el('button', { className: 'swatch', title: col, onclick: () => { h.color = col; renderPlots(); renderSettings(p); } }); b.style.background = col; b.setAttribute('aria-checked', String(col === h.color)); sw.append(b); }
     const ci = el('input', { type: 'color', value: h.color, title: 'Other colour', oninput: () => { h.color = ci.value.toUpperCase(); renderPlots(); } }); sw.append(ci);
     add(lab('Colour'), sw);
-    if (S.segMode) add(lab('Best'), selectOf([['none', 'none (all segmentations)'], ['remove', 'remove others (best only)']], h.best, v => { h.best = v; schedule(); }, 'Best'));
+    if (S.segMode) add(lab('Best'), selectOf([['none', 'none (all segmentations)'], ['remove', 'remove others (best segmentation only)']], h.best, v => { h.best = v; schedule(); }, 'Best'));
   } else {
     const c = p.c, keys = chartKeys(), ckeys = chartKeys(true);
     const thrRow = ax => {
@@ -1299,8 +1299,7 @@ function catColumns() {
 
 // ---- selection and info --------------------------------------------------------------------------------------------
 function select(s) { S.sel = new Set(s ? [s] : []); S.anchor = s; S.selected = s; selectionChanged(); }
-function selectionChanged() { renderInfo(); renderSelCount(); schedule(); }
-function renderSelCount() { const n = S.sel.size; $('selCount').textContent = n ? `${n} selected` : ''; $('selCount').style.display = n ? '' : 'none'; }
+function selectionChanged() { renderInfo(); schedule(); }
 // click = select one, Shift-click = range (in display order, from the last clicked tile), Cmd/Ctrl-click = add/remove one
 function clickTile(s, ev) {
   if (!s) { if (!ev.shiftKey && !ev.metaKey && !ev.ctrlKey) select(null); return; }
@@ -1320,37 +1319,23 @@ function reveal(s) {
   if (y < 40 || y + s.wsize * cam.z > height) cam.y = s.wy - (height / 2 - s.wsize * cam.z / 2) / cam.z;
   clampScroll(); schedule();
 }
+// (i) "Selected section": only print(sdata) of the selected section's SpatialData, precomputed into the cache
+// (<id>/viewer_repr.txt, precompute_viewer.py) and loaded the first time it is shown
+const reprs = new Map();   // url -> Promise<text | null>
 function renderInfo() {
-  const box = $('info'), s = S.selected;
-  box.textContent = '';
-  if (!s) return;
-  const e = sectionExcluded(s);
-  const lines = [s.name, S.segMode ? `${segLabel(s)} · table ${s.table}` : '',
-                 S.segMode ? `score ${scoreText(s)} (${scoreName()})` : '', `${count(s.n)} cells · excluded ${count(e.n)}${e.exact ? '' : ' (at least)'} (${e.n == null ? '–' : (100 * e.n / s.n).toFixed(1)}%)`,
-                 s.umPerPx ? `${s.umPerPx.toFixed(4)} µm per image pixel` : '', s.path || ''];
-  for (const t of lines.filter(Boolean)) { const d = document.createElement('div'); d.textContent = t; if (t !== s.name) d.className = 'muted'; box.append(d); }
-  // the samplesheet's extra columns, in its column order (none are hard-coded)
-  const cols = S.dataset.columns.length ? S.dataset.columns : Object.keys(s.meta);
-  if (cols.length) {
-    const tbl = document.createElement('table'); tbl.className = 'meta';
-    for (const c of cols) {
-      const tr = tbl.insertRow(); tr.insertCell().textContent = c; tr.insertCell().textContent = s.meta[c] ?? '';
-    }
-    box.append(tbl);
-  }
-  // the section's rows in decisions.csv
-  const rows = decisionRows(s.object), dec = document.createElement('div'); dec.className = 'decrows';
-  const down = rows.filter(r => isDownstream(r.decision));
-  const head = document.createElement('div');
-  head.textContent = `decision: ${down.length ? `${down.length} segmentation${down.length > 1 ? 's' : ''} downstream` : rows[0]?.decision || 'NaN (undecided)'}`;
-  dec.append(head);
-  for (const r of down) { const d = document.createElement('div'); d.className = 'muted'; d.textContent = `${r.decision} · ${r.rule_set || '(no rule file)'}`; dec.append(d); }
-  box.append(dec);
-  const cmd = `python -c "import spatialdata as sd, napari_spatialdata as ns; ns.Interactive(sd.read_zarr('${s.path || s.base}'))"`;
-  const code = document.createElement('code'); code.textContent = cmd;
-  const btn = document.createElement('button'); btn.textContent = 'Copy "open in napari" command';
-  btn.onclick = async () => { try { await navigator.clipboard.writeText(cmd); btn.textContent = 'Copied'; } catch { btn.textContent = 'Select the text above to copy'; } };
-  box.append(code, btn);
+  const box = $('info'), s = S.selected, key = s && S.info ? `${s.base}|${s.repr}` : '';
+  if (box.dataset.key === key) return;   // already shows it
+  box.dataset.key = key; box.textContent = '';
+  if (!key) return;
+  const hint = () => { box.textContent = 'No print(sdata) for this section yet: re-run lightbox precompute.'; };
+  if (!s.repr) return hint();
+  const url = new URL(s.repr, s.base).href;
+  if (!reprs.has(url)) reprs.set(url, fetch(url).then(r => (r.ok ? r.text() : null)).catch(() => null));
+  reprs.get(url).then(text => {
+    if (box.dataset.key !== key) return;
+    if (text == null) return hint();
+    box.textContent = ''; const pre = document.createElement('pre'); pre.textContent = text; box.append(pre);
+  });
 }
 // ---- stage interaction: wheel scrolls vertically (no horizontal panning), click selects -----------------------------
 {
@@ -1397,24 +1382,28 @@ function tileAt(ev) {
 // ---- toolbar -------------------------------------------------------------------------------------------------------
 function renderSortOptions() {
   const sel = $('sortKey'), cur = S.sort.key; sel.textContent = '';
-  const opts = [...(S.segMode ? [['score', 'section score']] : []), ['name', 'name'], ['cells', 'cells'], ['pct', '% excluded'], ...S.hists.map(h => [`median:${h.metric}`, `median ${h.metric}`])];
+  const opts = [...(S.segMode ? [['score', 'segmentation score']] : []), ['name', 'name'], ['cells', 'cells'], ['pct', '% excluded'], ...S.hists.map(h => [`median:${h.metric}`, `median ${h.metric}`])];
   if (cur.startsWith('median:') && !opts.some(([v]) => v === cur)) opts.push([cur, `median ${cur.slice(7)}`]);   // e.g. from the URL
-  for (const [v, t] of opts) sel.add(new Option(t, v, false, v === cur));
+  for (const [v, t] of opts) { const o = new Option(t, v, false, v === cur); o.title = t; sel.add(o); }
+  fullTitle(sel);
 }
-$('sortKey').onchange = ev => { S.sort.key = ev.target.value; applySort(); writeURL(); };
+// a select is at most 240 px wide (long metric names end in …): its title gives the chosen option's full name
+function fullTitle(sel) { sel.title = sel.selectedOptions[0]?.text || ''; }
+$('sortKey').onchange = ev => { fullTitle(ev.target); S.sort.key = ev.target.value; applySort(); writeURL(); };
 $('sortDir').onclick = () => { S.sort.dir = S.sort.dir === 'asc' ? 'desc' : 'asc'; renderSortDir(); applySort(); writeURL(); };
-// "Section score" picker: % kept, kept cells, median of a metric over the kept cells; custom (later) shown disabled
+// "Segmentation score" picker: % kept, kept cells, median of a metric over the kept cells; custom (later) shown disabled
 function renderScoreOptions() {
   const sel = $('scoreBy'); sel.textContent = '';
   sel.add(new Option('% kept cells', 'pct_kept')); sel.add(new Option('number of kept cells', 'kept'));
   const g = document.createElement('optgroup'); g.label = 'median over kept cells';
   const names = [...S.metricNames].sort((a, b) => (b === DEFAULT_METRIC) - (a === DEFAULT_METRIC) || a.localeCompare(b));
-  for (const m of names) g.append(new Option(`median ${m}`, `median:${m}`));
+  for (const m of names) { const o = new Option(`median ${m}`, `median:${m}`); o.title = o.text; g.append(o); }
   const custom = new Option('Custom… (not implemented yet)', 'custom'); custom.disabled = true;
   sel.append(g, custom);
   sel.value = S.score.by === 'median' ? `median:${S.score.metric}` : S.score.by;
+  fullTitle(sel);
 }
-$('scoreBy').onchange = ev => { const v = ev.target.value; if (v.startsWith('median:')) setScore('median', v.slice(7)); else setScore(v); };
+$('scoreBy').onchange = ev => { fullTitle(ev.target); const v = ev.target.value; if (v.startsWith('median:')) setScore('median', v.slice(7)); else setScore(v); };
 window.qcView.score = (by, metric) => (by ? setScore(by, metric).then(() => renderScoreOptions()) : { ...S.score });
 $('bestOnly').onchange = ev => { S.bestOnly = ev.target.checked; applySort(); };
 function setBestUpdate(v) {
@@ -1759,7 +1748,7 @@ for (const b of document.querySelectorAll('#toolbar [data-pop]')) {
 window.addEventListener('pointerdown', ev => { if (!ev.target.closest('.pop, #toolbar [data-pop]')) closePops(); });
 window.addEventListener('keydown', ev => { if (ev.key === 'Escape') { closePops(); closeMenu(); closeSettings(); $('addMenu').style.display = 'none'; } });
 // (i): show or hide the selected-section info (in the sidebar, which it opens); the sidebar pill at the right end
-function setInfo(on) { S.info = on; document.body.classList.toggle('noinfo', !on); $('infoBtn').setAttribute('aria-pressed', String(on)); if (on && !S.side) setSide(true); writeURL(); updateToolbarTitles(); }
+function setInfo(on) { S.info = on; renderInfo(); document.body.classList.toggle('noinfo', !on); $('infoBtn').setAttribute('aria-pressed', String(on)); if (on && !S.side) setSide(true); writeURL(); updateToolbarTitles(); }
 function setSide(open) {
   S.side = open; document.body.classList.toggle('noside', !open); $('sideBtn').setAttribute('aria-pressed', String(open));
   if (!open) { closeSettings(); $('addMenu').style.display = 'none'; }
@@ -1779,13 +1768,13 @@ window.addEventListener('pointerdown', ev => {
 function updateToolbarTitles() {
   const sortLabel = $('sortKey').selectedOptions[0]?.textContent || S.sort.key;
   $('sortBtn').title = `Sort: ${sortLabel} ${S.sort.dir === 'asc' ? '↓' : '↑'}`;
-  $('bestBtn').title = `Best: ${S.bestOnly ? 'best only' : 'all segmentations shown'} · section score: ${scoreName()} · update: ${S.bestUpdate}`;
+  $('bestBtn').title = `Best: ${S.bestOnly ? 'best segmentation only' : 'all segmentations shown'} · segmentation score: ${scoreName()} · update: ${S.bestUpdate}`;
   $('layersBtn').title = `Layers: DAPI ${S.show.dapi ? 'on' : 'off'}, excluded cells ${S.show.cells ? 'on' : 'off'}, colour ${S.colour ? `${S.colour.kind === 'gene' ? 'gene ' : ''}${S.colour.name}` : 'none'}`;
   $('groupBtn').title = `Group by: ${S.group.join(' → ') || 'none'}`;
   $('colsPill').title = `Tiles: ${S.cols} per row`;
   $('bigger').title = `Bigger tiles: ${Math.max(1, S.cols - 1)} per row (+)`; $('bigger').disabled = S.cols <= 1;
   $('smaller').title = `Smaller tiles: ${Math.min(16, S.cols + 1)} per row (−)`; $('smaller').disabled = S.cols >= 16;
-  $('infoBtn').title = `Selected section info: ${S.info ? 'shown' : 'hidden'}`;
+  $('infoBtn').title = `Selected section: ${S.info ? 'shown' : 'hidden'}`;
   $('sideBtn').title = `Sidebar (plots): ${S.side ? 'open' : 'closed'}`;
 }
 const renderSortDir = () => { $('sortDir').textContent = S.sort.dir === 'asc' ? '↓ Ascending' : '↑ Descending'; };
@@ -2016,7 +2005,7 @@ async function setStateNow(p) {
   }
   if (p.score && !S.segMode && p.score.by === 'pct_kept') { /* the default; nothing to set with one segmentation */ }
   else if (p.score) {
-    if (!S.segMode) throw new Error('the section score is for several segmentations per section');
+    if (!S.segMode) throw new Error('the segmentation score is for several segmentations per section');
     if (!['pct_kept', 'kept', 'median'].includes(p.score.by)) throw new Error('score by: pct_kept, kept or median');
     if (p.score.by === 'median' && !S.metricNames.includes(p.score.metric)) throw new Error(`score: unknown metric ${p.score.metric}`);
     if (p.score.by !== S.score.by || (p.score.metric ?? null) !== S.score.metric) { await setScore(p.score.by, p.score.metric); renderScoreOptions(); }
@@ -2050,7 +2039,7 @@ async function setStateNow(p) {
     if (p.selected == null) select(null);
     else {
       const tiles = tilesFor([p.selected]).filter(s => order.includes(s));
-      if (!tiles.length) throw new Error(`${p.selected} isn't shown (best only?)`);
+      if (!tiles.length) throw new Error(`${p.selected} isn't shown (best segmentation only?)`);
       S.sel = new Set(tiles); S.anchor = tiles[0]; S.selected = tiles[0]; selectionChanged(); reveal(tiles[0]);
     }
   }
@@ -2125,7 +2114,7 @@ async function decide({ sections, action, segmentation = null } = {}) {
   if (!['apply_rule', 'exclude', 'resegment', 'reset'].includes(action)) throw new Error('action: apply_rule, exclude, resegment or reset');
   const tiles = tilesFor(sections, segmentation);
   const hidden = tiles.filter(s => !order.includes(s));
-  if (hidden.length) throw new Error(`not shown, so not decidable (best only): ${hidden.map(s => s.id).join(', ')}`);
+  if (hidden.length) throw new Error(`not shown, so not decidable (best segmentation only): ${hidden.map(s => s.id).join(', ')}`);
   if (action === 'apply_rule' && S.segMode && !segmentation) {
     const multi = sections.filter(id => !S.sections.some(s => s.id === id) && S.sections.filter(s => s.object === id).length > 1);
     if (multi.length) throw new Error(`${multi.join(', ')}: several segmentations; pass segmentation (${[...new Set(S.sections.filter(s => s.object === multi[0]).map(segName))].join(', ')}) or tile ids`);
@@ -2166,12 +2155,9 @@ function frame() {
   for (const s of S.sections) if (s.ready) gpu.flush(s);
   gpu.draw(); drawOverlay();
   if (S.side) { S.hists.forEach(drawHist); S.charts.forEach(drawChart); }
-  if (S.selected && S.info) renderInfoCounts();
   updateToolbarTitles();
   const cbs = afterFrame.splice(0); cbs.forEach(fn => fn());
 }
-let infoKey = '';
-function renderInfoCounts() { const e = sectionExcluded(S.selected), k = `${S.selected.id}|${e.n}|${e.exact}`; if (k !== infoKey) { infoKey = k; renderInfo(); } }
 function summaryText() {
   const ready = S.sections.filter(s => s.ready), cells = ready.reduce((a, s) => a + s.n, 0);
   const excl = ready.reduce((a, s) => a + (sectionExcluded(s).n || 0), 0);
@@ -2248,14 +2234,14 @@ async function start() {
   S.sections = list.map((d, k) => ({
     slot: k, id: d.id, name: d.name || d.id, path: d.path, meta: d.meta || {}, base: base(d),
     table: d.table || 'table', object: d.object || d.sdata || d.id, objIdx: objects.indexOf(d.object || d.sdata || d.id),
-    segmentation: d.segmentation,
+    segmentation: d.segmentation, repr: d.repr,
     ready: false, metrics: new Map(), keptList: [], counts: new Map(), dirty: [], dirtyFlag: new Uint8Array(TILE * TILE), layerCache: new Map(),
   }));
   S.segMode = list.some(d => d.segmentation);
   S.sections.forEach(segColor); // one fixed colour per segmentation name, in sections.json order
   if (S.segMode) {
     document.body.classList.add('seg');
-    for (const h of document.querySelectorAll('#side h2')) h.textContent = h.textContent.replace(/^Sections$/, 'Segmentations').replace(/^Selected section$/, 'Selected segmentation');
+    for (const h of document.querySelectorAll('#side h2')) h.textContent = h.textContent.replace(/^Sections$/, 'Segmentations');
   }
   gpu.init(S.sections.length);
   S.cols = Math.min(16, Math.max(2, Math.round(Math.sqrt(S.sections.length * stageSize().width / stageSize().height))));
