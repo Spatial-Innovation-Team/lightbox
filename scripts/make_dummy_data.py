@@ -115,7 +115,7 @@ def make_object(k, out: Path, args):
     return name, dest
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("out", type=Path)
     p.add_argument("--n-objects", type=int, default=100)
@@ -124,7 +124,7 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--part", type=int, default=0)
     p.add_argument("--parts", type=int, default=1)
-    args = p.parse_args()
+    args = p.parse_args(argv)
     (args.out / "data").mkdir(parents=True, exist_ok=True)
     for k in range(args.n_objects):
         if k % args.parts == args.part:

@@ -11,3 +11,5 @@ __pycache__/
 *_loaded.png
 *_zoomed.png
 *_sorted.png
+build/
+*.egg-info/

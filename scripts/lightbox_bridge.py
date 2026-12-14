@@ -896,7 +896,7 @@ def cli_value(schema, text):
     return text
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(prog="lightbox_bridge.py", description=__doc__.split("\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split("\n", 2)[2])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -926,7 +926,7 @@ def main():
                 p.add_argument(f"--{k.replace('_', '-')}", dest=k, help=h, choices=sch.get("enum"))
         if t["name"] == "screenshot":
             p.add_argument("--out", help="write the image to this file")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     if a.cmd == "serve":
         return serve(a.port, a.quiet)
     if a.cmd == "stop":

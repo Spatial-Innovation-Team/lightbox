@@ -15,57 +15,60 @@ Demo: **TODO** (link follows, see #37).
 
 ### On your laptop, with your own SpatialData
 
-You need [uv](https://docs.astral.sh/uv/) and Python 3. Make a samplesheet (see [below](#samplesheet)), then:
+Needs Python 3.11 or newer. Make a samplesheet (see [below](#samplesheet)), then:
 
 ```bash
-git clone https://github.com/Spatial-Innovation-Team/lightbox.git
-cd lightbox
-# the tested spatialdata version (newer ones don't work yet, see docs/DEVELOPMENT.md)
-py() { uv run --python 3.12 --exclude-newer 2026-02-20 --with spatialdata==0.7.2 python "$@"; }
-
-py scripts/precompute_viewer.py /path/to/section1.zarr /path/to/section2.zarr --backup-dir backup
-python3 scripts/build_app.py site samplesheet.csv
-python3 scripts/serve_cors.py site 8765
+pip install git+https://github.com/Spatial-Innovation-Team/lightbox
+lightbox precompute samplesheet.csv
+lightbox launch samplesheet.csv
 ```
 
-Open <http://localhost:8765/index.html>.
+`launch` opens Lightbox in your browser (<http://localhost:8765/index.html>; `--port` for another port).
 
-- `precompute_viewer.py` only adds to each SpatialData (and backs up what it changes). Run it once over all sections.
-  Several segmentations per section: add `--tables cell_table nucleus_table` (your table names).
-- No data at hand? `py scripts/make_dummy_data.py demo --n-objects 3` makes test data and `demo/samplesheet.csv`.
-  Precompute it with `--tables cell_table nucleus_table cellpose_table`.
+- `precompute` finds the segmentations (tables of shapes or labels), the QC metrics (numeric columns), the DAPI image
+  and SpoQC maps by itself, and writes into a `lightbox/` folder next to the samplesheet, never into your SpatialData.
+  It takes about 20 seconds per section of 60,000 cells and 1 minute for 800,000 cells (peak memory 3 GB).
+  Running it again only redoes sections that changed. Options: `lightbox precompute --help`.
+- `launch` never computes. Sections that aren't precomputed yet are left out, with a message.
+- No data at hand? `lightbox demo demo --n-objects 3 --max-cells 50000` makes test data and
+  `demo/samplesheet.csv`.
+
+**To share, share the project folder** (`samplesheet.csv`, `lightbox/` and `decisions.csv`). Your colleague runs
+`lightbox launch samplesheet.csv` there; nothing is recomputed. The SpatialData paths in the samplesheet must work on
+their computer too (relative paths move with the folder).
 
 ### On a cluster (SLURM)
 
-On the cluster, clone, precompute and build as on the laptop. Then serve the site from a job:
+Install as on the laptop (into a Python environment of yours), precompute in a job, then launch in a job:
 
 ```bash
+sbatch -p <partition> -c 4 --mem 8G --wrap "lightbox precompute samplesheet.csv"
 mkdir -p logs
-sbatch -p <partition> --export=ALL,DATA_DIR=$PWD/site,PORT=8765 scripts/slurm/serve.sbatch
-cat logs/vitessce_serve_<jobid>.log      # shows the node name and the tunnel command
+sbatch -p <partition> --export=ALL,PORT=8765 /path/to/lightbox/scripts/slurm/launch.sbatch samplesheet.csv
+cat logs/lightbox_<jobid>.log      # the tunnel command and the link to open
 ```
 
-8765 is only an example. If the log says `Address already in use`, someone else uses that port on the node: submit
-again with another `PORT` (e.g. between 8700 and 8999) and use it below.
+8765 is only an example. If the log says the port is taken, someone else uses it on the node: submit again with
+another `PORT` (e.g. between 8700 and 8999).
 
-On your laptop, open a tunnel and leave it running:
+On your laptop, open the tunnel from the log and leave it running:
 
 ```bash
-ssh -N -L 8765:<node>:8765 <user>@<login node>     # with your PORT, if you changed it
+ssh -N -L 8765:<node>:8765 <user>@<login node>
 ```
 
-Open <http://localhost:8765/index.html> (with your port). The server can be read by others on the cluster network while the job runs.
-A link with a token, so that only you can open it, is coming (#34).
+Open the link from the log, `http://localhost:8765/index.html#lb-token=...`. Every request needs this token, so only
+people you give the link to can see the data and change the decisions.
 
 ### Connect an agent
 
 Lightbox can be driven by an agent (Claude Code, Codex or any MCP client). Add the bridge as an MCP server:
 
 ```bash
-claude mcp add lightbox -- python3 /path/to/lightbox/scripts/lightbox_bridge.py mcp
+claude mcp add lightbox -- lightbox bridge mcp
 ```
 
-Then ask: "open Lightbox with samplesheet.csv". For Codex, see [examples/codex_config.toml](examples/codex_config.toml).
+Then ask: "open Lightbox with samplesheet.csv" (precompute it first). For Codex, see [examples/codex_config.toml](examples/codex_config.toml).
 
 Already have Lightbox open? Click the plug icon at the top right, **Connect agent**, and paste the code
 (`lightbox:XXX-XXX`) into the agent chat. The plug icon also sets what the agent may do, and disconnects it.
@@ -89,7 +92,7 @@ Skin_A2,/path/to/skin_a2.zarr,Skin
 ```
 
 - `id`: a unique name, without `/`.
-- `path`: the section's SpatialData folder, absolute or relative to the samplesheet.
+- `path`: the section's SpatialData folder (zarr), absolute or relative to the samplesheet folder.
 
 Example: [examples/samplesheet.csv](examples/samplesheet.csv).
 
