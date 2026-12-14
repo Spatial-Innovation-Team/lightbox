@@ -615,6 +615,10 @@ uv run scripts/check_render.py my_check
 
 This loads the served viewer headless, zooms a panel, re-sorts, writes `my_check_loaded.png`, `my_check_zoomed.png` and `my_check_sorted.png`, and prints console errors. Software rendering is slow, so allow a few minutes.
 
+## Licence
+
+BSD-3-Clause, see [LICENSE](LICENSE). To cite Lightbox, see [CITATION.cff](CITATION.cff).
+
 ## Versions
 
 Vitessce JS 4.1.2, Vitessce Python 3.9.8, config schema 1.0.17, spatialdata 0.8, SegTraQ 0.0.7.

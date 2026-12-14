@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use Lightbox, please cite it as below."
+title: Lightbox
+type: software
+authors:
+  - given-names: Luis
+    family-names: Heinzlmeier
+repository-code: "https://github.com/Spatial-Innovation-Team/lightbox"
+license: BSD-3-Clause
