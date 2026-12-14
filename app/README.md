@@ -38,6 +38,28 @@ Only `id` and `path` are needed; any other column (here `tissue`) is optional an
 If its SpatialData was precomputed with `--tables` (e.g. `cell_table nucleus_table`), every table becomes its own tile, ranked by the section score.
 See [DATA_SPECS.md](../DATA_SPECS.md) section 3b.
 
+## Data from a URL (website)
+
+The app also runs as a static website without a server: open it with `?samplesheet=<URL>`. The URL is a CSV
+samplesheet (`id`, `path` = the URL of the section's SpatialData, relative to the CSV, plus any metadata columns) or a
+`sections.json` from `build_app.py`. The tables of a section come from an optional `tables` column (names separated by
+spaces or `;`), otherwise from the consolidated metadata in its root `zarr.json`. The data has to be served with CORS
+(GitHub Pages does). The page only fetches from these URLs and sends nothing anywhere; decisions are not saved on a
+server there, use **Download**.
+
+To host a dataset as static files, copy only what the app reads (the 128x128 viewer images and the precomputed tables,
+usually a few % of the SpatialData):
+
+```
+python scripts/export_viewer_data.py <site_dir>/sdata/<id> [...] <out_dir>
+```
+
+(`<site_dir>` from `build_app.py`, which lays the precompute cache over each SpatialData.)
+
+Demo: three public skin sections (Zenodo [10.5281/zenodo.17508360](https://doi.org/10.5281/zenodo.17508360),
+CC-BY-4.0), two of them with three segmentations, in
+[LuisHeinzlmeier/lightbox-demo](https://github.com/LuisHeinzlmeier/lightbox-demo) (served at https://luisheinzlmeier.github.io/lightbox-demo/samplesheet.csv).
+
 ## Run
 
 The usual way is the `lightbox` command (main README): `lightbox precompute samplesheet.csv`, then `lightbox launch samplesheet.csv`.

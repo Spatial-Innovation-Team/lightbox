@@ -48,6 +48,7 @@ lightbox launch samplesheet.csv
   It shows the precomputed sections at once, precomputes the missing ones in the background and adds them to the page when they are ready.
 - No data at hand?
   `lightbox demo demo --n-objects 3 --max-cells 50000` makes test data and `demo/samplesheet.csv`.
+  Or try the [online demo](https://spatial-innovation-team.github.io/lightbox/?samplesheet=https://luisheinzlmeier.github.io/lightbox-demo/samplesheet.csv): three public skin sections, two with three segmentations ([data and credits](https://github.com/LuisHeinzlmeier/lightbox-demo)).
 
 To share, share the project folder (`samplesheet.csv`, `lightbox/` and `decisions.csv`).
 Your colleague runs `lightbox launch samplesheet.csv` there; nothing is recomputed.

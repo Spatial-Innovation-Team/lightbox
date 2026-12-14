@@ -1465,6 +1465,7 @@ function toCSV() {
 // every samplesheet id gets at least one row (an empty decision = NaN)
 function fillUndecided() { const have = new Set(D.rows.map(r => r.id)); for (const id of D.ids) if (!have.has(id)) D.rows.push({ id, decision: '', rule_set: '' }); }
 async function loadDecisions() {
+  if (S.remote) { D.status = 'website: decisions are kept in this page only; use Download'; fillUndecided(); renderDecisionStatus(); return; }
   try {
     const r = await fetch('api/decisions', { cache: 'no-store' });
     if (r.status === 204 || r.status === 404) D.status = 'no decisions.csv yet (written on the first decision)';
@@ -1479,6 +1480,7 @@ async function loadDecisions() {
   fillUndecided(); renderDecisionStatus();
 }
 async function saveDecisions(filters = {}) {
+  if (S.remote) { D.unsaved = true; D.status = 'website: not saved on a server; use Download (top)'; renderDecisionStatus(); return false; }
   D.status = 'saving…'; renderDecisionStatus();
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -2188,17 +2190,63 @@ function memory() {
            jsHeapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 2 ** 20).toFixed(1) : null };
 }
 
+// ---- dataset -----------------------------------------------------------------------------------------------------
+// Without parameters the dataset is the site's own sections.json (scripts/build_app.py), with sdata/<id>/ next to it.
+// ?samplesheet=<URL> loads it from a URL instead (the website, #39): either a sections.json, or a CSV samplesheet with
+// id, path (the SpatialData's URL, relative to the CSV) and any metadata columns. The tables of each section are read
+// from the optional `tables` column (names separated by spaces or ;) or from the consolidated metadata in its root
+// zarr.json (tables with uns/qc_viewer). The page only fetches from these URLs; nothing is sent anywhere.
+S.remote = new URL(location.href).searchParams.get('samplesheet');
+async function loadDataset() {
+  const local = d => new URL(`sdata/${encodeURIComponent(d.sdata || d.id)}/`, location.href).href;
+  if (!S.remote) {
+    const r = await fetch('sections.json');
+    if (!r.ok) throw new Error('no dataset here; open this page with ?samplesheet=<URL of a samplesheet.csv or sections.json>');
+    return { doc: await r.json(), base: local };
+  }
+  const url = new URL(S.remote, location.href);
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`samplesheet ${url.href}: ${r.status}`);
+  const text = await r.text();
+  if (/^\s*[[{]/.test(text)) { // sections.json: sdata/<id>/ (or an entry's url) relative to it
+    const doc = JSON.parse(text);
+    if (!Array.isArray(doc)) doc.samplesheet = url.href;
+    return { doc, base: d => new URL(d.url || `sdata/${encodeURIComponent(d.sdata || d.id)}/`, url).href };
+  }
+  const [head, ...rows] = parseCSV(text);
+  const ix = c => head.indexOf(c);
+  if (ix('id') < 0 || ix('path') < 0) throw new Error(`samplesheet ${url.href} needs the columns id and path`);
+  const extra = head.filter(c => !['id', 'path', 'tables'].includes(c));
+  const sections = [], ids = [];
+  await Promise.all(rows.map(async (row, k) => {
+    const id = row[ix('id')], dir = new URL(row[ix('path')].replace(/\/?$/, '/'), url).href;
+    ids[k] = id;
+    let tables = ix('tables') >= 0 ? (row[ix('tables')] || '').split(/[\s;]+/).filter(Boolean) : [];
+    if (!tables.length) {
+      const root = await fetch(new URL('zarr.json', dir)).then(x => (x.ok ? x.json() : null)).catch(() => null);
+      const keys = Object.keys(root?.consolidated_metadata?.metadata || {});
+      tables = keys.map(p => p.match(/^tables\/([^/]+)\/uns\/qc_viewer$/)?.[1]).filter(Boolean).sort();
+    }
+    if (!tables.length) tables = ['table'];
+    const meta = Object.fromEntries(extra.map(c => [c, row[ix(c)] ?? '']));
+    sections[k] = tables.length === 1 && tables[0] === 'table'
+      ? [{ id, name: id, path: dir, meta, url: dir }]
+      : tables.map(t => ({ id: `${id}:${t}`, name: `${id} · ${t}`, path: dir, meta, url: dir, sdata: id, table: t, object: id, segmentation: t }));
+  }));
+  return { doc: { samplesheet: url.href, columns: extra, ids, sections: sections.flat() }, base: d => d.url };
+}
+
 // ---- start -------------------------------------------------------------------------------------------------------
 async function start() {
   // sections.json from scripts/build_app.py: {samplesheet, columns, sections: [{id, name, path, meta, ...}]} (or a plain
   // list). With several segmentations per object an entry also has sdata (the link name), table, object, segmentation.
-  const doc = await (await fetch('sections.json')).json();
+  const { doc, base } = await loadDataset();
   const list = Array.isArray(doc) ? doc : doc.sections;
   S.dataset = { samplesheet: doc.samplesheet || null, columns: doc.columns || [] };
   D.ids = doc.ids || [...new Set(list.map(d => d.object || d.sdata || d.id))];
   const objects = [...new Set(list.map(d => d.object || d.sdata || d.id))];
   S.sections = list.map((d, k) => ({
-    slot: k, id: d.id, name: d.name || d.id, path: d.path, meta: d.meta || {}, base: new URL(`sdata/${encodeURIComponent(d.sdata || d.id)}/`, location.href).href,
+    slot: k, id: d.id, name: d.name || d.id, path: d.path, meta: d.meta || {}, base: base(d),
     table: d.table || 'table', object: d.object || d.sdata || d.id, objIdx: objects.indexOf(d.object || d.sdata || d.id),
     segmentation: d.segmentation,
     ready: false, metrics: new Map(), keptList: [], counts: new Map(), dirty: [], dirtyFlag: new Uint8Array(TILE * TILE), layerCache: new Map(),

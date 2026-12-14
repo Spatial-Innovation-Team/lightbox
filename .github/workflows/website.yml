@@ -1,0 +1,33 @@
+# Website (#39): the app's static files on GitHub Pages, on every published release (or by hand).
+# The site has no data of its own: open it with ?samplesheet=<URL> (a samplesheet.csv or sections.json).
+# Needs Pages enabled with "GitHub Actions" as the source (Settings -> Pages).
+name: Website
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect the app's files
+        run: |
+          mkdir -p _site
+          cp app/index.html app/main.js app/worker.js app/bridge.js _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4
