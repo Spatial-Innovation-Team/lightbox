@@ -284,7 +284,11 @@ class Helper:
         self.tabs, self.lock, self.changed = {}, threading.Lock(), threading.Condition()
         self.last_browser = old.get("last_browser")   # macOS app name of the browser the user last connected from
         self.origins = set(old.get("origins") or [])   # origins of Lightbox URLs opened or connected (besides loopback)
-        self.servers = {}             # samplesheet -> {port, proc, site}
+        self.servers = {}             # samplesheet -> {port, proc, pid, site, url}
+        for v in old.get("servers") or []:  # servers of a helper that died: taken over (reused, and stopped by stop)
+            if v.get("samplesheet") and alive(v.get("pid")):
+                self.servers[v["samplesheet"]] = {"port": v["port"], "proc": None, "pid": v["pid"], "site": v.get("site"),
+                                                  "url": f"http://127.0.0.1:{v['port']}/index.html"}
         self.call_id = 0
         self.port = None
         self.stopped = False
@@ -562,7 +566,7 @@ class Helper:
             raise ValueError(f"{sheet} is not a file")
         key = str(sheet)
         srv = self.servers.get(key)
-        if srv and srv["proc"].poll() is None:
+        if srv and (srv["proc"].poll() is None if srv["proc"] else alive(srv["pid"])):
             return srv["url"]
         port = free_port()
         log = Path(tempfile.gettempdir()) / f"lightbox-launch-{hashlib.sha1(key.encode()).hexdigest()[:12]}.log"
@@ -579,7 +583,7 @@ class Helper:
                 break
             except OSError:
                 time.sleep(0.1)
-        self.servers[key] = {"port": port, "proc": proc, "site": str(site), "url": url}
+        self.servers[key] = {"port": port, "proc": proc, "pid": proc.pid, "site": str(site), "url": url}
         self.log(f"serving {sheet} from {site} on 127.0.0.1:{port} (log {log})")
         self.save()
         return url
@@ -647,11 +651,17 @@ class Helper:
     def save(self):
         write_state({"pid": os.getpid(), "port": self.port, "token": self.control_token, "page_token": self.page_token, "origins": sorted(self.origins), "last_browser": self.last_browser, "version": VERSION,
                      "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                     "servers": [{"samplesheet": k, "port": v["port"], "pid": v["proc"].pid, "site": v["site"]} for k, v in self.servers.items()]})
+                     "servers": [{"samplesheet": k, "port": v["port"], "pid": v["pid"], "site": v["site"]} for k, v in self.servers.items()]})
 
     def shutdown(self):
         for v in self.servers.values():
-            if v["proc"].poll() is None:
+            if v["proc"] is None:
+                if alive(v["pid"]):
+                    try:
+                        os.kill(v["pid"], signal.SIGTERM)
+                    except OSError:
+                        pass
+            elif v["proc"].poll() is None:
                 v["proc"].terminate()
         with self.lock:
             for t in self.tabs.values():
