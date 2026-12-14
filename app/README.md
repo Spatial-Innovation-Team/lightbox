@@ -29,8 +29,8 @@ Breast,/data/breast/raw_bundle,10x demo,Breast
 Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
 ```
 
-[`examples/samplesheet_44.csv`](../examples/samplesheet_44.csv) is the samplesheet of our 44 sections. Its
-`experiment` and `tissue` columns are **only an example** of extra columns; only `id` and `path` are needed.
+[`examples/samplesheet.csv`](../examples/samplesheet.csv) is a minimal example. Only `id` and `path` are
+needed; any other column (here `tissue`) is optional and shown in the app.
 
 **Several segmentations per object:** one samplesheet row per object. If its SpatialData was precomputed with
 `--tables` (e.g. `cell_table nucleus_table`), every table becomes its own tile, ranked by the section score. See
