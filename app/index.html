@@ -33,6 +33,8 @@
   .pop { min-width: 260px; } .pop-label { color: #aaa; font-size: 12px; display: block; margin: 6px 0 3px; }
   .pop select { width: 100%; } .pop-row { display: flex; gap: 6px; margin-top: 6px; } .pop-row button { flex: 1; border-radius: 999px; }
   .pop-check { display: flex; gap: 6px; align-items: center; color: #ddd; }
+  .pop-row.toggle { align-items: center; } .pop-row.toggle .pop-label { margin: 0 6px 0 0; flex: none; }
+  .pop-row.toggle button[aria-pressed="true"] { background: #e8e8e8; color: #111; border-color: #e8e8e8; }
   body.noinfo #infoPane { display: none; } body.noside #side { display: none; }
   .add-wrap { position: relative; display: flex; justify-content: center; margin-top: 4px; }
   #addMenu { display: none; position: absolute; top: calc(100% + 6px); z-index: 12; background: #262626; border: 1px solid #4a4a4a; border-radius: 12px; padding: 4px; box-shadow: 0 4px 14px #0006; }
@@ -142,6 +144,7 @@
   <label class="pop-check" title="Show only the best-scoring segmentation of each section"><input type="checkbox" id="bestOnly"> best only (show only the best segmentation per section)</label>
   <label class="pop-label" for="scoreBy">Section score</label>
   <select id="scoreBy" aria-label="Section score"></select>
+  <div class="pop-row toggle" id="bestUpdate" role="group" aria-label="Update"><span class="pop-label">Update</span><button data-v="instant" aria-pressed="false">instant</button><button data-v="delayed" aria-pressed="true">delayed</button></div>
 </div>
 <div id="groupPop" class="pop" role="dialog" aria-label="Group"></div>
 <div id="layersPop" class="pop" role="dialog" aria-label="Layers">
