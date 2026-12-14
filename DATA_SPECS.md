@@ -9,7 +9,7 @@ What a SpatialData must already contain before `scripts/precompute_viewer.py` wo
 
 | Part | Required | Notes |
 |---|---|---|
-| Format | zarr v3 (`zarr.json`; zarr v2 `.zattrs` isn't read) | Tested with spatialdata 0.7.2, zarr 3.1.5 and anndata 0.12.10. |
+| Format | zarr v3 (`zarr.json`; zarr v2 `.zattrs` isn't read) | Tested with spatialdata 0.7.2 (zarr 3.1.5, anndata 0.12.10), 0.8.0 and 0.9.0 (zarr 3.4.2). Image levels are found through the multiscales metadata, so both level names work: `0`, `1`, … (spatialdata ≤ 0.7) and `s0`, `s1`, … (0.8 and newer). |
 | Image | `images/morphology_focus` (else `morphology_mip`) | **Channel 0 is used as DAPI**. Multiscale; the coarsest level still finer than half a 128² pixel is read. Without either name the alphabetically first image element is taken, which can be a non-DAPI image. |
 | Transforms | to a coordinate system named `global`, built only from `identity`, `scale`, `translation` and `sequence` | `affine`, rotation or shear aren't supported. Without a `global` transform, identity is assumed. "Image pixel space" = level 0 of the image. |
 | Table | `tables/table`, annotating a **shapes** element (`region` attribute, e.g. `cell_circles`) | `region_key` and `instance_key` columns are skipped as metrics. |

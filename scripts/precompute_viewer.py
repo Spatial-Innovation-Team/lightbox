@@ -152,6 +152,16 @@ def image_to_global(sd: Path, name, kind="images"):
     return ngff_matrix(gl[:1] if gl else [])
 
 
+def level0_path(sd: Path, name, kind="images"):
+    """The path of an element's full-resolution level as its multiscales metadata names it: "0" (spatialdata <= 0.7) or
+    "s0" (newer). "0" if the element doesn't exist (yet)."""
+    try:
+        a = json.loads((sd / kind / name / "zarr.json").read_text())["attributes"]
+        return a.get("ome", a)["multiscales"][0]["datasets"][0]["path"]
+    except (FileNotFoundError, KeyError, IndexError):
+        return "0"
+
+
 def table_region(sd: Path):
     tattrs = json.loads((sd / f"{TBL}/zarr.json").read_text())["attributes"]
     return tattrs["region"][0] if isinstance(tattrs["region"], list) else tattrs["region"]
@@ -327,7 +337,7 @@ def write_layers(sd: Path, img, extent, layers):
         sdata.images[name] = Image2DModel.parse(data, dims=("c", "y", "x"), c_coords=channels,
                                                 transformations={"global": Affine(m, input_axes=("x", "y"), output_axes=("x", "y"))})
         sdata.write_element(name)
-        entry[name] = {"path": f"images/{name}/0", "size": LAYER, "channels": channels, **info}
+        entry[name] = {"path": f"images/{name}/{level0_path(sd, name)}", "size": LAYER, "channels": channels, **info}
     return entry
 
 
@@ -511,7 +521,7 @@ def write_all(sd, keys, values, metrics, bucket_cols, extent, img, layers, n, or
     ad.io.write_elem(root[f"{TBL}/uns"], "qc_viewer", uns)
     summary = {"version": VERSION, "n_buckets": N_BUCKETS, "missing": MISSING, "n_cells": n,
                "grid": {"size": GRID, "extent": extent}, "image": img, "um_per_px": um_per_px,
-               "preview": {"path": "images/viewer_preview/0", "size": LAYER, "extent": extent},
+               "preview": {"path": f"images/viewer_preview/{level0_path(sd, 'viewer_preview')}", "size": LAYER, "extent": extent},
                "metrics": {c: {"scale": m["scale"], "min": m["min"], "max": m["max"], "n_missing": m["n_missing"]}
                            for c, m in metrics.items()}}
     summary["table"], summary["region"] = TNAME, table_region(sd)
@@ -522,6 +532,7 @@ def write_all(sd, keys, values, metrics, bucket_cols, extent, img, layers, n, or
     if seg is not None:  # optional uns["segmentation"] = {name, synthetic, description}: shown in the viewer
         summary["segmentation"] = {k: (v.item() if hasattr(v, "item") else v) for k, v in ad.io.read_elem(seg).items()}
     summary["layers"] = layer_entry if layer_entry is not None else write_layers(sd, img, extent, layers)
+    summary["preview"]["path"] = f"images/viewer_preview/{level0_path(sd, 'viewer_preview')}"  # now that it exists
     root[f"{TBL}/uns/qc_viewer"].attrs["summary"] = summary
     obs.attrs["column-order"] = order + new_cols
     zarr.consolidate_metadata(zarr.storage.LocalStore(sd))
@@ -557,7 +568,7 @@ def migrate_layers(sd: Path, backups: Path, dry_run=False):
         entry = write_layers(sd, img, extent, layers)
         g = zarr.open_group(sd / f"{TBL}/uns/qc_viewer", mode="r+", use_consolidated=False)
         s = dict(g.attrs["summary"])
-        s["preview"] = {"path": "images/viewer_preview/0", "size": LAYER, "extent": extent}
+        s["preview"] = {"path": f"images/viewer_preview/{level0_path(sd, 'viewer_preview')}", "size": LAYER, "extent": extent}
         s["layers"] = entry
         g.attrs["summary"] = s
         zarr.consolidate_metadata(zarr.storage.LocalStore(sd))
