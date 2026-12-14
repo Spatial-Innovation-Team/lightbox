@@ -156,7 +156,8 @@ a CLI. It works in Chrome, Safari and Firefox without extensions or browser sett
   the browser. Every tool call is answered by the page through `window.qcViewer`.
 - **Opening:** `open_lightbox` with a samplesheet of local paths builds the site (`build_app.py`, in a temporary folder)
   and serves it on `127.0.0.1` (`serve_cors.py`, which also saves the decisions); with the URL of a running Lightbox
-  (e.g. the cluster server through an SSH tunnel) it opens that URL. It adds `#lb-bridge=<port>.<token>.<tab>`; the page
+  (e.g. the cluster server through an SSH tunnel; for a server that needs the token, its link with `#lb-token=`) it
+  opens that URL. It adds `#lb-bridge=<port>.<token>.<tab>` (after `&` if the URL has a `#` part already); the page
   reads it, removes it from the address bar at once and keeps it in sessionStorage (a reload reconnects).
   `open_lightbox` takes an optional **initial view** (`view`: the same JSON as `set_state`, e.g. rules, plots, sort,
   tiles per row), applied as soon as the page connects, before the user starts; it is the agent's first undo step.
