@@ -2,7 +2,7 @@
 
 For people working on Lightbox itself. Setup for users: the [main README](../README.md).
 
-- **Goals:** [SPECS.md](../SPECS.md). **Data layout** (what the precompute writes into the SpatialData):
+- **Goals:** [SPECS.md](../SPECS.md). **Data layout** (what the precompute writes, into the cache folder or the SpatialData):
   [DATA_SPECS.md](../DATA_SPECS.md). **View state, decisions and the agent bridge:** [API_SPECS.md](../API_SPECS.md).
 - **Using the viewer** (toolbar, plots, Best, decisions): [app/README.md](../app/README.md).
 - **The earlier Vitessce viewer** (v0.1.0, `viewer/`): [LEGACY_VITESSCE.md](LEGACY_VITESSCE.md).
@@ -10,17 +10,19 @@ For people working on Lightbox itself. Setup for users: the [main README](../REA
 ## Repository layout
 
 ```
+├── pyproject.toml              the `lightbox` package: lightbox/ + scripts/ (as lightbox.scripts) + app/ (lightbox.app)
+├── lightbox/cli.py             the `lightbox` command: precompute, launch, demo, bridge (wraps the scripts)
 ├── app/                        Lightbox: index.html, main.js, worker.js, bridge.js (no build step)
 ├── scripts/
-│   ├── precompute_viewer.py    writes what the app needs into each SpatialData (add-only, with backups)
-│   ├── build_app.py            samplesheet -> a site folder (app files, sections.json, links to the data)
+│   ├── precompute_viewer.py    computes what the app needs: into the cache folder (default) or the SpatialData
+│   ├── build_app.py            samplesheet -> a site folder (app files, sections.json, the cache laid over the data)
 │   ├── serve_cors.py           file server (CORS, byte ranges) + the decisions endpoint
 │   ├── lightbox_bridge.py      agent bridge: helper, CLI and MCP server
 │   ├── make_dummy_data.py      dummy SpatialData objects (2-3 segmentations each) for tests
 │   ├── test_bridge.mjs         end-to-end test of the agent bridge (Playwright)
 │   ├── test_alignment.mjs      checks that all layers line up on the 128² grid (Playwright)
 │   ├── measure_app.mjs         start-up, threshold and memory timings (Playwright)
-│   ├── slurm/                  SLURM jobs: serve.sbatch (any site), export/cache (legacy viewer)
+│   ├── slurm/                  SLURM jobs: launch.sbatch (lightbox launch), serve.sbatch (any site), legacy viewer
 │   └── …                       legacy viewer scripts (export_vitessce.py, build_vitessce.py, …), logo scripts
 ├── examples/                   samplesheet, MCP / Codex config examples, legacy config
 ├── viewer/viewer.html          the legacy Vitessce viewer
@@ -29,17 +31,40 @@ For people working on Lightbox itself. Setup for users: the [main README](../REA
 
 ## Python environment
 
-The scripts that read or write SpatialData (`precompute_viewer.py`, `make_dummy_data.py`) were tested with
-**spatialdata 0.7.2, zarr 3.1.5 and anndata 0.12.10** on Python 3.12. The README uses uv to get exactly that set:
+Install for development (editable: the `lightbox` command runs the scripts in this checkout):
 
 ```bash
-uv run --python 3.12 --exclude-newer 2026-02-20 --with spatialdata==0.7.2 python scripts/precompute_viewer.py …
+pip install -e .
 ```
 
-Newer spatialdata releases (0.8, 0.9) name an image's pyramid levels `s0`, `s1`, …, instead of `0`, `1`, …. The app
-reads level `0` of `images/viewer_preview`, so with those versions no tile loads. Until the app reads the level name
-from the image's metadata, keep to the versions above. `build_app.py`, `serve_cors.py` and `lightbox_bridge.py` need
-only the Python standard library.
+`precompute_viewer.py` and `make_dummy_data.py` need spatialdata. Tested with spatialdata 0.9.0 and 0.8.0 (zarr
+3.4.2) and 0.7.2 (zarr 3.1.5, anndata 0.12.10; Python 3.12). spatialdata 0.8 and newer name an image's pyramid levels
+`s0`, `s1`, … instead of `0`, `1`, …; the app and the precompute read the level names from the image's multiscales
+metadata, so data written by either works. `build_app.py`, `serve_cors.py`, `lightbox_bridge.py` and
+`lightbox launch` need only the Python standard library.
+
+## Precompute: cache folder
+
+`lightbox precompute` (`precompute_viewer.py`) writes into `<samplesheet folder>/lightbox/` by default:
+
+```
+lightbox/
+├── <id>/          only what the precompute adds (viewer_* images, viewer columns, uns/qc_viewer), laid out like the
+│                  SpatialData, plus copies of the metadata files it changes; no links, no absolute paths
+├── <id>.json      state: fingerprint of the inputs, the tables and image used, version
+└── .site/         the site `lightbox launch` builds (rebuilt each launch)
+```
+
+- **Up to date** = same fingerprint (a hash of the contents of the inputs: each segmentation table's metadata, obs,
+  obsm/spatial and uns/segmentation, the metadata of its region, image and SpoQC elements), same metric ranges over
+  all sections (the bucket edges are shared, so adding a section with a wider range redoes all), same version. File
+  times and paths aren't part of it, so a copied or moved project folder stays up to date.
+- `build_app.py` lays `<id>/` over the SpatialData (from the samplesheet path) in `<site>/sdata/<id>`: folders for the
+  groups both have, links to the cache's files where it has them, links into the SpatialData for the rest. Without the
+  SpatialData, the tiles still show (only the colour layers of other obs columns and genes need it).
+- `--into-sdata --backup-dir DIR` keeps the old behaviour: add-only into the SpatialData, with a backup first;
+  `--undo` takes it out again. `build_app.py` uses such data when there is no cache entry.
+- Overrides: `--tables`, `--metrics`, `--image`, `--cache-dir`, `--force`, `--only`.
 
 ## Tests
 
