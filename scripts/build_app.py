@@ -11,7 +11,8 @@ Each section must have the viewer data of scripts/precompute_viewer.py (uns/qc_v
 (<cache>/<id>, default cache <samplesheet folder>/lightbox, precompute_viewer.py's default output) or, if not there,
 in the SpatialData itself (precompute_viewer.py --into-sdata). Sections without it are left out with a message.
 <out_dir>/sdata/<id> links to each section's cache folder (or SpatialData), the app's files are copied into <out_dir>,
-and <out_dir>/sections.json = {samplesheet, columns, ids, sections: [{id, name, path, meta: {column: value}}]}.
+and <out_dir>/sections.json = {samplesheet, columns, ids, sections: [{id, name, path, meta: {column: value}}], pending,
+precomputing, stamps} (pending: the ids left out; precomputing: lightbox launch is precomputing them).
 
 Several segmentations per object: a SpatialData precomputed with --tables (tables other than "table", e.g.
 cell_table, nucleus_table) gives one entry per (object, table), with id "<id>:<table>", sdata = <id> (the link),
@@ -99,6 +100,67 @@ def remove_link(link: Path, out: Path):
         shutil.rmtree(link)
 
 
+def stamp(cache: Path, sid, src: Path):
+    """What a section's link depends on: its cache state file (or, precomputed inside the SpatialData, its path)."""
+    f = cache / f"{sid}.json" if cache else None
+    return f.read_text() if f and f.is_file() else f"sdata:{src.resolve()}"
+
+
+def build(out: Path, sheet: Path, cache: Path = None, precomputing=False, quiet=False):
+    """Writes the site to out (see the module doc); returns (tile entries, ids left out). A rebuild keeps the links of
+    sections that haven't changed, so a page that is open keeps working while the site is rebuilt."""
+    say = (lambda *a: None) if quiet else print
+    sheet = Path(sheet).resolve()
+    cache = Path(cache).resolve() if cache else sheet.parent / "lightbox"
+    columns, rows = read_samplesheet(sheet, cache)
+    extra = [c for c in columns if c not in REQUIRED]
+    app = Path(__file__).resolve().parent.parent / "app"
+    (out / "sdata").mkdir(parents=True, exist_ok=True)
+    try:
+        before = json.loads((out / "sections.json").read_text()).get("stamps", {})
+    except (OSError, ValueError):
+        before = {}
+    sections, left_out, stamps = [], [], {}
+    for r in rows:
+        sid, src = r["id"], r["_dir"]
+        cached = in_cache(cache, sid)
+        tables = cached or precomputed(src)  # the cache first, else data precomputed inside the SpatialData
+        if not tables:
+            left_out.append(sid)
+            if not precomputing:
+                say(f"{sid} not precomputed yet: run lightbox precompute (scripts/precompute_viewer.py)")
+            continue
+        link = out / "sdata" / sid
+        stamps[sid] = stamp(cache if cached else None, sid, src)
+        if before.get(sid) != stamps[sid] or not (link.is_symlink() or link.is_dir()):
+            remove_link(link, out)
+            if cached:
+                if not src.is_dir():
+                    say(f"{sid}: SpatialData not found ({src}); only the precomputed views (no obs colours, genes)")
+                overlay(cache / sid, src, link)
+            else:
+                os.symlink(src.resolve(), link)
+        meta = {c: r.get(c, "") for c in extra}
+        if tables == ["table"]:
+            sections.append({"id": sid, "name": sid, "path": str(src.resolve()), "meta": meta})
+            continue
+        for t in tables:  # one entry per segmentation table
+            sections.append({"id": f"{sid}:{t}", "name": f"{sid} · {t}", "path": str(src.resolve()), "meta": meta,
+                             "sdata": sid, "table": t, "object": sid, "segmentation": t})
+    for f in ("index.html", "main.js", "worker.js", "bridge.js"):
+        shutil.copy(app / f, out / f)
+    # ids: every samplesheet id in order (also those left out), so decisions.csv can give each one a row.
+    # pending: the ids not shown yet; precomputing: lightbox launch is precomputing them (the page then adds them).
+    doc = {"samplesheet": str(sheet), "columns": extra, "ids": [r["id"] for r in rows], "sections": sections,
+           "pending": left_out, "precomputing": bool(precomputing and left_out), "stamps": stamps}
+    tmp = out / "sections.json.tmp"
+    tmp.write_text(json.dumps(doc, indent=1))
+    tmp.replace(out / "sections.json")  # atomic: the page never reads half a file
+    say(f"{len(sections)} tiles ({len(left_out)} sections left out) from {sheet} -> {out}/sections.json; "
+        f"metadata columns: {', '.join(extra) or 'none'}; serve {out} and open index.html")
+    return sections, left_out
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     cache = None
@@ -110,43 +172,7 @@ def main(argv=None):
         del argv[i:i + 2]
     if len(argv) != 2:
         sys.exit(__doc__)
-    out, sheet = Path(argv[0]), Path(argv[1]).resolve()
-    cache = cache or sheet.parent / "lightbox"
-    columns, rows = read_samplesheet(sheet, cache)
-    extra = [c for c in columns if c not in REQUIRED]
-    app = Path(__file__).resolve().parent.parent / "app"
-    (out / "sdata").mkdir(parents=True, exist_ok=True)
-    sections, left_out = [], []
-    for r in rows:
-        sid, src = r["id"], r["_dir"]
-        cached = in_cache(cache, sid)
-        tables = cached or precomputed(src)  # the cache first, else data precomputed inside the SpatialData
-        if not tables:
-            left_out.append(sid)
-            print(f"{sid} not precomputed yet: run lightbox precompute (scripts/precompute_viewer.py)")
-            continue
-        link = out / "sdata" / sid
-        remove_link(link, out)
-        if cached:
-            if not src.is_dir():
-                print(f"{sid}: SpatialData not found ({src}); only the precomputed views (no obs colours, genes)")
-            overlay(cache / sid, src, link)
-        else:
-            os.symlink(src.resolve(), link)
-        meta = {c: r.get(c, "") for c in extra}
-        if tables == ["table"]:
-            sections.append({"id": sid, "name": sid, "path": str(src.resolve()), "meta": meta})
-            continue
-        for t in tables:  # one entry per segmentation table
-            sections.append({"id": f"{sid}:{t}", "name": f"{sid} · {t}", "path": str(src.resolve()), "meta": meta,
-                             "sdata": sid, "table": t, "object": sid, "segmentation": t})
-    # ids: every samplesheet id in order (also those left out), so decisions.csv can give each one a row
-    doc = {"samplesheet": str(sheet), "columns": extra, "ids": [r["id"] for r in rows], "sections": sections}
-    (out / "sections.json").write_text(json.dumps(doc, indent=1))
-    for f in ("index.html", "main.js", "worker.js", "bridge.js"):
-        shutil.copy(app / f, out / f)
-    print(f"{len(sections)} tiles ({len(left_out)} sections left out) from {sheet} -> {out}/sections.json; "
-          f"metadata columns: {', '.join(extra) or 'none'}; serve {out} and open index.html")
+    build(Path(argv[0]), Path(argv[1]), cache)
 
 
 if __name__ == "__main__":

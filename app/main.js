@@ -1996,7 +1996,12 @@ async function setSortSpec(sp) {
   if (by === 'median') { await ensureCounts(sp.metric); await loadMetric(sp.metric); }
   applySort(); writeURL();
 }
+let stateCalls = 0; // setState calls in progress (the page doesn't reload during one)
 async function setState(p = {}) {
+  stateCalls++;
+  try { return await setStateNow(p); } finally { stateCalls--; }
+}
+async function setStateNow(p) {
   await startedP;
   if (!p || typeof p !== 'object') throw new Error('setState takes a view-state object (API_SPECS.md)');
   if (p.version != null && p.version !== 1) throw new Error(`view-state version ${p.version} is not supported (1)`);
@@ -2221,6 +2226,40 @@ async function start() {
     const m = S.sort.key.slice(7); ensureCounts(m).then(() => loadMetric(m)).then(() => requestSort());
   }
   writeURL();
+  await restoreAfterReload();
+  if (doc.precomputing) watchSections(list);
   schedule(() => { perf.firstTilesMs = perf.startupMs = performance.now(); });
+}
+// lightbox launch precomputes the missing sections in the background (sections.json: pending, precomputing) and adds
+// each one to sections.json when it is ready. The page then reloads itself and keeps its view state (getState ->
+// sessionStorage -> setState, and the scroll position); the agent bridge reconnects on its own after a reload.
+let pointersDown = 0;
+window.addEventListener('pointerdown', () => { pointersDown++; }, true);
+window.addEventListener('pointerup', () => { pointersDown = Math.max(0, pointersDown - 1); }, true);
+window.addEventListener('pointercancel', () => { pointersDown = 0; }, true);
+const busy = () => pointersDown > 0 || stateCalls > 0 || D.unsaved || menu.style.display === 'block'
+  || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '')
+  || [...document.querySelectorAll('#toolbar [data-pop]')].some(b => b.getAttribute('aria-expanded') === 'true');
+function watchSections(list) {
+  const ids = JSON.stringify(list.map(d => d.id));
+  const timer = setInterval(async () => {
+    let doc;
+    try { doc = await (await fetch('sections.json', { cache: 'no-store' })).json(); } catch { return; }
+    if (JSON.stringify((doc.sections || []).map(d => d.id)) !== ids) { clearInterval(timer); reloadKeepingView(); }
+    else if (!doc.precomputing) clearInterval(timer);
+  }, 3000);
+}
+function reloadKeepingView() {
+  if (busy()) { setTimeout(reloadKeepingView, 1000); return; } // not while the user drags, types or has a menu open
+  try { sessionStorage.setItem('lb-reload', JSON.stringify({ state: getState({ computed: false }), y: cam.y })); } catch { /* private mode */ }
+  location.reload();
+}
+async function restoreAfterReload() {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem('lb-reload') || 'null'); sessionStorage.removeItem('lb-reload'); } catch { return; }
+  if (!saved) return;
+  const { first_visible, ...view } = saved.state.view || {}; // the scroll position is restored as it was instead
+  try { await setState({ ...saved.state, view }); } catch (err) { console.warn('view state not restored:', err.message); }
+  layout(); cam.y = saved.y ?? -TOP; clampScroll(); schedule();
 }
 start().catch(err => { $('status').textContent = `Could not load: ${err.message}`; console.error(err); });

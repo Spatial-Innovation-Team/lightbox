@@ -19,10 +19,11 @@ How it works (API_SPECS.md, "Agent access"):
     and keeps it in sessionStorage. Several tabs are told apart by their tab id.
   - The page enforces the access levels (Read / Read + View / Read + View + Annotate; Read + View by default); the user
     changes the level, undoes the agent's last action or disconnects with the plug icon in the top bar.
-  - With a samplesheet of local paths, `open` builds the site (scripts/build_app.py) in a temporary folder and serves it
-    with scripts/serve_cors.py on a free 127.0.0.1 port (decisions.csv is written next to the samplesheet, as always).
-  - State: ~/.lightbox/bridge.json (port, pid, control and page tokens; mode 0600). Nothing else is written outside the
-    repo except the temporary site folders. LIGHTBOX_HOME=<dir> moves the state file (tests).
+  - With a samplesheet of local paths, `open` runs scripts/launch.py (as lightbox launch) on a free 127.0.0.1 port: the
+    precomputed sections at once, the missing ones precomputed in the background and added to the page when ready
+    (site and precompute in the cache folder next to the samplesheet; decisions.csv next to the samplesheet, as always).
+  - State: ~/.lightbox/bridge.json (port, pid, control and page tokens; mode 0600), and the launch logs in the temporary
+    folder (lightbox-launch-*.log). LIGHTBOX_HOME=<dir> moves the state file (tests).
   - Staying connected: fixed port 47823 (LIGHTBOX_BRIDGE_PORT), tokens kept across helper restarts (only `stop` forgets
     them), heartbeats both ways, and the page reconnects on its own.
 """
@@ -48,7 +49,8 @@ TAB = {"tab": dict(S, description="tab id from list_tabs; default: the most rece
 TOOLS = [
     dict(name="open_lightbox", cli="open", level="bridge", pos="target",
          description="Open Lightbox in the user's browser and connect to it. target = a samplesheet CSV (local paths; the "
-                     "site is built and served on localhost) or the URL of a running Lightbox (e.g. a cluster server through "
+                     "site is served on localhost: the precomputed sections at once, the missing ones are precomputed in "
+                     "the background and appear in the page when ready, see 'pending' in the result) or the URL of a running Lightbox (e.g. a cluster server through "
                      "an SSH tunnel; a URL the user pasted opens that view, with its sort / group / tiles per row, in a new "
                      "tab). Waits until the page has connected (the page asks nothing; the user can change the "
                      "access level with the plug icon). Returns the tab id.",
@@ -562,22 +564,23 @@ class Helper:
         srv = self.servers.get(key)
         if srv and srv["proc"].poll() is None:
             return srv["url"]
-        site = Path(tempfile.gettempdir()) / "lightbox-sites" / hashlib.sha1(key.encode()).hexdigest()[:12]
-        out = subprocess.run([sys.executable, str(SCRIPTS / "build_app.py"), str(site), key], capture_output=True, text=True)
-        if out.returncode != 0:
-            raise ValueError(f"build_app.py failed: {(out.stderr or out.stdout).strip()[-800:]}")
         port = free_port()
-        proc = subprocess.Popen([sys.executable, str(SCRIPTS / "serve_cors.py"), str(site), str(port)],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        log = Path(tempfile.gettempdir()) / f"lightbox-launch-{hashlib.sha1(key.encode()).hexdigest()[:12]}.log"
+        with open(log, "w") as f:
+            proc = subprocess.Popen([sys.executable, str(SCRIPTS / "launch.py"), key, "--port", str(port), "--no-browser"],
+                                    stdout=f, stderr=subprocess.STDOUT, start_new_session=True)
+        site = sheet.parent / "lightbox" / ".site"
         url = f"http://127.0.0.1:{port}/index.html"
-        for _ in range(50):
+        for _ in range(300):
+            if proc.poll() is not None:
+                raise ValueError(f"lightbox launch failed: {log.read_text().strip()[-800:]}")
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{port}/sections.json", timeout=1).read()
                 break
             except OSError:
                 time.sleep(0.1)
         self.servers[key] = {"port": port, "proc": proc, "site": str(site), "url": url}
-        self.log(f"serving {sheet} from {site} on 127.0.0.1:{port}")
+        self.log(f"serving {sheet} from {site} on 127.0.0.1:{port} (log {log})")
         self.save()
         return url
 
@@ -595,6 +598,11 @@ class Helper:
                          "and Firefox, but Safari blocks it (API_SPECS.md)")
         else:
             url = self.serve_samplesheet(target)
+            try:
+                doc = json.loads(urllib.request.urlopen(url.replace("index.html", "sections.json"), timeout=5).read())
+                pending = doc.get("pending") or []
+            except (OSError, ValueError):
+                pending = []
         tid = secrets.token_hex(4)
         if view is not None:
             with self.lock:
@@ -612,6 +620,9 @@ class Helper:
             else:
                 webbrowser.get(browser).open(full)
         res = {"tab": tid, "url": url, "browser": browser or "default"}
+        if not str(target).startswith(("http://", "https://")) and pending:
+            res["pending"] = {"sections": pending, "note": "not precomputed yet: being precomputed now; they appear in "
+                              "the page when ready (about 20 s to 1 min each)"}
         if browser == "none":
             res["open_this"] = full   # for browser automation: the URL with the bridge parameters
             if not wait:

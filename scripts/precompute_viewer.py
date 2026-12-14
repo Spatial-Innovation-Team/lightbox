@@ -842,15 +842,19 @@ def run_inplace(sid, src: Path, tables, stats, args):
     return "written"
 
 
-def read_sections(inputs):
+def read_sections(inputs, cache_dir=None):
     """(samplesheet or None, [(id, SpatialData path)]) from one samplesheet CSV (build_app.py's format: columns id and
-    path, paths relative to its folder) or from SpatialData folders (id = folder name)."""
+    path, paths relative to its folder) or from SpatialData folders (id = folder name). Sections whose SpatialData
+    isn't there but that are in the cache (a shared project folder) are left out, with a message."""
     if len(inputs) == 1 and inputs[0].suffix.lower() == ".csv":
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from build_app import read_samplesheet
         sheet = inputs[0].resolve()
-        _, rows = read_samplesheet(sheet)
-        return sheet, [(r["id"], r["_dir"].resolve()) for r in rows]
+        _, rows = read_samplesheet(sheet, (cache_dir or sheet.parent / "lightbox").resolve())
+        for r in rows:
+            if not r["_dir"].is_dir():
+                log(f"{r['id']}: SpatialData not found ({r['_dir']}); kept as it is in the cache")
+        return sheet, [(r["id"], r["_dir"].resolve()) for r in rows if r["_dir"].is_dir()]
     return None, [(s.name, s.resolve() if not s.is_symlink() else s) for s in inputs]
 
 
@@ -867,7 +871,8 @@ def main(argv=None):
     p.add_argument("--only", nargs="*", help="write only these sections (by id); the stats use all")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--preview-png", help="also save each preview as a PNG here")
-    p.add_argument("--stats", help="cache the global stats in this JSON (reused if it exists)")
+    p.add_argument("--stats", help="cache the global stats in this JSON (reused if it exists); the cache folder "
+                   "always gets a copy, stats.json, which lightbox launch reuses for the sections it adds")
     p.add_argument("--undo", nargs="*", help="undo this script's additions in these sections (--into-sdata data)")
     p.add_argument("--layers", action="store_true",
                    help="sections written before the 128² layers: replace viewer_preview, add viewer_spoqc_maps/masks")
@@ -877,7 +882,7 @@ def main(argv=None):
     p.add_argument("--image", help="the image element for the DAPI preview (default: morphology_focus, a DAPI channel, …)")
     args = p.parse_args(argv)
     IMAGE = args.image
-    sheet, sections = read_sections(args.inputs)
+    sheet, sections = read_sections(args.inputs, args.cache_dir)
     if args.layers or args.undo is not None:
         if not args.backup_dir:
             sys.exit("--layers and --undo need --backup-dir")
@@ -917,6 +922,8 @@ def main(argv=None):
             stats = {c: s for c, s in stats.items() if c in args.metrics}
         if args.stats:
             Path(args.stats).write_text(json.dumps(stats, indent=1))
+    if cache and not args.dry_run:
+        (cache / "stats.json").write_text(json.dumps(stats, indent=1))  # the metric ranges of this cache
     log(f"{len(stats)} metrics over {len(sections)} sections" + (f"; cache {cache}" if cache else "; into the SpatialData"))
     for c, s in sorted(stats.items()):
         print(f"  {c:40s} {metric_scale(c, s['min'], s['max']):6s} [{s['min']:.4g}, {s['max']:.4g}] in {s['sections']} sections")
