@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lightbox"
+dynamic = ["version"]
+description = "Look at many spatial-omics sections (SpatialData) at once and decide which to keep"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+  "spatialdata>=0.8",   # also reads data written by 0.7 (image levels "0" or "s0")
+  "zarr>=3",
+  "anndata",
+  "numpy",
+]
+
+[project.optional-dependencies]
+preview = ["pillow"]  # precompute --preview-png
+
+[project.scripts]
+lightbox = "lightbox.cli:main"
+
+[project.urls]
+Repository = "https://github.com/Spatial-Innovation-Team/lightbox"
+
+[tool.setuptools]
+# The package is laid over the repository as it is: lightbox/ (the CLI), scripts/ -> lightbox.scripts,
+# app/ -> lightbox.app (the viewer's files, copied into each site).
+packages = ["lightbox", "lightbox.scripts", "lightbox.app"]
+
+[tool.setuptools.package-dir]
+"lightbox" = "lightbox"
+"lightbox.scripts" = "scripts"
+"lightbox.app" = "app"
+
+[tool.setuptools.package-data]
+"lightbox.app" = ["*.html", "*.js"]
+
+[tool.setuptools.dynamic]
+version = { attr = "lightbox.__version__" }

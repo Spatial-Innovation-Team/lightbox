@@ -199,7 +199,8 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
-if __name__ == "__main__":
+def main(argv=None, ready=None):
+    """ready(url): called once the server listens (lightbox launch opens the browser there)."""
     ap = argparse.ArgumentParser()
     ap.add_argument("dir")
     ap.add_argument("port", nargs="?", type=int, default=8791)
@@ -207,12 +208,15 @@ if __name__ == "__main__":
                     help="address to listen on (0.0.0.0 = all interfaces; any address but 127.0.0.1/localhost needs the token)")
     ap.add_argument("--token", help="the token for --host other than 127.0.0.1 (default: $LIGHTBOX_TOKEN, else a random one); "
                     "on a shared machine prefer LIGHTBOX_TOKEN: other users can see a process's arguments")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.host not in LOCAL_HOSTS:
         Handler.token = args.token or os.environ.get("LIGHTBOX_TOKEN") or secrets.token_urlsafe(24)
         if not TOKEN_RE.match(Handler.token):
             raise SystemExit("the token must be at least 16 characters from A-Z a-z 0-9 _ -")
-    server = ThreadingHTTPServer((args.host, args.port), partial(Handler, directory=args.dir))
+    try:
+        server = ThreadingHTTPServer((args.host, args.port), partial(Handler, directory=args.dir))
+    except OSError as err:
+        raise SystemExit(f"can't listen on {args.host}:{args.port} ({err.strerror}); pick another port (--port)")
     print(f"Serving {args.dir} on {args.host}:{args.port}", flush=True)
     if Handler.token:
         root, names = Path(args.dir), ("index.html", "viewer.html")
@@ -221,4 +225,13 @@ if __name__ == "__main__":
         print("Every request needs the token. Open (through the SSH tunnel; with another local port, change it):", flush=True)
         for page in pages:
             print(f"  http://localhost:{args.port}/{page}#lb-token={Handler.token}", flush=True)
-    server.serve_forever()
+    if ready:
+        ready(f"http://localhost:{args.port}/index.html")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("stopped", flush=True)
+
+
+if __name__ == "__main__":
+    main()
