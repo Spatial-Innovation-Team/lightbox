@@ -1,14 +1,16 @@
 """Install the WebGL viewer (app/) next to the sections of a samplesheet, with a sections.json generated from it.
 
-usage: build_app.py <out_dir> <samplesheet.csv>
+usage: build_app.py <out_dir> <samplesheet.csv> [--cache-dir DIR]
 
 The samplesheet is a CSV with two required columns:
   id    unique name of the section; used everywhere (tiles, view state, annotations) and as the link name
   path  the section's SpatialData folder (absolute, or relative to the samplesheet's folder)
 Any other columns are optional metadata of the section, kept as they are (strings) and shown in the app.
 
-Each section must have the viewer data of scripts/precompute_viewer.py (uns/qc_viewer); sections without it are left
-out with a message. <out_dir>/sdata/<id> links to each section's folder, the app's files are copied into <out_dir>,
+Each section must have the viewer data of scripts/precompute_viewer.py (uns/qc_viewer): in the cache folder
+(<cache>/<id>, default cache <samplesheet folder>/lightbox, precompute_viewer.py's default output) or, if not there,
+in the SpatialData itself (precompute_viewer.py --into-sdata). Sections without it are left out with a message.
+<out_dir>/sdata/<id> links to each section's cache folder (or SpatialData), the app's files are copied into <out_dir>,
 and <out_dir>/sections.json = {samplesheet, columns, ids, sections: [{id, name, path, meta: {column: value}}]}.
 
 Several segmentations per object: a SpatialData precomputed with --tables (tables other than "table", e.g.
@@ -26,7 +28,7 @@ def fail(msg):
     sys.exit(f"samplesheet error: {msg}")
 
 
-def read_samplesheet(sheet: Path):
+def read_samplesheet(sheet: Path, cache: Path = None):
     if not sheet.is_file():
         fail(f"{sheet} not found")
     with open(sheet, newline="", encoding="utf-8-sig") as f:
@@ -52,7 +54,7 @@ def read_samplesheet(sheet: Path):
         p = Path(path) if Path(path).is_absolute() else sheet.parent / path
         if not path:
             errors.append(f"line {line}: empty path")
-        elif not p.is_dir():
+        elif not p.is_dir() and not (cache and sid and in_cache(cache, sid)):
             errors.append(f"line {line}: path of {sid!r} doesn't exist or isn't a folder: {path}")
         r["_dir"] = p
     if not rows:
@@ -62,34 +64,81 @@ def read_samplesheet(sheet: Path):
     return columns, rows
 
 
-def main():
-    if len(sys.argv) != 3:
+def precomputed(p: Path):
+    return sorted(z.parents[2].name for z in (p / "tables").glob("*/uns/qc_viewer/zarr.json"))
+
+
+def in_cache(cache: Path, sid):
+    """The segmentation tables of a complete cache entry (<cache>/<sid> and its state file <sid>.json), else []."""
+    return precomputed(cache / sid) if (cache / f"{sid}.json").is_file() else []
+
+
+def overlay(cached: Path, src: Path, dst: Path):
+    """dst = the cache entry laid over the SpatialData: a folder per group both have, a symlink to the cache's file or
+    folder where the cache has one, else a symlink into the SpatialData."""
+    dst.mkdir(parents=True)
+    names = {c.name for c in cached.iterdir()} | ({c.name for c in src.iterdir()} if src.is_dir() else set())
+    for n in sorted(names):
+        c, s = cached / n, src / n
+        if c.is_dir() and s.is_dir() and not c.is_symlink():
+            overlay(c, s, dst / n)
+        elif c.exists():
+            os.symlink(c.resolve(), dst / n)
+        else:
+            os.symlink(s.resolve(), dst / n)
+
+
+def remove_link(link: Path, out: Path):
+    """Removes sdata/<id> of an earlier build: a symlink, or an overlay folder (of folders and symlinks only)."""
+    if link.is_symlink():
+        link.unlink()
+    elif link.is_dir():
+        for root, dirs, files in os.walk(link):
+            if any(not (Path(root) / f).is_symlink() for f in files):
+                fail(f"{link} has files that aren't links; not removed")
+        shutil.rmtree(link)
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    cache = None
+    if "--cache-dir" in argv:
+        i = argv.index("--cache-dir")
+        if i + 1 >= len(argv):
+            sys.exit(__doc__)
+        cache = Path(argv[i + 1]).resolve()
+        del argv[i:i + 2]
+    if len(argv) != 2:
         sys.exit(__doc__)
-    out, sheet = Path(sys.argv[1]), Path(sys.argv[2]).resolve()
-    columns, rows = read_samplesheet(sheet)
+    out, sheet = Path(argv[0]), Path(argv[1]).resolve()
+    cache = cache or sheet.parent / "lightbox"
+    columns, rows = read_samplesheet(sheet, cache)
     extra = [c for c in columns if c not in REQUIRED]
     app = Path(__file__).resolve().parent.parent / "app"
     (out / "sdata").mkdir(parents=True, exist_ok=True)
     sections, left_out = [], []
     for r in rows:
-        sid, p = r["id"], r["_dir"]
-        tables = sorted(z.parents[2].name for z in (p / "tables").glob("*/uns/qc_viewer/zarr.json"))
+        sid, src = r["id"], r["_dir"]
+        cached = in_cache(cache, sid)
+        tables = cached or precomputed(src)  # the cache first, else data precomputed inside the SpatialData
         if not tables:
             left_out.append(sid)
-            print(f"left out {sid}: no uns/qc_viewer in {p} (run scripts/precompute_viewer.py)")
+            print(f"{sid} not precomputed yet: run lightbox precompute (scripts/precompute_viewer.py)")
             continue
         link = out / "sdata" / sid
-        if link.is_symlink() or link.exists():
-            if link.resolve() != p.resolve():
-                fail(f"{link} already links to {link.resolve()}, not to {p.resolve()}; remove the link or rename the id")
+        remove_link(link, out)
+        if cached:
+            if not src.is_dir():
+                print(f"{sid}: SpatialData not found ({src}); only the precomputed views (no obs colours, genes)")
+            overlay(cache / sid, src, link)
         else:
-            os.symlink(p.resolve(), link)
+            os.symlink(src.resolve(), link)
         meta = {c: r.get(c, "") for c in extra}
         if tables == ["table"]:
-            sections.append({"id": sid, "name": sid, "path": str(p.resolve()), "meta": meta})
+            sections.append({"id": sid, "name": sid, "path": str(src.resolve()), "meta": meta})
             continue
         for t in tables:  # one entry per segmentation table
-            sections.append({"id": f"{sid}:{t}", "name": f"{sid} · {t}", "path": str(p.resolve()), "meta": meta,
+            sections.append({"id": f"{sid}:{t}", "name": f"{sid} · {t}", "path": str(src.resolve()), "meta": meta,
                              "sdata": sid, "table": t, "object": sid, "segmentation": t})
     # ids: every samplesheet id in order (also those left out), so decisions.csv can give each one a row
     doc = {"samplesheet": str(sheet), "columns": extra, "ids": [r["id"] for r in rows], "sections": sections}

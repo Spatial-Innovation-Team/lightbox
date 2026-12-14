@@ -1,15 +1,26 @@
-"""Precompute what the WebGL viewer (app/) needs, into each section's SpatialData (add-only).
+"""Precompute what the WebGL viewer (app/) needs (`lightbox precompute`).
 
 usage:
-  precompute_viewer.py SDATA [SDATA ...] --backup-dir DIR [--only NAME ...] [--dry-run] [--preview-png DIR]
-                       [--tables TABLE ...]
+  precompute_viewer.py SAMPLESHEET.csv [--cache-dir DIR] [--force] [--only ID ...] [--dry-run]
+                       [--tables TABLE ...] [--metrics COLUMN ...] [--image NAME]
+  precompute_viewer.py SAMPLESHEET.csv | SDATA [SDATA ...] --into-sdata --backup-dir DIR
 
---tables (default: table): one table per segmentation (e.g. cell_table nucleus_table); a section may have only some
-of them. Everything below is done per
-table (tables/<TABLE>/obs, tables/<TABLE>/uns/qc_viewer); the bucket edges are shared over all tables of all sections,
-so their histograms are comparable, and the tables of one section share one grid extent (over all their centroids)
-and one set of 128² layers. The summary also names the table, its region and, if the table has
-uns["segmentation"] = {name, synthetic, description}, that.
+Default output: a cache folder next to the samplesheet (<samplesheet folder>/lightbox/<id>/ and <id>.json), never the
+SpatialData; sections whose cache is up to date are skipped (see "cache folder" below and docs/DEVELOPMENT.md).
+--into-sdata writes into each SpatialData instead (add-only, backup first; --undo takes it out again).
+
+Found by itself (the flags override):
+  segmentations  every table whose region is a shapes or labels element and that has obsm/spatial; one tile each,
+                 named after the table without "_table" (--tables)
+  QC metrics     numeric obs columns (see "Metrics" below) (--metrics: only these)
+  preview image  morphology_focus, else morphology_mip, else the first image with a channel named DAPI, else the
+                 first image; the DAPI channel (by name, else channel 0) (--image)
+  SpoQC          images/spoqc_maps and labels/spoqc_mask*, if present
+
+Everything below is done per table (tables/<TABLE>/obs, tables/<TABLE>/uns/qc_viewer); the bucket edges are shared
+over all tables of all sections, so their histograms are comparable, and the tables of one section share one grid
+extent (over all their centroids) and one set of 128² layers. The summary also names the table, its region and, if
+the table has uns["segmentation"] = {name, synthetic, description}, that.
 
 Pass 1 (read-only, over ALL given sections): the global min/max of every numeric QC metric, so the bucket edges
 are identical in every section. Pass 2 (per section, or only the --only sections):
@@ -44,11 +55,16 @@ zarr.json and uns/qc_viewer/zarr.json first, rolls back on failure, checks that 
 never deleted) and restores the two metadata files from that backup; only if the section is exactly in the state
 this script left it in.
 """
-import argparse, datetime, hashlib, json, os, re, shutil, sys
+import argparse, collections, datetime, hashlib, json, os, re, shutil, sys
 from pathlib import Path
+
+import warnings
 
 import numpy as np
 import zarr
+
+for _m in ("zarr", "spatialdata", "anndata", "dask", "xarray_schema"):  # library notices, not about this run
+    warnings.filterwarnings("ignore", module=_m)
 
 VERSION = 1
 N_BUCKETS, MISSING, GRID = 1000, 65535, 1024
@@ -135,14 +151,38 @@ def ngff_matrix(cts, axes=("x", "y")):
     return m
 
 
+IMAGE = None  # --image: the image element for the DAPI preview (default: auto, see image_element)
+
+
+def channel_names(sd: Path, name, kind="images"):
+    """Channel labels from the image's omero metadata (spatialdata writes its c_coords there); [] if none."""
+    try:
+        a = json.loads((sd / kind / name / "zarr.json").read_text())["attributes"]
+        return [str(c.get("label", "")) for c in a.get("ome", a).get("omero", {}).get("channels", [])]
+    except (FileNotFoundError, KeyError):
+        return []
+
+
 def image_element(sd: Path):
+    """The image for the DAPI preview: --image if given, else morphology_focus, morphology_mip, the first image with a
+    channel named DAPI, the first other image (viewer_* and spoqc_maps never)."""
+    if IMAGE:
+        if not (sd / "images" / IMAGE / "zarr.json").exists():
+            raise RuntimeError(f"no image element {IMAGE!r}")
+        return IMAGE
     for name in ("morphology_focus", "morphology_mip"):
         if (sd / "images" / name / "zarr.json").exists():
             return name
-    names = sorted(p.name for p in (sd / "images").iterdir() if (p / "zarr.json").exists() and p.name != "viewer_preview")
+    names = sorted(p.name for p in (sd / "images").iterdir() if (p / "zarr.json").exists()
+                   and not p.name.startswith("viewer_") and p.name != "spoqc_maps") if (sd / "images").exists() else []
     if not names:
         raise RuntimeError("no image element")
-    return names[0]
+    return next((n for n in names if any(c.upper() == "DAPI" for c in channel_names(sd, n))), names[0])
+
+
+def dapi_channel(sd: Path, img):
+    """Index of the channel named DAPI (any case), else 0."""
+    return next((i for i, c in enumerate(channel_names(sd, img)) if c.upper() == "DAPI"), 0)
 
 
 def image_to_global(sd: Path, name, kind="images"):
@@ -162,6 +202,23 @@ def level0_path(sd: Path, name, kind="images"):
         return "0"
 
 
+def detect_tables(sd: Path):
+    """The segmentations of a section: every table whose region is a shapes or labels element of this SpatialData and
+    that has cell centroids (obsm/spatial). The tile label is the table name without "_table" (in the app)."""
+    out = []
+    for z in sorted((sd / "tables").glob("*/zarr.json")) if (sd / "tables").exists() else []:
+        name = z.parent.name
+        region = json.loads(z.read_text()).get("attributes", {}).get("region")
+        region = region[0] if isinstance(region, list) and region else region
+        if not isinstance(region, str) or not any((sd / k / region / "zarr.json").exists() for k in ("shapes", "labels")):
+            continue
+        if not (sd / "tables" / name / "obsm" / "spatial" / "zarr.json").exists():
+            log(f"{sd.name}: table {name} annotates {region} but has no obsm/spatial (cell centroids); skipped")
+            continue
+        out.append(name)
+    return out
+
+
 def table_region(sd: Path):
     tattrs = json.loads((sd / f"{TBL}/zarr.json").read_text())["attributes"]
     return tattrs["region"][0] if isinstance(tattrs["region"], list) else tattrs["region"]
@@ -171,9 +228,12 @@ def centroids_px(sd: Path, img):
     """Cell centroids in the image's pixel space (level 0): obsm/spatial in the table's region element's space ->
     global (that element's transform) -> image pixels (inverse of the image's transform)."""
     region = table_region(sd)
-    sattrs = json.loads((sd / "shapes" / region / "zarr.json").read_text())["attributes"]
-    gl = [t for t in sattrs.get("coordinateTransformations", []) if t.get("output", {}).get("name") == "global"]
-    to_global = ngff_matrix(gl[:1])
+    if (sd / "shapes" / region / "zarr.json").exists():
+        sattrs = json.loads((sd / "shapes" / region / "zarr.json").read_text())["attributes"]
+        gl = [t for t in sattrs.get("coordinateTransformations", []) if t.get("output", {}).get("name") == "global"]
+        to_global = ngff_matrix(gl[:1])
+    else:  # a labels element: obsm/spatial is in its pixel space (level 0)
+        to_global = image_to_global(sd, region, "labels")
     m = np.linalg.inv(image_to_global(sd, img)) @ to_global
     xy = zarr.open_array(sd / f"{TBL}/obsm/spatial", mode="r")[:].astype(np.float64)
     # obsm["spatial"] is in µm (Xenium), so one image pixel is 1 / (the linear scale of m) µm.
@@ -232,7 +292,7 @@ LAYER = 128
 MAP_CHANNELS = ["hqpr", "hqtr", "hqcr"]  # spoqc_maps channel order (hqpr_<staining>, hqtr, hqcr)
 
 
-def grid_sums(sd: Path, kind, name, img, extent, reduce):
+def grid_sums(sd: Path, kind, name, img, extent, reduce, channels=None):
     """Per channel, per 128² pixel: (sum, weight) of the source pixels whose centres fall in it. The source level is
     the coarsest with <= half a 128² pixel per source pixel (else the finest). reduce: 'mean' (all pixels), 'valid'
     (pixels != 255), 'share' (value > 0 counts as 1)."""
@@ -256,6 +316,8 @@ def grid_sums(sd: Path, kind, name, img, extent, reduce):
     ix0, ix1 = max(0, int(np.ceil((x0 - tx) / sx - 0.5))), min(W, int(np.floor((x1 - tx) / sx - 0.5)) + 1)
     iy0, iy1 = max(0, int(np.ceil((y0 - ty) / sy - 0.5))), min(H, int(np.floor((y1 - ty) / sy - 0.5)) + 1)
     nc = arr.shape[0] if arr.ndim == 3 else 1
+    chans = list(range(nc)) if channels is None else list(channels)  # output channel k = source channel chans[k]
+    nc = len(chans)
     acc = np.zeros((nc, LAYER, LAYER)); wgt = np.zeros((nc, LAYER, LAYER))
     if ix1 <= ix0 or iy1 <= iy0:
         return acc, wgt, path
@@ -263,8 +325,8 @@ def grid_sums(sd: Path, kind, name, img, extent, reduce):
     gy = np.clip(np.floor(((np.arange(iy0, iy1) + 0.5) * sy + ty - y0) / side * LAYER).astype(int), 0, LAYER - 1)
     cx = np.flatnonzero(np.r_[True, np.diff(gx) > 0]); cy = np.flatnonzero(np.r_[True, np.diff(gy) > 0])
     block = np.ix_(gy[cy], gx[cx])
-    for c in range(nc):
-        src = np.asarray(arr[c, iy0:iy1, ix0:ix1] if arr.ndim == 3 else arr[iy0:iy1, ix0:ix1])
+    for c, sc in enumerate(chans):
+        src = np.asarray(arr[sc, iy0:iy1, ix0:ix1] if arr.ndim == 3 else arr[iy0:iy1, ix0:ix1])
         if reduce == "valid":
             w = (src != 255).astype(np.float64); v = np.where(src != 255, src, 0).astype(np.float64)
         elif reduce == "share":
@@ -277,8 +339,9 @@ def grid_sums(sd: Path, kind, name, img, extent, reduce):
 
 
 def dapi_layer(sd, img, extent):
-    """DAPI (channel 0 of the morphology image): mean per 128² pixel, contrast 0.5-99.5 % of the non-empty pixels."""
-    acc, wgt, path = grid_sums(sd, "images", img, img, extent, "mean")
+    """DAPI (the channel named DAPI, else channel 0, of the preview image): mean per 128² pixel, contrast 0.5-99.5 % of
+    the non-empty pixels."""
+    acc, wgt, path = grid_sums(sd, "images", img, img, extent, "mean", channels=[dapi_channel(sd, img)])
     mean = acc[0] / np.maximum(wgt[0], 1)
     nz = mean[mean > 0]
     lo, hi = (np.percentile(nz, [0.5, 99.5]) if nz.size else (0, 1))
@@ -309,7 +372,7 @@ def masks_layer(sd, img, extent, names):
 def grid_layers(sd: Path, img, extent):
     """All 128² layers of a section: {element name: (array (c,128,128) uint8, channel names, summary entry)}."""
     dapi, lvl = dapi_layer(sd, img, extent)
-    layers = {"viewer_preview": (dapi, ["dapi"], {"source": f"images/{img} channel 0 (level {lvl})",
+    layers = {"viewer_preview": (dapi, ["dapi"], {"source": f"images/{img} channel {dapi_channel(sd, img)} (level {lvl})",
                                                  "values": "DAPI mean, contrast 0.5-99.5 %, 0-255"})}
     if (sd / "images/spoqc_maps/zarr.json").exists():
         maps, lvl = maps_layer(sd, img, extent)
@@ -402,10 +465,11 @@ def write_array(group, name, data, attrs):
     a.attrs.update(attrs)
 
 
-def process(sd: Path, stats, args, extent=None, layer_entry=None):
+def process(sd: Path, stats, args, extent=None, layer_entry=None, name=None):
     """One table of a section. extent: the grid extent shared by all tables of the section (default: from this
     table's centroids). layer_entry: the 128² layers were already written for an earlier table of this section; they
     are shared, not written again. Returns the summary's layers entry."""
+    name = name or sd.name
     order, cands = numeric_candidates(sd)
     img = image_element(sd)
     xy, um_per_px = centroids_px(sd, img)
@@ -428,13 +492,13 @@ def process(sd: Path, stats, args, extent=None, layer_entry=None):
     layers = grid_layers(sd, img, extent) if layer_entry is None else {}
     n = len(keys)
     pix = np.bincount(keys >> 6, minlength=LAYER * LAYER)
-    log(f"{sd.name} {TNAME}: {n} cells, {um_per_px:.4f} µm/px, image {img}, layers {list(layers)}, extent "
+    log(f"{name} {TNAME}: {n} cells, {um_per_px:.4f} µm/px, image {img}, layers {list(layers)}, extent "
         f"{[round(v) for v in extent]}, {len(metrics)} metrics, occupied 128² pixels {int((pix > 0).sum())}, "
         f"max cells per 128² pixel {int(pix.max())}")
     if args.preview_png and layers:
         from PIL import Image
         Path(args.preview_png).mkdir(parents=True, exist_ok=True)
-        Image.fromarray(layers["viewer_preview"][0][0]).save(Path(args.preview_png) / f"{sd.name}.png")
+        Image.fromarray(layers["viewer_preview"][0][0]).save(Path(args.preview_png) / f"{name}.png")
     if args.dry_run:
         for c, m in list(metrics.items())[:80]:
             print(f"    {c:40s} {m['scale']:6s} [{m['min']:.4g}, {m['max']:.4g}] missing {m['n_missing']}")
@@ -450,7 +514,7 @@ def process(sd: Path, stats, args, extent=None, layer_entry=None):
     if (sd / f"{TBL}/uns/qc_viewer").exists() or any((sd / "images" / l).exists() for l in layers):
         raise RuntimeError("uns/qc_viewer or a viewer_* image already exists")
     before = manifest(sd)
-    dest = backup(sd, Path(args.backup_dir) / sd.name / (datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    dest = backup(sd, Path(args.backup_dir) / name / (datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
                                                        + ("" if TNAME == "table" else f"-{TNAME}")))
     log(f"  backup in {dest}")
     added = [f"{TBL}/obs/{c}" for c in new_cols] + [f"{TBL}/uns/qc_viewer"] + [f"images/{l}" for l in layers]
@@ -613,71 +677,264 @@ def verify(sd: Path, before, new_cols):
         f"metrics, other files unchanged ({len(before)} checked)")
 
 
-def main():
+# ---- cache folder (default) -------------------------------------------------------------------------------
+# <cache>/<id>/ holds only what this script adds to a section, laid out like the SpatialData (tables/<t>/obs/
+# viewer_cell_key, .../<metric>__bucket, tables/<t>/uns/qc_viewer, images/viewer_*) plus copies of the metadata files it
+# changes (zarr.json of the root, images, tables, tables/<t>, its obs and uns). No symlinks and no absolute paths, so
+# the project folder (samplesheet + cache) can be moved or copied as a whole. build_app.py lays the cache over the
+# SpatialData (found through the samplesheet) when it builds the site.
+#
+# How: a temporary overlay (<id>.tmp: real folders for the groups that change, symlinks for everything else) gets the
+# usual add-only writing; then the symlinks are removed and it is renamed to <id>. The SpatialData's own files are
+# checked to be unchanged before and after.
+OVERLAY_REAL = lambda tables: [".", "images", "tables", *[f"tables/{t}{s}" for t in tables for s in ("", "/obs", "/uns")]]
+
+
+def make_overlay(src: Path, dst: Path, tables):
+    real = OVERLAY_REAL(tables)
+    for rel in real:
+        d = dst / rel
+        d.mkdir(parents=True, exist_ok=False)
+        if not (src / rel).exists():  # no images / no uns: an empty group
+            zarr.open_group(d, mode="w")
+            continue
+        for c in sorted((src / rel).iterdir()):
+            r = str(Path(rel) / c.name).removeprefix("./")
+            if c.name == "zarr.json":
+                shutil.copy2(c, d / c.name)
+            elif r not in real:
+                os.symlink(c.resolve(), d / c.name)
+
+
+def strip_overlay(dst: Path):
+    """Removes the overlay's symlinks: what stays is this script's output and the copied metadata."""
+    for root, dirs, files in os.walk(dst):
+        for n in dirs + files:
+            if (Path(root) / n).is_symlink():
+                (Path(root) / n).unlink()
+
+
+def fingerprint(src: Path, tables, img):
+    """Changes when an input of the precompute changes; from the contents only (no paths, no file times), so it
+    survives copying the data or the project folder. Inputs: per segmentation table its metadata, obs (all columns),
+    obsm/spatial and uns/segmentation, and the metadata of its region element; the metadata of the preview image and
+    of the SpoQC maps and masks; this script's version and the chosen tables and image."""
+    h = hashlib.sha1(f"{VERSION}:{img}:{','.join(tables)}".encode())
+    def add(rel):
+        p = src / rel
+        files = [p] if p.is_file() else sorted(Path(r) / f for r, _, fs in os.walk(p, followlinks=True) for f in fs) \
+            if p.exists() else []
+        for f in files:
+            h.update(str(f.relative_to(src)).encode()); h.update(f.read_bytes())
+    for t in tables:
+        use_table(t)
+        for rel in (f"tables/{t}/zarr.json", f"tables/{t}/obs", f"tables/{t}/obsm/spatial", f"tables/{t}/uns/segmentation"):
+            add(rel)
+        region = table_region(src)
+        add(f"shapes/{region}/zarr.json"); add(f"labels/{region}/zarr.json")
+    add(f"images/{img}/zarr.json"); add("images/spoqc_maps/zarr.json")
+    for m in mask_names(src):
+        add(f"labels/{m}/zarr.json")
+    return h.hexdigest()
+
+
+def stats_hash(stats):
+    return hashlib.sha1(json.dumps(stats, sort_keys=True).encode()).hexdigest()
+
+
+def safe_rmtree(path: Path, inside: Path):
+    """Removes a folder of the cache (rmtree never follows symlinks: they are unlinked, their targets stay)."""
+    path, inside = Path(path), Path(inside).resolve()
+    if path.is_symlink() or inside not in path.resolve().parents:
+        raise RuntimeError(f"refusing to remove {path}")
+    shutil.rmtree(path)
+
+
+def cache_state(cache: Path, sid):
+    """The state of <cache>/<sid>: its state file, or None if it isn't a complete cache entry."""
+    f = cache / f"{sid}.json"
+    if not (f.exists() and (cache / sid).is_dir()):
+        return None
+    try:
+        return json.loads(f.read_text())
+    except ValueError:
+        return None
+
+
+def section_extent(src: Path, tables):
+    """The grid extent shared by all tables of a section (over all their centroids); None for one table (its own)."""
+    extent = None
+    img = image_element(src)
+    if len(tables) > 1:  # one grid for all segmentations of the section: over all their centroids
+        xy = []
+        for t in tables:
+            use_table(t)
+            xy.append(centroids_px(src, img)[0])
+        extent = square_extent(np.concatenate(xy))
+    return extent
+
+
+def run_cache(sid, src: Path, tables, stats, args, cache: Path):
+    """Precompute one section into <cache>/<sid>/ (built in <sid>.tmp, then renamed). Skipped if up to date."""
+    inplace = [t for t in tables if (src / f"tables/{t}/uns/qc_viewer").exists()]
+    if inplace:
+        if inplace == tables:
+            log(f"{sid}: already precomputed inside the SpatialData (--into-sdata); used from there, skipped")
+            return "skipped"
+        raise RuntimeError(f"only some tables are precomputed inside the SpatialData ({inplace}); --undo those first")
+    img = image_element(src)
+    fp, sh = fingerprint(src, tables, img), stats_hash(stats)
+    state_file, dst = cache / f"{sid}.json", cache / sid
+    st = cache_state(cache, sid)
+    if st and not args.force and st.get("fingerprint") == fp and st.get("stats") == sh:
+        log(f"{sid}: up to date, skipped")
+        return "skipped"
+    tmp = cache / f"{sid}.tmp"
+    if tmp.exists():
+        safe_rmtree(tmp, cache)
+    before = manifest(src)
+    make_overlay(src, tmp, tables)
+    sub = argparse.Namespace(**{**vars(args), "backup_dir": str(cache / ".backup")})
+    try:
+        extent = section_extent(src, tables)
+        entry = None
+        for t in tables:
+            use_table(t)
+            entry = process(tmp, stats, sub, extent, entry, name=sid)
+    except BaseException:
+        if manifest(src) != before:
+            log(f"WARNING {sid}: files of the SpatialData changed during a failed run")
+        safe_rmtree(tmp, cache)
+        raise
+    if manifest(src) != before:
+        raise RuntimeError(f"{sid}: files of the SpatialData changed; the cache for it was not kept")
+    if args.dry_run:
+        safe_rmtree(tmp, cache)
+        return "dry-run"
+    strip_overlay(tmp)
+    if state_file.exists():
+        state_file.unlink()  # the entry is incomplete until the new state file is written
+    if dst.exists():
+        safe_rmtree(dst, cache)
+    tmp.rename(dst)
+    if (cache / ".backup" / sid).exists():
+        safe_rmtree(cache / ".backup" / sid, cache)
+    state_file.write_text(json.dumps({"id": sid, "fingerprint": fp, "stats": sh, "tables": tables,
+                                      "image": img, "version": VERSION,
+                                      "written": datetime.datetime.now().isoformat(timespec="seconds")}, indent=1))
+    log(f"{sid}: written to {dst}")
+    return "written"
+
+
+def run_inplace(sid, src: Path, tables, stats, args):
+    """The --into-sdata mode: add-only into the SpatialData, with a backup first (as before)."""
+    done = [t for t in tables if (src / f"tables/{t}/uns/qc_viewer").exists()]
+    if done == tables:
+        log(f"{sid}: already precomputed in the SpatialData, skipped (--undo first to redo)")
+        return "skipped"
+    if done:
+        raise RuntimeError(f"{sid}: only some tables are precomputed ({done}); --undo first")
+    extent = section_extent(src, tables)
+    entry = None
+    for t in tables:
+        use_table(t)
+        entry = process(src, stats, args, extent, entry, name=sid)
+    return "written"
+
+
+def read_sections(inputs):
+    """(samplesheet or None, [(id, SpatialData path)]) from one samplesheet CSV (build_app.py's format: columns id and
+    path, paths relative to its folder) or from SpatialData folders (id = folder name)."""
+    if len(inputs) == 1 and inputs[0].suffix.lower() == ".csv":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from build_app import read_samplesheet
+        sheet = inputs[0].resolve()
+        _, rows = read_samplesheet(sheet)
+        return sheet, [(r["id"], r["_dir"].resolve()) for r in rows]
+    return None, [(s.name, s.resolve() if not s.is_symlink() else s) for s in inputs]
+
+
+def main(argv=None):
+    global IMAGE
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("sdata", nargs="+", type=Path)
-    p.add_argument("--only", nargs="*", help="write only these sections (by folder name); the stats use all")
-    p.add_argument("--backup-dir", required=True)
+    p.add_argument("inputs", nargs="+", type=Path, help="a samplesheet CSV (id, path), or SpatialData folders")
+    p.add_argument("--cache-dir", type=Path,
+                   help="where the precomputed data goes (default: <samplesheet folder>/lightbox)")
+    p.add_argument("--into-sdata", action="store_true",
+                   help="write into the SpatialData instead (add-only, backup first; needs --backup-dir)")
+    p.add_argument("--backup-dir", help="backups for --into-sdata / --undo / --layers")
+    p.add_argument("--force", action="store_true", help="redo sections that are up to date in the cache")
+    p.add_argument("--only", nargs="*", help="write only these sections (by id); the stats use all")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--preview-png", help="also save each preview as a PNG here")
     p.add_argument("--stats", help="cache the global stats in this JSON (reused if it exists)")
-    p.add_argument("--undo", nargs="*", help="undo this script's additions in these sections (see above)")
+    p.add_argument("--undo", nargs="*", help="undo this script's additions in these sections (--into-sdata data)")
     p.add_argument("--layers", action="store_true",
                    help="sections written before the 128² layers: replace viewer_preview, add viewer_spoqc_maps/masks")
-    p.add_argument("--tables", nargs="+", default=["table"],
-                   help="one table per segmentation (default: table). Bucket edges are shared over all tables of all "
-                        "sections; the grid extent and the 128² layers are shared by the tables of a section")
-    args = p.parse_args()
-    use_table(args.tables[0])
-    if args.layers:
-        for sd in args.sdata:
-            if args.only and sd.name not in args.only:
-                continue
-            migrate_layers(sd, Path(args.backup_dir), args.dry_run)
-        return
-    if args.undo:
-        for sd in args.sdata:
-            if sd.name in args.undo:
+    p.add_argument("--tables", nargs="+",
+                   help="the segmentation tables (default: every table that annotates shapes or labels)")
+    p.add_argument("--metrics", nargs="+", help="only these numeric obs columns (default: all numeric QC columns)")
+    p.add_argument("--image", help="the image element for the DAPI preview (default: morphology_focus, a DAPI channel, …)")
+    args = p.parse_args(argv)
+    IMAGE = args.image
+    sheet, sections = read_sections(args.inputs)
+    if args.layers or args.undo is not None:
+        if not args.backup_dir:
+            sys.exit("--layers and --undo need --backup-dir")
+        use_table((args.tables or ["table"])[0])
+        for sid, sd in sections:
+            if args.layers and (not args.only or sid in args.only):
+                migrate_layers(sd, Path(args.backup_dir), args.dry_run)
+            elif args.undo and sid in args.undo:
                 undo(sd, Path(args.backup_dir) / sd.name)
         return
-    paths = [s.resolve() if not s.is_symlink() else s for s in args.sdata]
+    if args.into_sdata and not args.backup_dir:
+        sys.exit("--into-sdata needs --backup-dir")
+    cache = None
+    if not args.into_sdata:
+        cache = args.cache_dir or (sheet.parent / "lightbox" if sheet else None)
+        if cache is None:
+            sys.exit("give a samplesheet, or --cache-dir (or --into-sdata --backup-dir)")
+        cache = cache.resolve()
+        cache.mkdir(parents=True, exist_ok=True)
+    tables_of = {}
+    for sid, sd in sections:
+        ts = [t for t in args.tables if (sd / "tables" / t).exists()] if args.tables else detect_tables(sd)
+        tables_of[sid] = ts
+        log(f"{sid}: segmentations {ts or 'none'}" + ("" if args.tables else " (detected)"))
     if args.stats and Path(args.stats).exists():
         stats = json.loads(Path(args.stats).read_text())
     else:
         raw = {}
-        for t in args.tables:
+        for t in sorted({t for ts in tables_of.values() for t in ts}):
             use_table(t)
-            global_stats(paths, raw, final=False)
+            global_stats([sd for sid, sd in sections if t in tables_of[sid]], raw, final=False)
         stats = {c: s for c, s in raw.items() if not s["flag"] and s["max"] > s["min"]}
+        if args.metrics:
+            missing = [m for m in args.metrics if m not in stats]
+            if missing:
+                log(f"--metrics not found (or constant / 0-1 flags): {missing}")
+            stats = {c: s for c, s in stats.items() if c in args.metrics}
         if args.stats:
             Path(args.stats).write_text(json.dumps(stats, indent=1))
-    log(f"{len(stats)} metrics over {len(paths)} sections")
+    log(f"{len(stats)} metrics over {len(sections)} sections" + (f"; cache {cache}" if cache else "; into the SpatialData"))
     for c, s in sorted(stats.items()):
         print(f"  {c:40s} {metric_scale(c, s['min'], s['max']):6s} [{s['min']:.4g}, {s['max']:.4g}] in {s['sections']} sections")
-    failed = []
-    for sd in paths:
-        if args.only and sd.name not in args.only:
+    failed, done = [], collections.Counter()
+    for sid, sd in sections:
+        if args.only and sid not in args.only:
             continue
         try:
-            extent = None
-            tables = [t for t in args.tables if (sd / "tables" / t).exists()]
-            if not tables:
-                raise RuntimeError(f"none of the tables {args.tables}")
-            if len(tables) > 1:  # one grid for all segmentations of the section: over all their centroids
-                img = image_element(sd)
-                xy = []
-                for t in tables:
-                    use_table(t)
-                    xy.append(centroids_px(sd, img)[0])
-                extent = square_extent(np.concatenate(xy))
-            entry = None
-            for t in tables:
-                use_table(t)
-                entry = process(sd, stats, args, extent, entry)
+            if not tables_of[sid]:
+                raise RuntimeError("no segmentation table (a table annotating shapes or labels, with obsm/spatial)")
+            done[run_inplace(sid, sd, tables_of[sid], stats, args) if args.into_sdata
+                 else run_cache(sid, sd, tables_of[sid], stats, args, cache)] += 1
         except Exception as err:
-            failed.append(sd.name)
-            log(f"FAILED {sd.name}: {err}")
-            break  # stop at the first failure (that section is rolled back); fix, then run the rest
+            failed.append(sid)
+            log(f"FAILED {sid}: {err}")
+            if args.into_sdata:
+                break  # stop at the first failure (that section is rolled back); fix, then run the rest
+    log(f"done: {dict(done)}" + (f"; FAILED: {failed}" if failed else ""))
     sys.exit(1 if failed else 0)
 
 
