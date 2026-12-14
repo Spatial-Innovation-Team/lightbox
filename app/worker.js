@@ -11,6 +11,18 @@ async function readArray(base, path) {
   return (await zarr.get(node)).data;
 }
 
+// The path of an image element's full-resolution level, from its multiscales metadata (OME-NGFF 0.4 / 0.5): spatialdata
+// up to 0.7 writes "0", newer versions "s0". One request per section and image; "0" if the metadata can't be read.
+const levelPaths = new Map();
+function level0(base, image) {
+  const k = `${base}images/${image}`;
+  if (!levelPaths.has(k)) levelPaths.set(k, fetch(`${k}/zarr.json`).then(r => (r.ok ? r.json() : null)).then(j => {
+    const a = j?.attributes || {}, ms = (a.ome || a).multiscales;
+    return ms?.[0]?.datasets?.[0]?.path || '0';
+  }).catch(() => '0'));
+  return levelPaths.get(k);
+}
+
 // Morton index of a 128² pixel -> row-major index (y * 128 + x).
 const compact = v => {
   v &= 0x55555555; v = (v | (v >>> 1)) & 0x33333333; v = (v | (v >>> 2)) & 0x0f0f0f0f;
@@ -20,7 +32,7 @@ const compact = v => {
 const handlers = {
   // Start-up: the pixel of every cell and the 128² preview. n_cells per 128² pixel comes from a counting pass.
   async section({ base, table }) {
-    const [key, preview] = await Promise.all([readArray(base, `tables/${table}/obs/viewer_cell_key`), readArray(base, 'images/viewer_preview/0')]);
+    const [key, preview] = await Promise.all([readArray(base, `tables/${table}/obs/viewer_cell_key`), level0(base, 'viewer_preview').then(p => readArray(base, `images/viewer_preview/${p}`))]);
     const keys = key instanceof Uint32Array ? key : Uint32Array.from(key);
     const nCells = new Uint32Array(128 * 128);
     for (let i = 0; i < keys.length; i++) {
