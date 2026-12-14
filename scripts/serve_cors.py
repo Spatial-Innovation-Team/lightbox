@@ -1,9 +1,15 @@
 """Static file server with CORS + HTTP range support for the viewer and its OME-TIFF tiles.
 
-Usage: python3 scripts/serve_cors.py <dir> [port=8791] [--host 127.0.0.1]
+Usage: python3 scripts/serve_cors.py <dir> [port=8791] [--host 127.0.0.1] [--token T]
 
-By default only this machine can connect. On a cluster compute node, pass --host 0.0.0.0 so an SSH tunnel
-through the login node can reach it (other users on the cluster network can then read the files too).
+By default only this machine can connect (127.0.0.1), and no token is needed. With any other --host (e.g. 0.0.0.0 on a
+cluster compute node, so an SSH tunnel through the login node can reach it), every request needs the token: data
+files and the decisions API alike; without it the answer is 401 and nothing is served, and there are no directory
+listings. The token is --token, else $LIGHTBOX_TOKEN, else a new random one; the server prints the link to open,
+http://localhost:<port>/<page>#lb-token=<token>. The part after '#' never reaches a server (nor its logs, nor a
+Referer header): on the first visit a small page stores it in a cookie for this host and port (lb_token_<port>,
+SameSite=Strict) and reloads, so the browser sends it with every request, including zarr chunks and reloads.
+Scripts can send the header X-Lightbox-Token instead.
 
 Decisions endpoint, for a site built by scripts/build_app.py (<site>/sections.json names the samplesheet):
   GET  <site>/api/decisions   decisions.csv next to the samplesheet (204 if there is none yet)
@@ -11,9 +17,9 @@ Decisions endpoint, for a site built by scripts/build_app.py (<site>/sections.js
   POST <site>/api/decisions   JSON {"csv": "id,decision,rule_set\n...", "filters": {"filter/<datetime>.json": {...}}}
        writes the rule files (never overwrites one: 409) and then decisions.csv next to the samplesheet; the previous
        decisions.csv is first copied to decisions_backup/decisions_<datetime>.csv. Nothing else is ever written.
-With --host 0.0.0.0, anyone who can reach the port can also write decisions.
+In token mode a POST must be Content-Type: application/json (so another site can't send one without a CORS preflight).
 """
-import argparse, datetime, io, json, os, re, shutil, threading, zipfile
+import argparse, datetime, hmac, io, json, os, re, secrets, shutil, threading, zipfile
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,9 +29,50 @@ API = "api/decisions"
 FILTER_NAME = re.compile(r"^filter/[0-9A-Za-z_.-]+\.json$")
 WRITE_LOCK = threading.Lock()
 MAX_BODY = 20 << 20
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,}$")
+# the answer to a request without the token: no data, only a script that moves #lb-token=... into a cookie and reloads
+# (once per token, so a wrong token doesn't loop)
+LOCKED = b"""<!DOCTYPE html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Lightbox</title>
+<p id="m" style="font:14px system-ui;margin:2em">Open the link with the token that the server printed.</p>
+<script>
+const m = location.hash.match(/(?:^#|&)lb-token=([A-Za-z0-9_-]+)/);
+if (m && sessionStorage.getItem('lb-token-tried') !== m[1]) {
+  sessionStorage.setItem('lb-token-tried', m[1]);
+  document.cookie = `lb_token_${location.port || 80}=${m[1]}; path=/; max-age=2592000; samesite=strict`;
+  location.reload();
+}
+</script>
+"""
 
 
 class Handler(SimpleHTTPRequestHandler):
+    token = None  # set when the server is open to other machines: every request must carry it
+
+    def _authorized(self):
+        if not self.token:
+            return True
+        given = [self.headers.get("X-Lightbox-Token", "")]
+        for part in self.headers.get("Cookie", "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k.startswith("lb_token"):
+                given.append(v)
+        return any(v and hmac.compare_digest(v.encode(), self.token.encode()) for v in given)
+
+    def _locked(self, head=False):
+        self.send_response(401)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(LOCKED)))
+        self.end_headers()
+        if not head:
+            self.wfile.write(LOCKED)
+
+    def list_directory(self, path):  # no listings when others can reach the server
+        if self.token:
+            self.send_error(404)
+            return None
+        return super().list_directory(path)
+
     def end_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Range, Content-Type")
@@ -33,6 +80,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Private-Network", "true")
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Cache-Control", "no-store")  # always serve the latest config/images
+        if self.token:
+            self.send_header("Referrer-Policy", "no-referrer")
         super().end_headers()
 
     def do_OPTIONS(self):
@@ -60,7 +109,16 @@ class Handler(SimpleHTTPRequestHandler):
     def _is_api(self, suffix=""):
         return unquote(urlsplit(self.path).path).endswith("/" + API + suffix)
 
+    def do_HEAD(self):
+        if not self._authorized():
+            return self._locked(head=True)
+        return super().do_HEAD()
+
     def do_POST(self):
+        if not self._authorized():
+            return self._reply(401, json.dumps({"error": "token missing or wrong"}))
+        if self.token and self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+            return self._reply(415, json.dumps({"error": "Content-Type must be application/json"}))
         if not self._is_api():
             return self._reply(404, json.dumps({"error": "not found"}))
         try:
@@ -99,6 +157,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._reply(500, json.dumps({"error": str(err)}))
 
     def do_GET(self):  # minimal single-range support (OME-TIFF tiles are fetched by byte range)
+        if not self._authorized():
+            return self._locked()
         if self._is_api(".zip"):  # one zip: decisions.csv + filter/*.json
             try:
                 d = self._decisions_dir()
@@ -143,7 +203,22 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("dir")
     ap.add_argument("port", nargs="?", type=int, default=8791)
-    ap.add_argument("--host", default="127.0.0.1", help="address to listen on (0.0.0.0 = all interfaces)")
+    ap.add_argument("--host", default="127.0.0.1",
+                    help="address to listen on (0.0.0.0 = all interfaces; any address but 127.0.0.1/localhost needs the token)")
+    ap.add_argument("--token", help="the token for --host other than 127.0.0.1 (default: $LIGHTBOX_TOKEN, else a random one); "
+                    "on a shared machine prefer LIGHTBOX_TOKEN: other users can see a process's arguments")
     args = ap.parse_args()
+    if args.host not in LOCAL_HOSTS:
+        Handler.token = args.token or os.environ.get("LIGHTBOX_TOKEN") or secrets.token_urlsafe(24)
+        if not TOKEN_RE.match(Handler.token):
+            raise SystemExit("the token must be at least 16 characters from A-Z a-z 0-9 _ -")
+    server = ThreadingHTTPServer((args.host, args.port), partial(Handler, directory=args.dir))
     print(f"Serving {args.dir} on {args.host}:{args.port}", flush=True)
-    ThreadingHTTPServer((args.host, args.port), partial(Handler, directory=args.dir)).serve_forever()
+    if Handler.token:
+        root, names = Path(args.dir), ("index.html", "viewer.html")
+        pages = [p for p in names if (root / p).is_file()][:1] or sorted(   # the page here, else each site one level down
+            f"{d.name}/{p}" for d in root.iterdir() if d.is_dir() for p in names[:1] if (d / p).is_file())[:20] or [""]
+        print("Every request needs the token. Open (through the SSH tunnel; with another local port, change it):", flush=True)
+        for page in pages:
+            print(f"  http://localhost:{args.port}/{page}#lb-token={Handler.token}", flush=True)
+    server.serve_forever()
