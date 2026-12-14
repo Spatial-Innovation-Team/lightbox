@@ -51,12 +51,14 @@ To host a dataset as static files, copy only what the app reads (the 128x128 vie
 usually a few % of the SpatialData):
 
 ```
-python scripts/export_viewer_data.py <sdata> [<sdata> ...] <out_dir>
+python scripts/export_viewer_data.py <site_dir>/sdata/<id> [...] <out_dir>
 ```
+
+(`<site_dir>` from `build_app.py`, which lays the precompute cache over each SpatialData.)
 
 Demo: three public skin sections (Zenodo [10.5281/zenodo.17508360](https://doi.org/10.5281/zenodo.17508360),
 CC-BY-4.0), two of them with three segmentations, in
-[Spatial-Innovation-Team/lightbox-demo](https://github.com/Spatial-Innovation-Team/lightbox-demo).
+[LuisHeinzlmeier/lightbox-demo](https://github.com/LuisHeinzlmeier/lightbox-demo) (served at https://luisheinzlmeier.github.io/lightbox-demo/samplesheet.csv).
 
 ## Run
 

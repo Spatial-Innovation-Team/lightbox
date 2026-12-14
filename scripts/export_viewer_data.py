@@ -2,7 +2,8 @@
 
 usage: export_viewer_data.py <sdata> [<sdata> ...] <out_dir>
 
-For each <sdata> (already run through precompute_viewer.py), <out_dir>/<folder name>/ gets:
+<sdata> is a section folder with the viewer data: a site's sdata/<id> from build_app.py (the cache laid over the
+SpatialData; symlinks are followed), or a SpatialData that has the viewer parts itself. <out_dir>/<folder name>/ gets:
   zarr.json                     the root group, with consolidated metadata of the copied nodes only
   images/viewer_*               the 128x128 layers (preview, SpoQC maps and masks)
   tables/<t>/                   every table with uns/qc_viewer, whole (obs, X and var for the gene colour layer, uns)
@@ -53,11 +54,12 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     *srcs, out = [Path(a) for a in sys.argv[1:]]
-    names = [s.resolve().name for s in srcs]
+    srcs = [s.absolute() for s in srcs]  # not resolved: sdata/<id> may be a symlink or an overlay of symlinks
+    names = [s.name for s in srcs]
     if len(set(names)) != len(names):
         sys.exit("two sections have the same folder name")
     for s in srcs:
-        export(s.resolve(), out / s.resolve().name)
+        export(s, out / s.name)
 
 
 if __name__ == "__main__":
