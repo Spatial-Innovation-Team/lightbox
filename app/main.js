@@ -55,7 +55,7 @@ const S = {
   sections: [], metricNames: [], edges: new Map(), scales: new Map(),
   hists: [], sort: { key: 'name', dir: 'asc' }, cols: 6, selected: null, hover: null,
   show: { dapi: true, cells: true }, layer: null, dataset: { samplesheet: null, columns: [] },
-  segMode: false, bestOnly: false, best: new Set(), score: { by: 'pct_kept', metric: null },
+  segMode: false, bestOnly: false, bestUpdate: 'delayed', best: new Set(), score: { by: 'pct_kept', metric: null },
   charts: [],                                     // Overview charts (see plots); hists = Filter cells histograms
   colour: null,                                   // colour layer {kind: 'obs' | 'gene', name, type: 'num' | 'cat', ...} or null
   side: false, info: false,                       // sidebar open; selected-section info shown
@@ -276,11 +276,18 @@ function applySort() {
   const vals = new Map(S.sections.map(s => [s, sortValue(s)]));
   const dir = S.sort.dir === 'asc' ? 1 : -1;
   // best tile of each object = highest score
+  // S.rank: object -> its segmentations by section score (best first; ties and no score keep the samplesheet order).
+  // While a threshold is dragged, best stays as it was when the drag started (segDrag); on release it is recomputed.
   S.best = new Set();
   if (S.segMode) {
-    const top = new Map();
-    for (const s of S.sections) { const v = score(s), b = top.get(s.object); if (!Number.isNaN(v) && (!b || v > b.v)) top.set(s.object, { s, v }); }
-    for (const { s } of top.values()) S.best.add(s);
+    S.rank = new Map();
+    for (const s of S.sections) { if (!S.rank.has(s.object)) S.rank.set(s.object, []); S.rank.get(s.object).push(s); }
+    for (const list of S.rank.values()) {
+      const v = new Map(list.map(s => [s, score(s)]));
+      list.sort((a, b) => { const x = v.get(a), y = v.get(b); return Number.isNaN(x) || Number.isNaN(y) ? Number.isNaN(x) - Number.isNaN(y) : y - x; });
+      if (!Number.isNaN(v.get(list[0]))) S.best.add(list[0]);
+    }
+    if (segDrag.on) S.best = segDrag.best;
   }
   order = [...S.sections].sort((a, b) => {
     const x = vals.get(a), y = vals.get(b);
@@ -307,6 +314,21 @@ function applySort() {
 // Re-sorting (and "best only") follows the thresholds LIVE: a threshold move asks for a sort, and the next animation
 // frame sorts before drawing (at most once per frame, no waiting for the mouse to be released).
 let sortWanted = false;
+// Best menu "Update" (S.bestUpdate):
+// - delayed (default): a threshold drag (histogram handle) freezes the best segmentation of each object and the order
+//   of the header dots; the dots then grow or shrink with score / 1st score. On release best is recomputed and the dots
+//   animate to the new order at equal size (see drawSegDots).
+// - instant: nothing is frozen; best, the shown tile and the dot order follow the thresholds live, dots stay equal.
+const segDrag = { on: false, best: null, rank: null };
+function beginSegDrag() {
+  if (!S.segMode || segDrag.on || !S.rank || S.bestUpdate === 'instant') return;
+  Object.assign(segDrag, { on: true, best: new Set(S.best), rank: new Map([...S.rank].map(([k, v]) => [k, [...v]])) });
+}
+function endSegDrag() {
+  if (!segDrag.on) return;
+  Object.assign(segDrag, { on: false, best: null, rank: null });
+  requestSort();
+}
 function requestSort() { sortWanted = true; schedule(); }
 function settleSort() {
   if (!S.segMode && (S.sort.key === 'name' || S.sort.key === 'cells')) return;
@@ -610,6 +632,7 @@ function drawOverlay() {
   if (overlay.width !== Math.round(width * dpr)) { overlay.width = Math.round(width * dpr); overlay.height = Math.round(height * dpr); }
   octx.setTransform(dpr, 0, 0, dpr, 0, 0); octx.clearRect(0, 0, width, height);
   octx.font = '11px system-ui, sans-serif'; octx.textBaseline = 'bottom';
+  dotHits = [];
   for (const s of S.sections) {
     if (!s.visible) continue;
     const x = (s.wx - cam.x) * cam.z, y = (s.wy - cam.y) * cam.z, w = s.wsize * cam.z;
@@ -634,11 +657,16 @@ function drawOverlay() {
     if (S.sel.has(s)) { octx.strokeStyle = '#ff7bff'; octx.lineWidth = 2.5; octx.strokeRect(x - 2, y - 2, w + 4, w + 4); } // only selected tiles are marked
   }
   drawGroupHeaders(width, height);
+  dotTime = performance.now();
 }
 
-// Segmentation mode: header on top ("ID <n>" left, score right, in the segmentation's colour if it is the best of its
-// object); the segmentation's name as a pill in the bottom-left corner inside the panel (white fill, coloured outline,
-// dark text, as in the mock-up).
+// Segmentation mode: header on top of each tile: the samplesheet id left (shortened with … on narrow tiles), section score right, the segmentation in the middle.
+// - all segmentations shown: the segmentation's name as a pill in its colour;
+// - best only: one small dot per segmentation, overlapping, in its colour, best first (on top), all the same size;
+//   resting the mouse on a dot (or a click) opens it to show that segmentation's name, in its place in the stack.
+//   Update "delayed": while a threshold is dragged, the order stays as it was (the tile keeps showing that first
+//   segmentation) and the other dots are sized by score / 1st score (capped to fit the header); on release they move to
+//   the new order and back to the same size in a short animation. Update "instant": the order follows live.
 // Name = the table name without its suffix (cell_table -> cell, cellpose_boundaries -> cellpose).
 const stripSeg = n => (n || '').replace(/_(boundaries|circles|polygons|table|labels|shapes)$/, '');
 const segLabel = s => stripSeg(s.table) || s.table;
@@ -652,27 +680,145 @@ function segColor(s) {
   if (!segColors.has(k)) segColors.set(k, SEG_COLORS[segColors.size % SEG_COLORS.length]);
   return segColors.get(k);
 }
+const SEG_TEXT = '#000'; // segmentation names on their colour: always black
+function pill(text, col, cx, cy, h, minX, maxX, fs) {
+  octx.font = `600 ${fs}px system-ui, sans-serif`;
+  let label = text;
+  const room = maxX - minX - h;
+  while (label.length > 1 && octx.measureText(label).width > room) label = label.slice(0, -1);
+  if (label !== text) label = label.length > 1 ? `${label.slice(0, -1)}…` : '';
+  const pw = octx.measureText(label).width + h, px = Math.max(minX, Math.min(cx - pw / 2, maxX - pw));
+  octx.beginPath(); octx.roundRect(px, cy - h / 2, pw, h, h / 2); octx.fillStyle = col; octx.fill();
+  octx.fillStyle = SEG_TEXT; octx.textAlign = 'center'; octx.textBaseline = 'middle';
+  octx.fillText(label, px + pw / 2, cy + 0.5);
+  octx.textAlign = 'left'; octx.textBaseline = 'bottom';
+  return { x: px, y: cy - h / 2, w: pw, h };
+}
+const DOT_R = 5, DOT_MAX = 1.6, DOT_MIN = 0.3, DOT_TAU = 70; // radius; size cap / floor (× DOT_R); easing (ms)
+const dotState = new Map();  // object -> Map(section -> {x, r}): the dots as last drawn (for the animation)
+let dotHits = [], dotOpen = null, dotTime = 0; // click targets; the opened dot (a section); time of the last frame
+function dotTargets(obj) {
+  const list = (segDrag.on ? segDrag.rank : S.rank)?.get(obj) || [];
+  const ref = score(list[0] || {});
+  const rs = list.map((s, i) => {
+    if (!segDrag.on || i === 0) return DOT_R;
+    const v = score(s), q = ref > 0 && Number.isFinite(v) ? v / ref : 1;
+    return DOT_R * Math.max(DOT_MIN, Math.min(DOT_MAX, q));
+  });
+  const xs = [0]; for (let i = 1; i < rs.length; i++) xs.push(xs[i - 1] + 0.62 * (rs[i - 1] + rs[i]));
+  const mid = (xs.at(-1) || 0) / 2;
+  return list.map((s, i) => ({ s, x: xs[i] - mid, r: rs[i] }));
+}
+function drawSegDots(s, cx, cy, minX, maxX, edgeX) {
+  const now = performance.now(), dt = Math.min(33, now - (dotTime || now));
+  const targets = dotTargets(s.object);
+  let cur = dotState.get(s.object);
+  if (!cur) { cur = new Map(); dotState.set(s.object, cur); }
+  const k = segDrag.on || S.bestUpdate === 'instant' ? 1 : 1 - Math.exp(-dt / DOT_TAU);
+  let moving = false;
+  for (const t of targets) {
+    const c = cur.get(t.s) || { x: t.x, r: t.r };
+    c.x += (t.x - c.x) * k; c.r += (t.r - c.r) * k;
+    if (Math.abs(t.x - c.x) > 0.05 || Math.abs(t.r - c.r) > 0.05) moving = true; else { c.x = t.x; c.r = t.r; }
+    cur.set(t.s, c);
+  }
+  if (moving) schedule();
+  // keep the dots inside the middle of the header
+  const lo = Math.min(...targets.map(t => cur.get(t.s).x - cur.get(t.s).r)), hi = Math.max(...targets.map(t => cur.get(t.s).x + cur.get(t.s).r));
+  const shift = Math.max(minX - (cx + lo), Math.min(0, maxX - (cx + hi)));
+  // worst first, best last = on top. An opened dot is drawn as its name pill in the same place in the stack: it
+  // extends to the right from its dot; better dots stay on top of its left end, worse dots lie under it.
+  for (let i = targets.length - 1; i >= 0; i--) {
+    const d = targets[i].s, c = cur.get(d), x = cx + shift + c.x;
+    if (d === dotOpen) {
+      // the text starts right of the better dots that cover the pill's left end
+      const cover = Math.max(x - c.r, ...targets.slice(0, i).map(t => cx + shift + cur.get(t.s).x + cur.get(t.s).r));
+      const b = namePill(segLabel(d), segColor(d), x, cy, cover, maxX, edgeX);
+      dotHits.push({ s: d, tile: s, ...b });
+      continue;
+    }
+    octx.beginPath(); octx.arc(x, cy, c.r, 0, 2 * Math.PI);
+    octx.fillStyle = segColor(d); octx.fill(); octx.lineWidth = 1; octx.strokeStyle = '#111'; octx.stroke();
+    dotHits.push({ s: d, tile: s, x: x - Math.max(c.r, 5), y: cy - 7, w: 2 * Math.max(c.r, 5), h: 14 });
+  }
+}
+// an opened dot: a pill whose left end is centred on the dot (x) and that extends to the right; the text starts after
+// `cover` (the right edge of the dots on top of it) and is shortened to end before maxX (or, if too little room is
+// left, before the tile's right edge)
+function namePill(text, col, x, cy, cover, maxX, edgeX) {
+  const h = 14, pad = 5;
+  octx.font = '600 10px system-ui, sans-serif';
+  const tx = Math.max(x + pad, cover + 3);
+  const fit = end => { let l = text; while (l.length > 1 && octx.measureText(l).width > end - pad - tx) l = l.slice(0, -1); return l === text ? l : l.length > 1 ? `${l.slice(0, -1)}…` : ''; };
+  let label = fit(maxX);
+  if (label.length < Math.min(4, text.length)) label = fit(edgeX);
+  const px = x - h / 2, pw = Math.max(h, tx + octx.measureText(label).width + pad - px);
+  octx.beginPath(); octx.roundRect(px, cy - h / 2, pw, h, h / 2); octx.fillStyle = col; octx.fill();
+  octx.lineWidth = 1; octx.strokeStyle = '#111'; octx.stroke();
+  octx.fillStyle = SEG_TEXT; octx.textAlign = 'left'; octx.textBaseline = 'middle';
+  octx.fillText(label, tx, cy + 0.5);
+  octx.textBaseline = 'bottom';
+  return { x: px, y: cy - h / 2, w: pw, h };
+}
+// text shortened with … to fit `room` px in the current font; '' if fewer than `min` characters would be left
+function fitText(text, room, min = 1) {
+  if (octx.measureText(text).width <= room) return text;
+  let l = text;
+  while (l.length > min && octx.measureText(`${l}…`).width > room) l = l.slice(0, -1);
+  return octx.measureText(`${l}…`).width <= room ? `${l}…` : '';
+}
 function drawSegLabel(s, x, y, w, e) {
-  const col = segColor(s);
   const right = scoreText(s, e.exact);
   octx.textBaseline = 'bottom';
-  // the same for every tile of a given size: "ID 7" (big tiles), "7" with a smaller font, or the score only
-  const id = w >= 120 ? `ID ${s.objIdx + 1}` : w >= 75 ? String(s.objIdx + 1) : '';
   octx.font = `bold ${w >= 120 ? 13 : w >= 75 ? 10 : 9}px system-ui, sans-serif`;
+  // left: the samplesheet id (s.object), shortened with … so that the score and the segmentation label (the dots, or
+  // the pill down to a dot) keep their room; hidden when not even 3 characters fit (very small tiles)
+  const rightW = right ? octx.measureText(right).width + 8 : 0;
+  // the middle: the dots' width; the name pill at its full width, but at most half of what the score leaves (>= a dot)
+  const n = S.rank?.get(s.object)?.length || 1, font = octx.font;
+  octx.font = `600 ${w >= 120 ? 11 : 10}px system-ui, sans-serif`;
+  const pillW = octx.measureText(segLabel(s)).width + Math.min(15, LABEL_H - 3); octx.font = font;
+  const mid = S.bestOnly ? 2 * DOT_R * (1 + 0.62 * (n - 1)) + 4 : Math.min(pillW, Math.max(16, (w - rightW) / 2 - 8));
+  const id = fitText(s.object, Math.min(w * 0.5, w - rightW - mid - 8), 3);
   octx.textAlign = 'right'; octx.fillStyle = '#ccc'; octx.fillText(right, x + w, y - 3);
   octx.textAlign = 'left'; octx.fillStyle = '#ddd'; octx.fillText(id, x, y - 3);
-  // pill, bottom-left inside the panel
-  const fs = Math.max(10, Math.min(14, w / 22)), label = segLabel(s);
-  octx.font = `${fs}px system-ui, sans-serif`;
-  const pw = octx.measureText(label).width + fs * 1.6, ph = fs * 1.9, px = x + 8, py = y + w - ph - 8;
-  if (w > 80) {
-    octx.beginPath(); octx.roundRect(px, py, pw, ph, ph / 2);
-    octx.fillStyle = '#fff'; octx.fill(); octx.lineWidth = 2; octx.strokeStyle = col; octx.stroke();
-    octx.fillStyle = '#1c2b3a'; octx.textBaseline = 'middle'; octx.fillText(label, px + fs * 0.8, py + ph / 2 + 0.5);
-    octx.textBaseline = 'bottom';
+  const minX = x + (id ? octx.measureText(id).width + 8 : 0), maxX = x + w - rightW;
+  const cy = y - LABEL_H / 2 - 1;
+  if (maxX - minX >= 12) {
+    if (S.bestOnly) drawSegDots(s, x + w / 2, cy, minX, maxX, x + w);
+    else pill(segLabel(s), segColor(s), x + w / 2, cy, Math.min(15, LABEL_H - 3), minX, maxX, w >= 120 ? 11 : 10);
   }
   octx.font = '11px system-ui, sans-serif';
 }
+// A header dot opens (shows its name) when the mouse rests on it for DOT_HOVER_MS, so passing over it (moving the mouse,
+// scrolling) opens nothing; leaving it closes it. A click (touchscreens) opens it too; a click on a dot opened by a
+// click, or anywhere else, closes it. A click on a dot doesn't select the tile.
+const DOT_HOVER_MS = 300;
+let dotPinned = false, dotCand = null, dotTimer = 0; // opened by a click; the dot under the mouse; its hover timer
+function dotAt(ev) {
+  const r = $('gl').getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
+  return dotHits.findLast(d => px >= d.x && px <= d.x + d.w && py >= d.y && py <= d.y + d.h) || null; // topmost
+}
+function setDotOpen(s, pinned = false) { if (s !== dotOpen) schedule(); dotOpen = s; dotPinned = !!s && pinned; }
+function hoverDot(ev) {
+  if (ev && ev.pointerType === 'touch') return;
+  const s = ev ? dotAt(ev)?.s || null : null;
+  if (s !== dotCand) {
+    clearTimeout(dotTimer); dotCand = s;
+    if (s && s !== dotOpen) dotTimer = setTimeout(() => { if (dotCand === s) setDotOpen(s); }, DOT_HOVER_MS);
+  }
+  if (dotOpen && s !== dotOpen) setDotOpen(null);
+}
+// returns true if the click was on a dot
+function clickDot(ev) {
+  const hit = dotAt(ev);
+  clearTimeout(dotTimer);
+  if (!hit) setDotOpen(null);
+  else if (hit.s === dotOpen && dotPinned) setDotOpen(null);
+  else setDotOpen(hit.s, true);
+  return !!hit;
+}
+const overDot = ev => !!dotAt(ev);
 
 // ---- plots in the sidebar: "Filter cells" (histogram) and "Overview" (bubble chart) ------------------------------
 // The sidebar starts closed and empty; its "+" adds a plot. Every plot has ONE settings button (gear) that opens a
@@ -812,10 +958,11 @@ function histInteraction(h, cv) {
     }
     const b = frac(ev) * N_BUCKETS;
     handle = h.dir === 'below' ? 'lo' : h.dir === 'above' ? 'hi' : Math.abs(b - h.lo) <= Math.abs(b - h.hi) ? 'lo' : 'hi';
-    cv.setPointerCapture(ev.pointerId); move(ev);
+    beginSegDrag(); cv.setPointerCapture(ev.pointerId); move(ev);
   });
   cv.addEventListener('pointermove', ev => { if (handle) move(ev); });
-  cv.addEventListener('pointerup', () => { handle = null; renderSettingsIfOpen(); });
+  cv.addEventListener('pointerup', () => { handle = null; endSegDrag(); renderSettingsIfOpen(); });
+  cv.addEventListener('lostpointercapture', () => { if (handle) { handle = null; renderSettingsIfOpen(); } endSegDrag(); });
   cv.addEventListener('keydown', ev => {
     const step = ev.shiftKey ? 10 : 1;
     if (h.dir === 'above') { if (ev.key === 'ArrowRight') setRule(h, h.lo, Math.min(h.hi + step, N_BUCKETS)); if (ev.key === 'ArrowLeft') setRule(h, h.lo, Math.max(h.hi - step, h.lo)); return; }
@@ -1210,9 +1357,11 @@ function renderInfo() {
   const stage = $('gl');
   let down = null;
   stage.addEventListener('pointerdown', ev => { down = { x: ev.clientX, y: ev.clientY }; });
-  stage.addEventListener('pointermove', ev => { const s = tileAt(ev); if (s !== S.hover) { S.hover = s; schedule(); } });
+  stage.addEventListener('pointermove', ev => { const s = tileAt(ev); stage.style.cursor = overDot(ev) ? 'pointer' : ''; hoverDot(ev); if (s !== S.hover) { S.hover = s; schedule(); } });
+  stage.addEventListener('pointerleave', () => hoverDot(null));
   stage.addEventListener('pointerup', ev => {
     if (ev.button === 0 && down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) <= 4) {
+      if (clickDot(ev)) { down = null; return; }
       const g = groupAt(ev);
       if (g) { if (S.collapsed.has(g.key)) S.collapsed.delete(g.key); else S.collapsed.add(g.key); layout(); } else clickTile(tileAt(ev), ev);
     }
@@ -1230,6 +1379,7 @@ function renderInfo() {
     ev.preventDefault(); // also stops the browser's page zoom on Ctrl/⌘ + wheel
     if (ev.ctrlKey || ev.metaKey) return;
     cam.y += ev.deltaY; clampScroll(); schedule();
+    clearTimeout(dotTimer); dotCand = null; if (dotOpen && !dotPinned) setDotOpen(null); // scrolling opens nothing
   }, { passive: false });
   window.addEventListener('keydown', ev => {
     if (ev.target !== document.body) return;
@@ -1267,6 +1417,13 @@ function renderScoreOptions() {
 $('scoreBy').onchange = ev => { const v = ev.target.value; if (v.startsWith('median:')) setScore('median', v.slice(7)); else setScore(v); };
 window.qcView.score = (by, metric) => (by ? setScore(by, metric).then(() => renderScoreOptions()) : { ...S.score });
 $('bestOnly').onchange = ev => { S.bestOnly = ev.target.checked; applySort(); };
+function setBestUpdate(v) {
+  S.bestUpdate = v === 'instant' ? 'instant' : 'delayed';
+  for (const b of document.querySelectorAll('#bestUpdate button')) b.setAttribute('aria-pressed', String(b.dataset.v === S.bestUpdate));
+  updateToolbarTitles(); writeURL();
+}
+for (const b of document.querySelectorAll('#bestUpdate button')) b.onclick = () => setBestUpdate(b.dataset.v);
+window.qcView.bestUpdate = v => { if (v) setBestUpdate(v); return S.bestUpdate; };
 $('bigger').onclick = () => setCols(S.cols - 1);
 $('smaller').onclick = () => setCols(S.cols + 1);
 $('showDapi').onchange = ev => { S.show.dapi = ev.target.checked; schedule(); };
@@ -1620,7 +1777,7 @@ window.addEventListener('pointerdown', ev => {
 function updateToolbarTitles() {
   const sortLabel = $('sortKey').selectedOptions[0]?.textContent || S.sort.key;
   $('sortBtn').title = `Sort: ${sortLabel} ${S.sort.dir === 'asc' ? '↓' : '↑'}`;
-  $('bestBtn').title = `Best: ${S.bestOnly ? 'best only' : 'all segmentations shown'} · section score: ${scoreName()}`;
+  $('bestBtn').title = `Best: ${S.bestOnly ? 'best only' : 'all segmentations shown'} · section score: ${scoreName()} · update: ${S.bestUpdate}`;
   $('layersBtn').title = `Layers: DAPI ${S.show.dapi ? 'on' : 'off'}, excluded cells ${S.show.cells ? 'on' : 'off'}, colour ${S.colour ? `${S.colour.kind === 'gene' ? 'gene ' : ''}${S.colour.name}` : 'none'}`;
   $('groupBtn').title = `Group by: ${S.group.join(' → ') || 'none'}`;
   $('colsPill').title = `Tiles: ${S.cols} per row`;
@@ -1630,7 +1787,7 @@ function updateToolbarTitles() {
   $('sideBtn').title = `Sidebar (plots): ${S.side ? 'open' : 'closed'}`;
 }
 const renderSortDir = () => { $('sortDir').textContent = S.sort.dir === 'asc' ? '↓ Ascending' : '↑ Descending'; };
-// In the URL: ?group=tissue,decision&cols=4&sort=score&dir=desc&side=1&info=1&layer=obs:transcript_counts (or gene:ACTB)
+// In the URL: ?group=tissue,decision&cols=4&sort=score&dir=desc&side=1&info=1&layer=obs:transcript_counts (or gene:ACTB)&best_update=instant
 function writeURL() {
   if (!S.started) return;
   const u = new URL(location.href), set = (k, v) => (v ? u.searchParams.set(k, v) : u.searchParams.delete(k));
@@ -1639,6 +1796,7 @@ function writeURL() {
   set('sort', defaultSort ? '' : S.sort.key); set('dir', defaultSort ? '' : S.sort.dir);
   set('side', S.side ? '1' : ''); set('info', S.info ? '1' : '');
   set('layer', S.colour ? `${S.colour.kind}:${S.colour.name}` : '');
+  set('best_update', S.bestUpdate === 'instant' ? 'instant' : ''); // the default (delayed) isn't written
   u.searchParams.delete('chart_best');
   history.replaceState(null, '', u);
 }
@@ -1650,6 +1808,7 @@ function readURL() {
   const sk = u.searchParams.get('sort'), sd = u.searchParams.get('dir');
   S.sort = { key: sk || 'name', dir: sd === 'desc' || sd === 'asc' ? sd : 'asc' };
   renderSortDir();
+  setBestUpdate(u.searchParams.get('best_update'));
   const layer = u.searchParams.get('layer');
   return { side: u.searchParams.get('side') === '1', info: u.searchParams.get('info') === '1',
            layer: layer && /^(obs|gene):./.test(layer) ? { kind: layer.slice(0, layer.indexOf(':')), name: layer.slice(layer.indexOf(':') + 1) } : null };
@@ -1678,6 +1837,7 @@ window.qcView.setRule = (k, lo, hi) => setRule(S.hists[k], lo, hi);
 window.qcView.setCategory = (k, c, on) => setCategory(S.hists[k], c, on);
 window.qcView.loaded = () => ({ edges: [...S.edges.keys()], cats: [...S.cats].map(([k, v]) => ({ column: k, values: v.names, error: v.error })) });
 window.qcView.fails = () => S.sections.filter(s => chartFails(s).length).map(s => s.id);
+window.qcView.dots = () => dotHits.map(d => ({ id: d.s.id, tile: d.tile.id, seg: segLabel(d.s), r: dotState.get(d.s.object)?.get(d.s)?.r, x: d.x, y: d.y, w: d.w, h: d.h, open: d.s === dotOpen }));
 window.qcView.reveal = id => { const s = S.sections.find(x => x.id === id); if (s && s.wsize) reveal(s); };
 window.qcView.group = levels => (levels ? setGroup(levels) : [...S.group]);
 
