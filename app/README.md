@@ -22,7 +22,7 @@ Only two columns are required:
 | `path` | The section's SpatialData folder, absolute or relative to the samplesheet's folder. |
 
 Add as many other columns as you like (e.g. donor, batch, condition).
-They are kept as per-section metadata and shown under *Selected section*; none is hard-coded.
+They are kept as per-section metadata; none is hard-coded.
 The samplesheet's path is the dataset's reference (view state and annotations name it).
 
 ```
@@ -35,7 +35,7 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
 Only `id` and `path` are needed; any other column (here `tissue`) is optional and shown in the app.
 
 **Several segmentations per object:** one samplesheet row per object.
-If its SpatialData was precomputed with `--tables` (e.g. `cell_table nucleus_table`), every table becomes its own tile, ranked by the section score.
+If its SpatialData was precomputed with `--tables` (e.g. `cell_table nucleus_table`), every table becomes its own tile, ranked by the segmentation score.
 See [DATA_SPECS.md](../DATA_SPECS.md) section 3b.
 
 ## Data from a URL (website)
@@ -92,7 +92,7 @@ It runs these scripts, which also work on their own:
 - **Start:** only the sections grid and the toolbar.
   The sidebar is closed and has no plots; no status or summary text.
 - **Toolbar** (as in the v0.1.0 viewer): a transparent row of icon-only buttons; hover one for its name and current value, click it for a small popover (click outside or Esc closes).
-  **Sort** (key and direction), **Best** (best only, the section score and Update instant / delayed; several segmentations per section only), **Layers**, **Group**, **Download** (the decisions zip), the **+ | −** pill for tiles per row, **(i)** to show or hide the selected-section info (in the sidebar), and at the right end the **sidebar** button.
+  **Sort** (key and direction), **Best** (best segmentation only, the segmentation score and Update instant / delayed; several segmentations per section only), **Layers**, **Group**, **Download** (the decisions zip), the **+ | −** pill for tiles per row, **(i)** to show or hide the selected-section info (in the sidebar), and at the right end the **sidebar** button.
 - **Sidebar:** only a **+** at first.
   **+** adds a plot: **Filter cells** (a histogram) or **Overview** (a bubble chart).
   Every plot shows only its graph; ONE settings button (gear, on hover) opens all its settings.
@@ -116,27 +116,27 @@ It runs these scripts, which also work on their own:
   A **flag or categorical** obs column (e.g. `doublet`, `region`) is loaded per cell when picked and shows one bar per value; the settings have **tick boxes** (ticked = excluded; a click on a bar also toggles it).
   A cell is excluded if it fails any rule.
   Cells without a value are never excluded.
-- **Sort:** name, cells, % excluded, the section score (several segmentations), or the median of a histogram's metric over the kept cells; ↓/↑ for the direction.
+- **Sort:** name, cells, % excluded, the segmentation score (several segmentations), or the median of a histogram's metric over the kept cells; ↓/↑ for the direction.
   **Default: by name, ascending** (also with several segmentations); a sort in the URL (`?sort=score&dir=desc`) wins.
   Sorting by a value that thresholds change re-sorts live while a threshold is dragged.
 - **Overview** (bubble chart): one bubble per tile, size = cells, hollow while a section's cell data is still loading.
-  Settings: **x** and **y** (% excluded, % kept, cells, kept cells, section score, the median / mean / min / max of any metric over the kept cells, or a numeric samplesheet column), each with an optional **threshold** (value and bad side; or press in the axis margin and drag); sections on the bad side get a **red frame** in the grid.
+  Settings: **x** and **y** (% excluded, % kept, cells, kept cells, segmentation score, the median / mean / min / max of any metric over the kept cells, or a numeric samplesheet column), each with an optional **threshold** (value and bad side; or press in the axis margin and drag); sections on the bad side get a **red frame** in the grid.
   **Colour**: none, the first Group level, a samplesheet column, or any of the x/y keys (viridis), with a legend.
   **Best** (several segmentations): **colour** (best highlighted, the others muted), **remove others** or **none**.
   Hover a bubble for its values; click it to show its section.
   Several Overview charts can be added.
-- **Best** (several segmentations per section): the best segmentation of a section is the one with the highest section score.
+- **Best** (several segmentations per section): the best segmentation of a section is the one with the highest segmentation score.
   It is recomputed whenever the thresholds change.
   The Best menu's **Update** sets when, during a threshold-handle drag: **delayed** (default) = best stays as it was during the drag and switches to the new best on release; **instant** = best follows the thresholds while dragging.
   Three separate settings use it:
-  - the toolbar switch **best only** decides which tiles are **shown** (only the best one per section);
+  - the toolbar switch **best segmentation only** decides which tiles are **shown** (only the best one per section);
   - each histogram's **Best** option decides what it **counts**: **none** (all segmentations, default) or **remove others** (only the best one per section; a change of best swaps that section's stored per-section counts, no cell-level work);
   - the bubble chart's **Best** option: **colour** / **remove others** / **none** (below).
 
   Thresholds → scores → best → what is shown and counted; the charts never change the thresholds.
-- **Tile header** (several segmentations): the samplesheet id left (shortened with … on narrow tiles), section score right, the segmentation in the middle.
+- **Tile header** (several segmentations): the samplesheet id left (shortened with … on narrow tiles), segmentation score right, the segmentation in the middle.
   With all segmentations shown it is the segmentation's name in black on its colour.
-  With **best only** it is one small dot per segmentation, overlapping, in its colour, best first (on top), all the same size.
+  With **best segmentation only** it is one small dot per segmentation, overlapping, in its colour, best first (on top), all the same size.
   Rest the mouse on a dot for ~0.3 s to show its name (passing over it or scrolling opens nothing; leaving closes it); a click works too (touchscreens).
   The name opens to the right from its dot, in its place in the stack: better dots stay on top of its left end, worse dots lie under it.
   Update **delayed**: while a threshold is dragged the dots keep their order, the first dot is the reference and the others are sized by score ÷ 1st score (capped to fit the header), so a segmentation that becomes better grows bigger than the first dot; on release the dots move to the new order and back to the same size, and the tile shows the new best.
@@ -157,8 +157,10 @@ It runs these scripts, which also work on their own:
   `decision` groups on section level: **done** (at least one segmentation goes downstream), **exclude**, **resegment**, **NaN**.
   Inside a group the sort order is kept and tiles per row applies per group; click a header to collapse it.
   The grouping, tiles per row, sidebar, info and colour layer are in the URL (`?group=tissue,decision&cols=6&side=1&info=1&layer=gene:EPCAM`).
-- **Selected section** (with **(i)**): the number selected, cells, excluded cells, µm per pixel, the SpatialData path, the samplesheet's extra columns (in the samplesheet's order), its rows in `decisions.csv` (segmentation and rule file), and a command to open it in napari.
-  Every selected tile is ringed in the bubble chart; with "best only", only the displayed segmentations can be selected.
+- **Selected section** (with **(i)**): only `print(sdata)` of the selected section's SpatialData, with the Zarr store as its folder name.
+  `lightbox precompute` writes it into the cache (`lightbox/<id>/viewer_repr.txt`); the page loads it when the panel opens.
+  A section without it shows a hint to re-run `lightbox precompute` (into the cache; `--into-sdata` data has none).
+  Every selected tile is ringed in the bubble chart; with "best segmentation only", only the displayed segmentations can be selected.
 
 ## With an agent
 

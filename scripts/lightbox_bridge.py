@@ -122,8 +122,8 @@ TOOLS = [
     dict(name="set_tiles_per_row", cli="tiles", level="view", pos="n",
          description="Zoom: tiles per row (1-16).", params=dict(TAB, n=I), required=["n"]),
     dict(name="set_best", cli="best", level="view",
-         description="Several segmentations per section: show only the best tile of each section (best_only) and/or set "
-                     "the section score (score_by: pct_kept, kept, median with score_metric).",
+         description="Several segmentations per section: show only the best segmentation of each section (best_only; 'best segmentation only' in the page) and/or set "
+                     "the segmentation score (score_by: pct_kept, kept, median with score_metric).",
          params=dict(TAB, best_only=B, score_by=S, score_metric=S)),
     dict(name="set_state", cli="set-state", level="view", pos="state",
          description="Set any part of the view state at once (JSON as in API_SPECS.md section 1; the given parts replace "
