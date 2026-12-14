@@ -1755,6 +1755,32 @@ function setSide(open) {
   writeURL(); layout(); updateToolbarTitles();
 }
 $('infoBtn').onclick = () => setInfo(!S.info);
+// Sidebar width: drag its inner edge (240 px to 60 % of the window), double-click for the default; remembered per
+// browser (localStorage). The grid re-lays out at most once per frame while dragging; the plots follow their width.
+const SIDE_W = 360, SIDE_KEY = 'lb-side-width';
+const clampSide = w => Math.round(Math.max(240, Math.min(w, window.innerWidth * 0.6)));
+function setSideWidth(w, save = true) {
+  const v = w == null ? SIDE_W : clampSide(w);
+  $('side').style.width = `${v}px`;
+  if (save) { try { if (w == null) localStorage.removeItem(SIDE_KEY); else localStorage.setItem(SIDE_KEY, String(v)); } catch { /* private mode */ } }
+  return v;
+}
+{
+  let saved = null; try { saved = Number(localStorage.getItem(SIDE_KEY)) || null; } catch { /* private mode */ }
+  if (saved) setSideWidth(saved, false);
+  const edge = $('sideEdge'); let drag = null, pending = false;
+  const relayout = () => { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; layout(); }); };
+  edge.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0) return;
+    ev.preventDefault(); try { edge.setPointerCapture(ev.pointerId); } catch { /* a synthetic pointer */ }
+    drag = { x: ev.clientX, w: $('side').getBoundingClientRect().width }; document.body.classList.add('resizing');
+  });
+  edge.addEventListener('pointermove', ev => { if (!drag) return; setSideWidth(drag.w + drag.x - ev.clientX, false); relayout(); });
+  const end = () => { if (!drag) return; drag = null; document.body.classList.remove('resizing'); setSideWidth($('side').getBoundingClientRect().width); layout(); };
+  edge.addEventListener('pointerup', end); edge.addEventListener('pointercancel', end);
+  edge.addEventListener('dblclick', () => { setSideWidth(null); layout(); });
+  window.addEventListener('resize', () => { const w = $('side').getBoundingClientRect().width; if (w && clampSide(w) !== Math.round(w)) { setSideWidth(w, false); layout(); } });
+}
 $('sideBtn').onclick = () => setSide(!S.side);
 // the sidebar's "+": Filter cells (histogram) or Overview (bubble chart)
 $('addPlot').onclick = ev => { ev.stopPropagation(); const m = $('addMenu'); m.style.display = m.style.display === 'block' ? 'none' : 'block'; };
