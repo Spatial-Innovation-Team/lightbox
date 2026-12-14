@@ -1,0 +1,4 @@
+id,path,tissue
+A1,/data/skin_a1.zarr,skin
+A2,/data/skin_a2.zarr,skin
+B1,/data/breast_b1.zarr,breast
