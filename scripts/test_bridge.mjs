@@ -2,6 +2,7 @@
 // headless Chromium (Playwright). Starts its own helper with LIGHTBOX_HOME = a temporary folder (~/.lightbox is not touched).
 //
 //   node scripts/test_bridge.mjs <lightbox index.html URL or samplesheet.csv> [--metric M] [--min 0.5] [--annotate] [--shots dir]
+//   (a server that needs the token: give its link, http://localhost:<port>/<site>/index.html#lb-token=<token>)
 //
 // --annotate also writes decisions (apply_rule, then undo): ONLY on a test site, never on pages people use.
 import { spawn } from 'node:child_process';
@@ -55,14 +56,14 @@ try {
   check(tools.length >= 19, `tools/list: ${tools.length} tools`);
 
   const opened = await tool('open_lightbox', { target, browser: 'none', wait: 0 });
-  check(/#lb-bridge=\d+\.[\w-]+\.\w+$/.test(opened.open_this), 'open_lightbox gives the URL with the bridge parameters');
+  check(/[#&]lb-bridge=\d+\.[\w-]+\.\w+$/.test(opened.open_this), 'open_lightbox gives the URL with the bridge parameters');
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', e => errors.push(String(e))); page.on('dialog', d => d.accept());
   await page.goto(opened.open_this);
   const tab = await poll(async () => (await tool('list_tabs')).find(t => t.tab === opened.tab));
   check(!!tab, `the page connected (${tab?.browser}, access ${tab?.access})`);
-  check(!page.url().includes('lb-bridge'), `token removed from the address bar (${page.url()})`);
+  check(!page.url().includes('lb-bridge'), `bridge parameters removed from the address bar (${page.url().split('#')[0]})`);
   check(await page.evaluate(() => !!sessionStorage.getItem('lb-bridge')), 'kept in sessionStorage');
   check(await page.locator('#agentPop').isVisible(), 'access popover shown once on connecting');
   if (shots) await page.screenshot({ path: join(shots, 'agent_connected.png') });
@@ -261,7 +262,7 @@ try {
   // a pasted Lightbox URL: open_lightbox opens that view in a new connected tab
   const viewUrl = await p3.evaluate(() => location.href);
   const o5 = await tool('open_lightbox', { target: viewUrl, browser: 'none', wait: 0 });
-  check(o5.open_this.startsWith(viewUrl + '#lb-bridge='), `a pasted Lightbox URL opens that view (${viewUrl.split('?')[1] || 'no query'}) in a new tab`);
+  check(o5.open_this.startsWith(viewUrl + (viewUrl.includes('#') ? '&' : '#') + 'lb-bridge='), `a pasted Lightbox URL opens that view (${viewUrl.split('?')[1] || 'no query'}) in a new tab`);
   await p3.close(); await p4.close();
   check(!errors.length, `no page errors ${errors.join(' | ')}`);
 } catch (err) { console.error(err); process.exitCode = 1; }
