@@ -19,17 +19,13 @@ lightbox install claude-code
 ```
 
 `lightbox install claude-code` adds Lightbox to Claude Code as an MCP server.
-It shows what it will change and asks before changing anything.
 Then make a samplesheet (see [below](#samplesheet)), start Claude Code and ask, for example:
 
-> Open my samplesheet /path/to/samplesheet.csv in Lightbox
+> Open /path/to/samplesheet.csv in Lightbox
 
 The agent opens Lightbox in your browser.
-Then it can read and change the view with you, e.g. "exclude cells with fewer than 20 transcripts" or "which sections look worst?".
+Then it can read and change the view with you, e.g. "add a histogram with the number of cells with a certain cell area" or "exclude cells with fewer than 20 transcripts".
 Sections that aren't precomputed yet are precomputed in the background and appear in the page when ready.
-
-Codex and Claude Desktop aren't supported by `lightbox install` yet.
-Add the MCP server `lightbox bridge mcp` by hand (Codex: [examples/codex_config.toml](examples/codex_config.toml)).
 
 Already have Lightbox open?
 Click the plug icon at the top right, **Connect agent**, and paste the code (`lightbox:XXX-XXX`) into the agent chat.
