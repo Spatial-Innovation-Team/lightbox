@@ -50,7 +50,8 @@ Tested with spatialdata 0.9.0 and 0.8.0 (zarr 3.4.2) and 0.7.2 (zarr 3.1.5, annd
 ```
 lightbox/
 ├── <id>/          only what the precompute adds (viewer_* images, viewer columns, uns/qc_viewer), laid out like the
-│                  SpatialData, plus copies of the metadata files it changes; no links, no absolute paths
+│                  SpatialData, plus copies of the metadata files it changes; no links, no absolute paths;
+│                  viewer_repr.txt = print(sdata) for the (i) panel (Zarr store as its folder name only)
 ├── <id>.json      state: fingerprint of the inputs, the tables and image used, version
 ├── stats.json     the metric ranges (bucket edges) of the last run; lightbox launch reuses them for the sections it adds
 └── .site/         the site `lightbox launch` builds (rebuilt each launch and when a section is added)
@@ -65,6 +66,7 @@ lightbox/
   The page polls `sections.json` while `precomputing` is true; when sections were added it reloads and restores its view state (`getState` / `setState`, kept in sessionStorage) and scroll position, and the agent bridge reconnects.
   It waits with the reload while the user drags, types, has a menu open or an agent call is changing the view.
   Sections that are precomputed but out of date are shown as they are; `lightbox precompute` redoes them.
+- An up-to-date entry without `viewer_repr.txt` (precomputed before it existed) gets it on the next `lightbox precompute`, without redoing the rest.
 - `--into-sdata --backup-dir DIR` keeps the old behaviour: add-only into the SpatialData, with a backup first; `--undo` takes it out again.
   `build_app.py` uses such data when there is no cache entry.
 - Overrides: `--tables`, `--metrics`, `--image`, `--cache-dir`, `--force`, `--only`.

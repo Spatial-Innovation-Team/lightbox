@@ -7,6 +7,8 @@ usage:
 
 Default output: a cache folder next to the samplesheet (<samplesheet folder>/lightbox/<id>/ and <id>.json), never the
 SpatialData; sections whose cache is up to date are skipped (see "cache folder" below and docs/DEVELOPMENT.md).
+<id>/viewer_repr.txt is print(sdata) of the section (the associated Zarr store as its folder name only, no absolute
+path), shown in the viewer's (i) panel; an up-to-date entry without it gets it on the next run.
 --into-sdata writes into each SpatialData instead (add-only, backup first; --undo takes it out again).
 
 Found by itself (the flags override):
@@ -690,6 +692,28 @@ def verify(sd: Path, before, new_cols):
 OVERLAY_REAL = lambda tables: [".", "images", "tables", *[f"tables/{t}{s}" for t in tables for s in ("", "/obs", "/uns")]]
 
 
+REPR_FILE = "viewer_repr.txt"
+
+
+def sdata_repr(src: Path):
+    """print(sdata) of a section's SpatialData, with the associated Zarr store as its folder name (no absolute path)."""
+    import spatialdata as sd
+    text = repr(sd.read_zarr(src))
+    for full in sorted({str(src), str(src.resolve())}, key=len, reverse=True):
+        text = text.replace(full, src.name)
+    return re.sub(r"(Zarr store: ).*?([^/\\]+?)[/\\]?$", r"\1\2", text, flags=re.M)
+
+
+def write_repr(src: Path, dst: Path):
+    """dst/viewer_repr.txt = sdata_repr(src); a failure only leaves it out (the panel then asks for a re-run)."""
+    try:
+        (dst / REPR_FILE).write_text(sdata_repr(src).rstrip() + "\n")
+        return True
+    except Exception as err:  # noqa: BLE001  (spatialdata may fail on odd data: the precompute itself is done)
+        log(f"WARNING: print(sdata) of {src.name} not written: {err}")
+        return False
+
+
 def make_overlay(src: Path, dst: Path, tables):
     real = OVERLAY_REAL(tables)
     for rel in real:
@@ -787,7 +811,11 @@ def run_cache(sid, src: Path, tables, stats, args, cache: Path):
     state_file, dst = cache / f"{sid}.json", cache / sid
     st = cache_state(cache, sid)
     if st and not args.force and st.get("fingerprint") == fp and st.get("stats") == sh:
-        log(f"{sid}: up to date, skipped")
+        if not (dst / REPR_FILE).exists() and not args.dry_run and write_repr(src, dst):
+            state_file.write_text(json.dumps({**st, "repr": REPR_FILE}, indent=1))  # a new stamp: build_app relinks
+            log(f"{sid}: up to date; print(sdata) added")
+        else:
+            log(f"{sid}: up to date, skipped")
         return "skipped"
     tmp = cache / f"{sid}.tmp"
     if tmp.exists():
@@ -812,6 +840,7 @@ def run_cache(sid, src: Path, tables, stats, args, cache: Path):
         safe_rmtree(tmp, cache)
         return "dry-run"
     strip_overlay(tmp)
+    has_repr = write_repr(src, tmp)
     if state_file.exists():
         state_file.unlink()  # the entry is incomplete until the new state file is written
     if dst.exists():
@@ -820,7 +849,7 @@ def run_cache(sid, src: Path, tables, stats, args, cache: Path):
     if (cache / ".backup" / sid).exists():
         safe_rmtree(cache / ".backup" / sid, cache)
     state_file.write_text(json.dumps({"id": sid, "fingerprint": fp, "stats": sh, "tables": tables,
-                                      "image": img, "version": VERSION,
+                                      "image": img, "version": VERSION, **({"repr": REPR_FILE} if has_repr else {}),
                                       "written": datetime.datetime.now().isoformat(timespec="seconds")}, indent=1))
     log(f"{sid}: written to {dst}")
     return "written"

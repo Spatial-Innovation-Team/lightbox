@@ -108,9 +108,9 @@ Tables
   The row's extra columns are the metadata of all its tiles.
 - **App:** one tile per entry, labelled with the table name without its suffix (`cell_table` → cell, `cellpose_boundaries` → cellpose) as a pill in the bottom-left corner, one colour per segmentation.
   All tiles share one grid, filled left to right (tiles per row from +/−); the segmentations of an object needn't stay together.
-  Tiles are sorted by the **section score**, picked in the toolbar: % kept cells (default), number of kept cells, or the median of a metric over the kept cells (`score()` in `app/main.js`; view state `"score": {"by": "pct_kept" | "kept" | "median", "metric"}`).
-  The score, the order and "best only" update live while a threshold is dragged.
-  All panels have the same plain frame, and "best only" hides all but the best of each object.
+  Tiles are sorted by the **segmentation score**, picked in the toolbar: % kept cells (default), number of kept cells, or the median of a metric over the kept cells (`score()` in `app/main.js`; view state `"score": {"by": "pct_kept" | "kept" | "median", "metric"}`).
+  The score, the order and "best segmentation only" update live while a threshold is dragged.
+  All panels have the same plain frame, and "best segmentation only" hides all but the best of each object.
 - **A section may have only some of the `--tables`** (e.g. cellpose in only some objects).
 
 ## 4. Built in the browser (not stored)
