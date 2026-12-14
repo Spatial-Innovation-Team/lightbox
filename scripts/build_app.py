@@ -141,12 +141,14 @@ def build(out: Path, sheet: Path, cache: Path = None, precomputing=False, quiet=
             else:
                 os.symlink(src.resolve(), link)
         meta = {c: r.get(c, "") for c in extra}
+        # print(sdata), for the (i) panel: in the cache entry (precompute_viewer.py), loaded only when the panel opens
+        rep = {"repr": "viewer_repr.txt"} if cached and (cache / sid / "viewer_repr.txt").is_file() else {}
         if tables == ["table"]:
-            sections.append({"id": sid, "name": sid, "path": str(src.resolve()), "meta": meta})
+            sections.append({"id": sid, "name": sid, "path": str(src.resolve()), "meta": meta, **rep})
             continue
         for t in tables:  # one entry per segmentation table
             sections.append({"id": f"{sid}:{t}", "name": f"{sid} · {t}", "path": str(src.resolve()), "meta": meta,
-                             "sdata": sid, "table": t, "object": sid, "segmentation": t})
+                             "sdata": sid, "table": t, "object": sid, "segmentation": t, **rep})
     for f in ("index.html", "main.js", "worker.js", "bridge.js"):
         shutil.copy(app / f, out / f)
     # ids: every samplesheet id in order (also those left out), so decisions.csv can give each one a row.
