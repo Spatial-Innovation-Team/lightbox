@@ -4,7 +4,7 @@ For people working on Lightbox itself.
 Setup for users: the [main README](../README.md).
 
 - **Goals:** [SPECS.md](../SPECS.md).
-  **Data layout** (what the precompute writes, into the cache folder or the SpatialData): [DATA_SPECS.md](../DATA_SPECS.md).
+  **Data layout** (what the precompute writes, into the precompute folder or the SpatialData): [DATA_SPECS.md](../DATA_SPECS.md).
   **View state, decisions and the agent bridge:** [API_SPECS.md](../API_SPECS.md).
 - **Using the viewer** (toolbar, plots, Best, decisions): [app/README.md](../app/README.md).
 - **The earlier Vitessce viewer** (v0.1.0, `viewer/`): [LEGACY_VITESSCE.md](LEGACY_VITESSCE.md).
@@ -16,8 +16,8 @@ Setup for users: the [main README](../README.md).
 ├── lightbox/cli.py             the `lightbox` command: precompute, launch, demo, bridge (wraps the scripts)
 ├── app/                        Lightbox: index.html, main.js, worker.js, bridge.js (no build step)
 ├── scripts/
-│   ├── precompute_viewer.py    computes what the app needs: into the cache folder (default) or the SpatialData
-│   ├── build_app.py            samplesheet -> a site folder (app files, sections.json, the cache laid over the data)
+│   ├── precompute_viewer.py    computes what the app needs: into the precompute folder (default) or the SpatialData
+│   ├── build_app.py            samplesheet -> a site folder (app files, sections.json, the precompute folder laid over the data)
 │   ├── serve_cors.py           file server (CORS, byte ranges) + the decisions endpoint
 │   ├── lightbox_bridge.py      agent bridge: helper, CLI and MCP server
 │   ├── make_dummy_data.py      dummy SpatialData objects (2-3 segmentations each) for tests
@@ -43,7 +43,7 @@ pip install -e .
 Tested with spatialdata 0.9.0 and 0.8.0 (zarr 3.4.2) and 0.7.2 (zarr 3.1.5, anndata 0.12.10; Python 3.12). spatialdata 0.8 and newer name an image's pyramid levels `s0`, `s1`, … instead of `0`, `1`, …; the app and the precompute read the level names from the image's multiscales metadata, so data written by either works.
 `build_app.py`, `serve_cors.py` and `lightbox_bridge.py` need only the Python standard library; `lightbox launch` too, unless it has sections to precompute.
 
-## Precompute: cache folder
+## Precompute folder
 
 `lightbox precompute` (`precompute_viewer.py`) writes into `<samplesheet folder>/lightbox/` by default:
 
@@ -59,7 +59,7 @@ lightbox/
 
 - **Up to date** = same fingerprint (a hash of the contents of the inputs: each segmentation table's metadata, obs, obsm/spatial and uns/segmentation, the metadata of its region, image and SpoQC elements), same metric ranges over all sections (the bucket edges are shared, so adding a section with a wider range redoes all), same version.
   File times and paths aren't part of it, so a copied or moved project folder stays up to date.
-- `build_app.py` lays `<id>/` over the SpatialData (from the samplesheet path) in `<site>/sdata/<id>`: folders for the groups both have, links to the cache's files where it has them, links into the SpatialData for the rest.
+- `build_app.py` lays `<id>/` over the SpatialData (from the samplesheet path) in `<site>/sdata/<id>`: folders for the groups both have, links to the precompute folder's files where it has them, links into the SpatialData for the rest.
   Without the SpatialData, the tiles still show (only the colour layers of other obs columns and genes need it).
 - `lightbox launch` (`scripts/launch.py`) serves the precomputed sections at once and runs `precompute_viewer.py --only <the missing ids> --stats lightbox/stats.json` in the background.
   Each section that is written is added to `.site/sections.json` (`pending` lists those still missing, `precomputing` is true while it runs).
@@ -68,8 +68,8 @@ lightbox/
   Sections that are precomputed but out of date are shown as they are; `lightbox precompute` redoes them.
 - An up-to-date entry without `viewer_repr.txt` (precomputed before it existed) gets it on the next `lightbox precompute`, without redoing the rest.
 - `--into-sdata --backup-dir DIR` keeps the old behaviour: add-only into the SpatialData, with a backup first; `--undo` takes it out again.
-  `build_app.py` uses such data when there is no cache entry.
-- Overrides: `--tables`, `--metrics`, `--image`, `--cache-dir`, `--force`, `--only`.
+  `build_app.py` uses such data when the precompute folder has no entry for it.
+- Overrides: `--tables`, `--metrics`, `--image`, `--precompute-dir`, `--force`, `--only`.
 
 ## Tests
 

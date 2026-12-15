@@ -117,6 +117,7 @@ Example: [examples/samplesheet.csv](examples/samplesheet.csv).
 ## More
 
 - Using the viewer: [app/README.md](app/README.md)
+- Words Lightbox uses: [GLOSSARY.md](GLOSSARY.md)
 - For developers: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (layout, tests, versions), [SPECS.md](SPECS.md), [DATA_SPECS.md](DATA_SPECS.md), [API_SPECS.md](API_SPECS.md)
 
 ## Licence

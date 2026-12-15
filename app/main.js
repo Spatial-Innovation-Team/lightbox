@@ -1271,7 +1271,7 @@ function renderSettings(p) {
     for (const col of HIST_COLORS) { const b = el('button', { className: 'swatch', title: col, onclick: () => { h.color = col; renderPlots(); renderSettings(p); } }); b.style.background = col; b.setAttribute('aria-checked', String(col === h.color)); sw.append(b); }
     const ci = el('input', { type: 'color', value: h.color, title: 'Other colour', oninput: () => { h.color = ci.value.toUpperCase(); renderPlots(); } }); sw.append(ci);
     add(lab('Colour'), sw);
-    if (S.segMode) add(lab('Best'), selectOf([['none', 'none (all segmentations)'], ['remove', 'remove others (best segmentation only)']], h.best, v => { h.best = v; schedule(); }, 'Best'));
+    if (S.segMode) add(lab('Best'), selectOf([['none', 'none (all segmentations)'], ['remove', 'best segmentation only']], h.best, v => { h.best = v; schedule(); }, 'Best'));
   } else {
     const c = p.c, keys = chartKeys(), ckeys = chartKeys(true);
     const thrRow = ax => {
@@ -1285,7 +1285,7 @@ function renderSettings(p) {
       add(lab(ax), selectOf(keys.map(k => [k, keyLabel(k)]), c[ax], v => { c[ax] = v; c.thr[ax] = { on: false, value: null, bad: null }; chartKeysChanged(c); renderSettings(p); schedule(); }, ax), thrRow(ax));
     }
     add(lab('Colour'), selectOf(ckeys.map(k => [k, keyLabel(k)]), c.color, v => { c.color = v; chartKeysChanged(c); schedule(); }, 'Colour'));
-    if (S.segMode) add(lab('Best'), selectOf([['colour', 'colour (best highlighted)'], ['remove', 'remove others'], ['none', 'none']], c.best, v => { c.best = v; schedule(); }, 'Best'));
+    if (S.segMode) add(lab('Best'), selectOf([['colour', 'colour (best highlighted)'], ['remove', 'best only'], ['none', 'none']], c.best, v => { c.best = v; schedule(); }, 'Best'));
   }
   add(el('div', { className: 'pop-row' }, el('button', { textContent: '− Remove', onclick: () => removePlot(p) })));
 }
@@ -1421,11 +1421,13 @@ window.addEventListener('resize', () => layout());
 
 // ---- decisions (decisions.csv next to the samplesheet; DATA_SPECS / API_SPECS) -------------------------------------
 // One row per decision: id (samplesheet id), decision, rule_set. decision = a segmentation name (goes downstream, with
-// its rule file filter/<datetime>.json), 'exclude', 'resegment', or empty (undecided, NaN). Every samplesheet id has at
+// its rule file filter/<datetime>.json), 'discard', 'resegment', or empty (undecided, NaN). Every samplesheet id has at
 // least one row. Saved through the server (scripts/serve_cors.py, POST api/decisions) after every action.
+// Older files wrote 'exclude' for 'discard': it is read as 'discard' and written back as 'discard'.
 const D = { rows: [], ids: [], status: 'not loaded', saved: null, unsaved: false, filters: {} }; // filters: rule files made in this page
-const isDownstream = d => !!d && d !== 'exclude' && d !== 'resegment';
-// section level: done (>= 1 segmentation downstream), exclude, resegment or NaN
+const isDownstream = d => !!d && d !== 'discard' && d !== 'resegment';
+const readDecision = d => (d === 'exclude' ? 'discard' : d || '');
+// section level: done (>= 1 segmentation downstream), discard, resegment or NaN
 function sectionDecision(id) {
   const rows = D.rows.filter(r => r.id === id);
   if (rows.some(r => isDownstream(r.decision))) return 'done';
@@ -1462,7 +1464,7 @@ async function loadDecisions() {
       const [head, ...body] = parseCSV(await r.text());
       const ix = ['id', 'decision', 'rule_set'].map(c => head.indexOf(c));
       if (ix[0] < 0 || ix[1] < 0) throw new Error('decisions.csv needs the columns id, decision, rule_set');
-      D.rows = body.map(x => ({ id: x[ix[0]], decision: x[ix[1]] || '', rule_set: ix[2] >= 0 ? x[ix[2]] || '' : '' }));
+      D.rows = body.map(x => ({ id: x[ix[0]], decision: readDecision(x[ix[1]]), rule_set: ix[2] >= 0 ? x[ix[2]] || '' : '' }));
       D.status = `loaded decisions.csv (${D.rows.length} rows)`;
     } else D.status = `could not read decisions (${r.status}); use Download`;
   } catch (err) { D.status = `could not read decisions (${err.message}); use Download`; }
@@ -1534,7 +1536,7 @@ function pctKept(tiles) {
 const stamp = () => { const d = new Date(), p = x => String(x).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`; };
 const describe = rows => rows.map(r => r.decision + (r.rule_set ? ` (${r.rule_set})` : '')).join(', ');
 // Apply current rule: one row per selected tile = the segmentation shown in it, all with one new rule file. Replaces the
-// section's row of the same segmentation and its exclude / resegment row (asks first); NaN rows are replaced silently.
+// section's row of the same segmentation and its discard / resegment row (asks first); NaN rows are replaced silently.
 async function applyRule(tiles) {
   const file = `filter/${stamp()}.json`;
   const pairs = new Map(); // id -> Set of segmentations
@@ -1557,7 +1559,7 @@ async function applyRule(tiles) {
   D.filters[file] = content;
   return saveDecisions({ [file]: content });
 }
-// Exclude / Resegment: all of the section's rows become one row (asks first if a non-empty decision would change).
+// Discard / Resegment: all of the section's rows become one row (asks first if a non-empty decision would change).
 async function decideSections(tiles, decision) {
   const ids = [...new Set(tiles.map(s => s.object))];
   const replaced = [];
@@ -1571,7 +1573,7 @@ async function decideSections(tiles, decision) {
   return saveDecisions();
 }
 // Reset annotations: the selected segmentations go back to undecided. Per tile: its segmentation's row, and the
-// section's exclude / resegment row; a section left without rows gets one NaN row. Asks if a decision is removed.
+// section's discard / resegment row; a section left without rows gets one NaN row. Asks if a decision is removed.
 async function resetTiles(tiles) {
   const drop = new Set();
   for (const s of tiles) for (const r of D.rows) if (r.id === s.object && r.decision && (r.decision === segName(s) || !isDownstream(r.decision))) drop.add(r);
@@ -1592,12 +1594,12 @@ function openMenu(x, y) {
   const add = (tag, cls, txt) => { const el = document.createElement(tag); if (cls) el.className = cls; el.textContent = txt; menu.append(el); return el; };
   add('div', 'ctx-head', `${ids.size} section${ids.size === 1 ? '' : 's'} selected${tiles.length !== ids.size ? ` (${tiles.length} tiles)` : ''}`);
   const act = (label, fn) => { const b = add('button', 'ctx-item', label); b.onclick = async () => { closeMenu(); await fn(); }; return b; };
-  // Annotate ▸ (submenu: Apply current rule / Exclude / Resegment) and Reset annotations
+  // Annotate ▸ (submenu: Apply current rule / Discard / Resegment) and Reset annotations
   const ann = add('div', 'ctx-item ctx-parent', 'Annotate'); ann.dataset.action = 'annotate'; ann.tabIndex = 0;
   const sub = document.createElement('div'); sub.className = 'ctx-submenu'; ann.append(sub);
   const subAct = (label, action, fn) => { const b = document.createElement('button'); b.className = 'ctx-item'; b.textContent = label; b.dataset.action = action; b.onclick = async ev => { ev.stopPropagation(); closeMenu(); await fn(); }; sub.append(b); };
   subAct('Apply current rule', 'apply', () => applyRule(tiles));
-  subAct('Exclude', 'exclude', () => decideSections(tiles, 'exclude'));
+  subAct('Discard', 'discard', () => decideSections(tiles, 'discard'));
   subAct('Resegment', 'resegment', () => decideSections(tiles, 'resegment'));
   ann.onclick = () => ann.classList.add('open');
   act('Reset annotations', () => resetTiles(tiles)).dataset.action = 'reset';
@@ -1616,7 +1618,7 @@ $('gl').addEventListener('wheel', closeMenu);
 // ---- grouping (as in v0.1.0): one or more levels, each 'decision' or a samplesheet column ----
 // Headers show the value and the count ("› Skin   12 sections"), nested levels indented; groups ordered by value
 // (numbers numerically), empty values in '(missing)' at the end. decision is on section level: done (>= 1 segmentation
-// goes downstream), exclude, resegment, NaN; each group shows the sections' displayed tiles (after "best only").
+// goes downstream), discard, resegment, NaN; each group shows the sections' displayed tiles (after "best only").
 // Inside a group the current sort order is kept and tiles per row applies per group. Collapsed groups aren't drawn.
 const MISSING_V = '(missing)';
 const isNum = v => v !== '' && v != null && !Number.isNaN(Number(v));
@@ -1632,7 +1634,7 @@ function groupColumns() {
   }
   return out;
 }
-const DECISION_ORDER = { done: 0, exclude: 1, resegment: 2, NaN: 3 };
+const DECISION_ORDER = { done: 0, discard: 1, resegment: 2, NaN: 3 };
 function compareValues(col, a, b) {
   if (a === b) return 0;
   if (col === 'decision') return (DECISION_ORDER[a] ?? 9) - (DECISION_ORDER[b] ?? 9) || a.localeCompare(b);
@@ -2133,11 +2135,12 @@ function screenshot({ maxWidth = 1280 } = {}) {
     } catch (err) { reject(err); }
   }));
 }
-// Annotate (decisions.csv): apply_rule (the current rules, one row per segmentation), exclude, resegment or reset; the
+// Annotate (decisions.csv): apply_rule (the current rules, one row per segmentation), discard, resegment or reset; the
 // page asks the user before a non-empty decision is replaced, as for the context menu.
 async function decide({ sections, action, segmentation = null } = {}) {
   await startedP;
-  if (!['apply_rule', 'exclude', 'resegment', 'reset'].includes(action)) throw new Error('action: apply_rule, exclude, resegment or reset');
+  if (action === 'exclude') action = 'discard'; // the older name
+  if (!['apply_rule', 'discard', 'resegment', 'reset'].includes(action)) throw new Error('action: apply_rule, discard, resegment or reset');
   const tiles = tilesFor(sections, segmentation);
   const hidden = tiles.filter(s => !order.includes(s));
   if (hidden.length) throw new Error(`not shown, so not decidable (best segmentation only): ${hidden.map(s => s.id).join(', ')}`);
@@ -2154,7 +2157,7 @@ async function decide({ sections, action, segmentation = null } = {}) {
 }
 // undo of an agent's decision: the rows as they were (saved like any change; the server keeps a backup)
 async function restoreDecisions(rows) {
-  D.rows = rows.map(r => ({ id: r.id, decision: r.decision || '', rule_set: r.rule_set || '' }));
+  D.rows = rows.map(r => ({ id: r.id, decision: readDecision(r.decision), rule_set: r.rule_set || '' }));
   decisionsChanged();
   return saveDecisions();
 }
