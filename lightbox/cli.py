@@ -6,7 +6,8 @@
   lightbox launch SAMPLESHEET       serve Lightbox on this computer (127.0.0.1) and open the browser: the precomputed
                                     sections at once; the missing ones are precomputed in the background and appear
                                     in the page when ready. All options: lightbox launch --help
-  lightbox demo OUT_DIR [--n-objects 3]   make test data with a samplesheet (OUT_DIR/samplesheet.csv)
+  lightbox example [OUT_DIR]        make synthetic example data with a samplesheet (default ./lightbox-example;
+                                    OUT_DIR/samplesheet.csv). All options: lightbox example --help
   lightbox install claude-code      connect Claude Code to Lightbox (registers the MCP server; asks first)
   lightbox bridge ...               the agent bridge (MCP server / CLI): lightbox bridge --help
 
@@ -39,9 +40,9 @@ def main(argv=None):
     elif cmd == "launch":
         import launch
         launch.main(rest)
-    elif cmd == "demo":
+    elif cmd == "example":
         import make_dummy_data
-        make_dummy_data.main(rest)
+        make_dummy_data.main(rest, example=True)
     elif cmd == "install":
         from lightbox import install
         install.main(rest)
