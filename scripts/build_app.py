@@ -14,15 +14,34 @@ in the SpatialData itself (precompute_viewer.py --into-sdata). Sections without 
 and <out_dir>/sections.json = {samplesheet, columns, ids, sections: [{id, name, path, meta: {column: value}}], pending,
 precomputing, stamps} (pending: the ids left out; precomputing: lightbox launch is precomputing them).
 
-Several segmentations per object: a SpatialData precomputed with --tables (tables other than "table", e.g.
-cell_table, nucleus_table) gives one entry per (object, table), with id "<id>:<table>", sdata = <id> (the link),
-table, object = <id>, segmentation = <table>, and the row's metadata. The app then shows one tile per segmentation.
+Several segmentations per object (tables other than "table", e.g. table_vendor, table_proseg) give one entry per
+(object, table), with id "<id>:<table>", sdata = <id> (the link), table, object = <id>, segmentation = <table>,
+label (the segmentation's name, segmentation_labels() below) and the row's metadata. The app then shows one tile per
+segmentation, named by its label (the table name on hover).
 Serve <out_dir> (scripts/serve_cors.py) and open index.html. Read-only on the SpatialData.
 """
 import csv, json, os, re, shutil, sys
 from pathlib import Path
 
 REQUIRED = ("id", "path")
+
+
+def segmentation_labels(tables):
+    """The names of a section's segmentations, following RFC 6 (spatialdata-spec): table_<method> -> <method> (vendor,
+    proseg, cellpose, ...); any other table -> "unknown", then "unknown 2", "unknown 3", ... in the order given.
+    Same rule as segmentationLabels() in app/main.js."""
+    out = {t: t[len("table_"):] for t in tables if t.startswith("table_") and len(t) > len("table_")}
+    used, n = set(out.values()), 0
+    for t in tables:
+        if t not in out:
+            while True:
+                n += 1
+                label = "unknown" if n == 1 else f"unknown {n}"
+                if label not in used:
+                    break
+            out[t] = label
+            used.add(label)
+    return {t: out[t] for t in tables}
 
 
 def fail(msg):
@@ -146,9 +165,11 @@ def build(out: Path, sheet: Path, cache: Path = None, precomputing=False, quiet=
         if tables == ["table"]:
             sections.append({"id": sid, "name": sid, "path": str(src.resolve()), "meta": meta, **rep})
             continue
+        labels = segmentation_labels(tables)
         for t in tables:  # one entry per segmentation table
-            sections.append({"id": f"{sid}:{t}", "name": f"{sid} · {t}", "path": str(src.resolve()), "meta": meta,
-                             "sdata": sid, "table": t, "object": sid, "segmentation": t, **rep})
+            sections.append({"id": f"{sid}:{t}", "name": f"{sid} · {labels[t]}", "path": str(src.resolve()),
+                             "meta": meta, "sdata": sid, "table": t, "object": sid, "segmentation": t,
+                             "label": labels[t], **rep})
     for f in ("index.html", "main.js", "worker.js", "bridge.js"):
         shutil.copy(app / f, out / f)
     # ids: every samplesheet id in order (also those left out), so decisions.csv can give each one a row.

@@ -632,7 +632,7 @@ function drawOverlay() {
   if (overlay.width !== Math.round(width * dpr)) { overlay.width = Math.round(width * dpr); overlay.height = Math.round(height * dpr); }
   octx.setTransform(dpr, 0, 0, dpr, 0, 0); octx.clearRect(0, 0, width, height);
   octx.font = '11px system-ui, sans-serif'; octx.textBaseline = 'bottom';
-  dotHits = [];
+  dotHits = []; pillHits = [];
   for (const s of S.sections) {
     if (!s.visible) continue;
     const x = (s.wx - cam.x) * cam.z, y = (s.wy - cam.y) * cam.z, w = s.wsize * cam.z;
@@ -667,12 +667,23 @@ function drawOverlay() {
 //   Update "delayed": while a threshold is dragged, the order stays as it was (the tile keeps showing that first
 //   segmentation) and the other dots are sized by score / 1st score (capped to fit the header); on release they move to
 //   the new order and back to the same size in a short animation. Update "instant": the order follows live.
-// Name = the table name without its suffix (cell_table -> cell, cellpose_boundaries -> cellpose).
-const stripSeg = n => (n || '').replace(/_(boundaries|circles|polygons|table|labels|shapes)$/, '');
-const segLabel = s => stripSeg(s.table) || s.table;
-// The segmentation a decision names: the table's shapes element without its suffix (cell_boundaries -> cell,
-// cell_circles -> cell, cellpose_boundaries -> cellpose); the table name if the region is unknown.
-const segName = s => stripSeg(s.region) || segLabel(s);
+// Name (RFC 6): table_<method> -> <method> (vendor, proseg, cellpose, ...); any other table -> unknown, unknown 2, ...
+// per section (sections.json "label", else segmentationLabels below). The table name shows on hover.
+// Same rule as segmentation_labels() in scripts/build_app.py.
+function segmentationLabels(tables) {
+  const out = new Map(tables.filter(t => t.length > 6 && t.startsWith('table_')).map(t => [t, t.slice(6)]));
+  const used = new Set(out.values());
+  let n = 0;
+  for (const t of tables) {
+    if (out.has(t)) continue;
+    let l; do { n++; l = n === 1 ? 'unknown' : `unknown ${n}`; } while (used.has(l));
+    out.set(t, l); used.add(l);
+  }
+  return out;
+}
+const segLabel = s => s.label || s.table;
+// The segmentation a decision names: its label (decisions made with the earlier names are not converted)
+const segName = segLabel;
 const SEG_COLORS = ['#2bb5b8', '#f5a54a', '#8b7cf6', '#e5484d', '#46a758', '#d6409f'];
 const segColors = new Map();
 function segColor(s) {
@@ -697,6 +708,7 @@ function pill(text, col, cx, cy, h, minX, maxX, fs) {
 const DOT_R = 5, DOT_MAX = 1.6, DOT_MIN = 0.3, DOT_TAU = 70; // radius; size cap / floor (× DOT_R); easing (ms)
 const dotState = new Map();  // object -> Map(section -> {x, r}): the dots as last drawn (for the animation)
 let dotHits = [], dotOpen = null, dotTime = 0; // click targets; the opened dot (a section); time of the last frame
+let pillHits = []; // the name pills drawn (all segmentations shown): hover shows the table name
 function dotTargets(obj) {
   const list = (segDrag.on ? segDrag.rank : S.rank)?.get(obj) || [];
   const ref = score(list[0] || {});
@@ -786,7 +798,7 @@ function drawSegLabel(s, x, y, w, e) {
   const cy = y - LABEL_H / 2 - 1;
   if (maxX - minX >= 12) {
     if (S.bestOnly) drawSegDots(s, x + w / 2, cy, minX, maxX, x + w);
-    else pill(segLabel(s), segColor(s), x + w / 2, cy, Math.min(15, LABEL_H - 3), minX, maxX, w >= 120 ? 11 : 10);
+    else pillHits.push({ s, ...pill(segLabel(s), segColor(s), x + w / 2, cy, Math.min(15, LABEL_H - 3), minX, maxX, w >= 120 ? 11 : 10) });
   }
   octx.font = '11px system-ui, sans-serif';
 }
@@ -819,6 +831,11 @@ function clickDot(ev) {
   return !!hit;
 }
 const overDot = ev => !!dotAt(ev);
+// the segmentation under the mouse (its name pill, or its dot): its table name shows as a tooltip
+function nameAt(ev) {
+  const r = $('gl').getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
+  return dotAt(ev)?.s || pillHits.find(d => px >= d.x && px <= d.x + d.w && py >= d.y && py <= d.y + d.h)?.s || null;
+}
 
 // ---- plots in the sidebar: "Filter cells" (histogram) and "Overview" (bubble chart) ------------------------------
 // The sidebar starts closed and empty; its "+" adds a plot. Every plot has ONE settings button (gear) that opens a
@@ -1342,8 +1359,11 @@ function renderInfo() {
   const stage = $('gl');
   let down = null;
   stage.addEventListener('pointerdown', ev => { down = { x: ev.clientX, y: ev.clientY }; });
-  stage.addEventListener('pointermove', ev => { const s = tileAt(ev); stage.style.cursor = overDot(ev) ? 'pointer' : ''; hoverDot(ev); if (s !== S.hover) { S.hover = s; schedule(); } });
-  stage.addEventListener('pointerleave', () => hoverDot(null));
+  stage.addEventListener('pointermove', ev => {
+    const s = tileAt(ev); stage.style.cursor = overDot(ev) ? 'pointer' : ''; hoverDot(ev); if (s !== S.hover) { S.hover = s; schedule(); }
+    const named = ev.pointerType === 'touch' ? null : nameAt(ev); showTip(ev, named?.table);
+  });
+  stage.addEventListener('pointerleave', () => { hoverDot(null); showTip(null); });
   stage.addEventListener('pointerup', ev => {
     if (ev.button === 0 && down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) <= 4) {
       if (clickDot(ev)) { down = null; return; }
@@ -1622,7 +1642,7 @@ $('gl').addEventListener('wheel', closeMenu);
 // Inside a group the current sort order is kept and tiles per row applies per group. Collapsed groups aren't drawn.
 const MISSING_V = '(missing)';
 const isNum = v => v !== '' && v != null && !Number.isNaN(Number(v));
-// 'decision', 'segmentation' (cell / nucleus / cellpose …), 'id' (one group per section) + text columns + numeric
+// 'decision', 'segmentation' (vendor / proseg / cellpose …), 'id' (one group per section) + text columns + numeric
 // columns with <= 12 distinct values that aren't QC metrics
 function groupColumns() {
   const out = ['decision', 'segmentation', 'id'];
@@ -1845,6 +1865,7 @@ $('decDownload').onclick = downloadDecisions;
 window.qcView.decisions = () => ({ rows: D.rows.map(r => ({ ...r })), status: D.status, csv: toCSV() });
 window.qcView.groups = () => (S.groups || []).map(g => ({ key: g.key, depth: g.depth, title: g.title, tiles: (g.tiles || []).map(s => s.id), collapsed: S.collapsed.has(g.key), y: g.wy == null ? null : g.wy - cam.y }));
 window.qcView.selection = () => [...S.sel].map(s => s.id);
+window.qcView.pills = () => pillHits.map(d => ({ id: d.s.id, label: segLabel(d.s), table: d.s.table, x: d.x, y: d.y, w: d.w, h: d.h }));
 window.qcView.counted = () => ({ shown: order.length, best: S.bestTiles ? S.bestTiles.size : null, bubbles: S.charts.map(c => c.bubbles.length), summary: summaryText(),
   hists: S.hists.map(h => ({ metric: h.metric, kind: h.kind, best: h.best, lo: h.lo, hi: h.hi, dir: h.dir, excluded: [...h.excluded] })) });
 window.qcView.histBest = (k, v) => { const h = S.hists[k]; if (v) { h.best = v; schedule(); } return h.best; };
@@ -1868,7 +1889,7 @@ let startedResolve;
 const startedP = new Promise(r => { startedResolve = r; });
 const nextFrame = () => new Promise(r => schedule(r));
 const round = (v, d = 4) => (v == null || !Number.isFinite(v) ? null : Number(v.toPrecision(d)));
-// sections by tile id (e.g. "Skin_C1:cellpose_table") or by samplesheet id (all its segmentations)
+// sections by tile id (e.g. "Skin_C1:table_cellpose") or by samplesheet id (all its segmentations)
 function tilesFor(ids, segmentation = null) {
   if (!Array.isArray(ids) || !ids.length) throw new Error('give one or more section ids');
   const out = [];
@@ -2263,10 +2284,16 @@ async function start() {
   S.sections = list.map((d, k) => ({
     slot: k, id: d.id, name: d.name || d.id, path: d.path, meta: d.meta || {}, base: base(d),
     table: d.table || 'table', object: d.object || d.sdata || d.id, objIdx: objects.indexOf(d.object || d.sdata || d.id),
-    segmentation: d.segmentation, repr: d.repr,
+    segmentation: d.segmentation, label: d.label, repr: d.repr,
     ready: false, metrics: new Map(), keptList: [], counts: new Map(), dirty: [], dirtyFlag: new Uint8Array(TILE * TILE), layerCache: new Map(),
   }));
   S.segMode = list.some(d => d.segmentation);
+  for (const obj of objects) { // labels missing (a CSV samplesheet from a URL, an older sections.json, one table): the same rule
+    const segs = S.sections.filter(s => s.object === obj);
+    if (!segs.length || segs.every(s => s.label)) continue;
+    const labels = segmentationLabels(segs.map(s => s.table));
+    for (const s of segs) { s.label = labels.get(s.table); if (s.name === `${s.object} · ${s.table}`) s.name = `${s.object} · ${s.label}`; }
+  }
   S.sections.forEach(segColor); // one fixed colour per segmentation name, in sections.json order
   if (S.segMode) {
     document.body.classList.add('seg');

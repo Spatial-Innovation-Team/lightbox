@@ -6,10 +6,10 @@ usage: make_dummy_data.py OUT_DIR [--n-objects 100] [--min-cells 20000] [--max-c
 Writes OUT_DIR/data/sample_<NNN>/ (zarr v3 SpatialData) and OUT_DIR/samplesheet.csv (id, path, plus two example
 metadata columns: tissue (text) and batch (1-6), drawn per object). Each object:
   images/morphology_focus  DAPI-like image (uint16, 2 µm per pixel, multiscale) rendered from the cell positions
-  shapes/<seg>_boundaries  circles at the cell centroids (µm; identity to global)
-  tables/<seg>_table       obs: cell_id, region, cell_area, transcript_counts, control_probe_counts,
+  shapes/cell_boundaries_<seg>  circles at the cell centroids (µm; identity to global)
+  tables/table_<seg>       obs: cell_id, region, cell_area, transcript_counts, control_probe_counts,
                            spoqc_hqpr_mean, spoqc_hqtr_mean, spoqc_hqcr_mean; obsm["spatial"] (µm)
-<seg> is cell and nucleus, plus cellpose in about half of the objects. Cell counts are drawn log-uniformly between
+<seg> (named as in RFC 6) is vendor and proseg, plus cellpose in about half of the objects. Cell counts are drawn log-uniformly between
 --min-cells and --max-cells, independently per segmentation. The tissue is a random smooth blob (sum of Gaussians,
 thresholded); cell density and a "quality" field vary smoothly over it, and the QC metrics follow the quality
 field, so thresholds remove spatially coherent regions as in real data. Deterministic for a given --seed. Never
@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 GRID = 256  # resolution of the blob, density and quality fields
-SEGS = {"cell": 60.0, "nucleus": 25.0, "cellpose": 45.0}  # median object area (µm²)
+SEGS = {"vendor": 60.0, "proseg": 75.0, "cellpose": 45.0}  # median object area (µm²)
 
 
 def smooth_field(rng, n_bumps, width):
@@ -82,7 +82,7 @@ def make_object(k, out: Path, args):
     mask = blob > rng.uniform(0.25, 0.45)
     density = mask * (0.3 + smooth_field(rng, 12, 0.06))
     quality = smooth_field(rng, 6, 0.15)
-    segs = ["cell", "nucleus"] + (["cellpose"] if rng.random() < 0.5 else [])
+    segs = ["vendor", "proseg"] + (["cellpose"] if rng.random() < 0.5 else [])
     lo, hi = np.log(args.min_cells), np.log(args.max_cells)
     shapes, tables, all_xy = {}, {}, []
     for seg in segs:
@@ -91,13 +91,13 @@ def make_object(k, out: Path, args):
         all_xy.append(xy)
         gdf = gpd.GeoDataFrame({"radius": np.sqrt(SEGS[seg] / np.pi) * np.ones(n)},
                                geometry=gpd.points_from_xy(xy[:, 0], xy[:, 1]))
-        region = f"{seg}_boundaries"
+        region = f"cell_boundaries_{seg}"
         shapes[region] = ShapesModel.parse(gdf, transformations={"global": Identity()})
         obs = pd.DataFrame(metrics(rng, seg, xy, quality, side_um))
         obs.insert(0, "cell_id", np.arange(n))
         obs["region"] = pd.Categorical([region] * n)
         obs.index = obs.index.astype(str)
-        tables[f"{seg}_table"] = TableModel.parse(ad.AnnData(obs=obs, obsm={"spatial": xy}), region=region,
+        tables[f"table_{seg}"] = TableModel.parse(ad.AnnData(obs=obs, obsm={"spatial": xy}), region=region,
                                                  region_key="region", instance_key="cell_id")
     # DAPI-like image at 2 µm per pixel: cell density + nuclei texture + background noise
     um_px = 2.0
