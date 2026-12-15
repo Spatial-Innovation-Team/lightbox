@@ -1,4 +1,4 @@
-"""Static file server with CORS + HTTP range support for the viewer and its OME-TIFF tiles.
+"""Static file server with CORS + HTTP range support for a Lightbox site and its data.
 
 Usage: python3 scripts/serve_cors.py <dir> [port=8791] [--host 127.0.0.1] [--token T]
 
@@ -156,7 +156,7 @@ class Handler(SimpleHTTPRequestHandler):
         except OSError as err:
             self._reply(500, json.dumps({"error": str(err)}))
 
-    def do_GET(self):  # minimal single-range support (OME-TIFF tiles are fetched by byte range)
+    def do_GET(self):  # minimal single-range support (files can be fetched by byte range)
         if not self._authorized():
             return self._locked()
         if self._is_api(".zip"):  # one zip: decisions.csv + filter/*.json
@@ -219,9 +219,9 @@ def main(argv=None, ready=None):
         raise SystemExit(f"can't listen on {args.host}:{args.port} ({err.strerror}); pick another port (--port)")
     print(f"Serving {args.dir} on {args.host}:{args.port}", flush=True)
     if Handler.token:
-        root, names = Path(args.dir), ("index.html", "viewer.html")
-        pages = [p for p in names if (root / p).is_file()][:1] or sorted(   # the page here, else each site one level down
-            f"{d.name}/{p}" for d in root.iterdir() if d.is_dir() for p in names[:1] if (d / p).is_file())[:20] or [""]
+        root, page = Path(args.dir), "index.html"
+        pages = [page] if (root / page).is_file() else sorted(   # the page here, else each site one level down
+            f"{d.name}/{page}" for d in root.iterdir() if d.is_dir() and (d / page).is_file())[:20] or [""]
         print("Every request needs the token. Open (through the SSH tunnel; with another local port, change it):", flush=True)
         for page in pages:
             print(f"  http://localhost:{args.port}/{page}#lb-token={Handler.token}", flush=True)
