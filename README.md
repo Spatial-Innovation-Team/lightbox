@@ -5,7 +5,7 @@
 Lightbox shows all tissue sections of a spatial omics dataset side by side in one browser tab.
 You set per-cell QC thresholds once for all sections, see the excluded cells turn red everywhere, and decide what goes downstream.
 
-![44 sections in Lightbox; cells below a quality threshold are red](docs/lightbox_quickstart.png)
+![The demo in Lightbox: three skin sections, two with three segmentations; cells below a QC threshold are red](docs/lightbox_quickstart.png)
 
 ## Quick start
 
