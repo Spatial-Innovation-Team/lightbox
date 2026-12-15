@@ -7,7 +7,7 @@ Setup for users: the [main README](../README.md).
   **Data layout** (what the precompute writes, into the precompute folder or the SpatialData): [DATA_SPECS.md](../DATA_SPECS.md).
   **View state, decisions and the agent bridge:** [API_SPECS.md](../API_SPECS.md).
 - **Using the viewer** (toolbar, plots, Best, decisions): [app/README.md](../app/README.md).
-- **The earlier Vitessce viewer** (v0.1.0, `viewer/`): [LEGACY_VITESSCE.md](LEGACY_VITESSCE.md).
+- **The earlier Vitessce viewer** (v0.1.0) is no longer in this branch; the tag [v0.1.0](https://github.com/Spatial-Innovation-Team/lightbox/tree/v0.1.0) keeps it.
 
 ## Repository layout
 
@@ -24,10 +24,9 @@ Setup for users: the [main README](../README.md).
 │   ├── test_bridge.mjs         end-to-end test of the agent bridge (Playwright)
 │   ├── test_alignment.mjs      checks that all layers line up on the 128² grid (Playwright)
 │   ├── measure_app.mjs         start-up, threshold and memory timings (Playwright)
-│   ├── slurm/                  SLURM jobs: launch.sbatch (lightbox launch), serve.sbatch (any site), legacy viewer
-│   └── …                       legacy viewer scripts (export_vitessce.py, build_vitessce.py, …), logo scripts
-├── examples/                   samplesheet, MCP / Codex config examples, legacy config
-├── viewer/viewer.html          the legacy Vitessce viewer
+│   ├── slurm/                  SLURM jobs: launch.sbatch (lightbox launch), serve.sbatch (any site)
+│   └── …                       export_viewer_data.py, logo scripts, prototype data
+├── examples/                   samplesheet, MCP / Codex config examples
 └── docs/                       screenshots, logo, these notes
 ```
 
