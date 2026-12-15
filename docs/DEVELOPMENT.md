@@ -20,7 +20,7 @@ Setup for users: the [main README](../README.md).
 │   ├── build_app.py            samplesheet -> a site folder (app files, sections.json, the precompute folder laid over the data)
 │   ├── serve_cors.py           file server (CORS, byte ranges) + the decisions endpoint
 │   ├── lightbox_bridge.py      agent bridge: helper, CLI and MCP server
-│   ├── make_dummy_data.py      dummy SpatialData objects (2-3 segmentations each) for tests
+│   ├── make_dummy_data.py      synthetic example data (lightbox example; 2-3 segmentations each), also for tests
 │   ├── test_bridge.mjs         end-to-end test of the agent bridge (Playwright)
 │   ├── test_alignment.mjs      checks that all layers line up on the 128² grid (Playwright)
 │   ├── measure_app.mjs         start-up, threshold and memory timings (Playwright)

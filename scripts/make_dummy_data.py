@@ -1,7 +1,9 @@
-"""Dummy test data for the viewer: many SpatialData objects, each with 2-3 segmentations, at a configurable size.
+"""Synthetic example data for Lightbox: SpatialData objects, each with 2-3 segmentations, at a configurable size.
 
 usage: make_dummy_data.py OUT_DIR [--n-objects 100] [--min-cells 20000] [--max-cells 500000] [--seed 0]
                           [--part I --parts K]   (generate only objects with index % K == I, for array jobs)
+       lightbox example [OUT_DIR] [...]   the same, with small defaults: OUT_DIR ./lightbox-example, --n-objects 3,
+                                          --min-cells 5000, --max-cells 50000
 
 Writes OUT_DIR/data/sample_<NNN>/ (zarr v3 SpatialData) and OUT_DIR/samplesheet.csv (id, path, plus two example
 metadata columns: tissue (text) and batch (1-6), drawn per object). Each object:
@@ -115,12 +117,17 @@ def make_object(k, out: Path, args):
     return name, dest
 
 
-def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("out", type=Path)
-    p.add_argument("--n-objects", type=int, default=100)
-    p.add_argument("--min-cells", type=int, default=20000)
-    p.add_argument("--max-cells", type=int, default=500000)
+def main(argv=None, example=False):
+    """example: `lightbox example` (OUT_DIR optional, default ./lightbox-example; a small dataset by default)."""
+    p = argparse.ArgumentParser(prog="lightbox example" if example else None, description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    if example:
+        p.add_argument("out", type=Path, nargs="?", default=Path("lightbox-example"))
+    else:
+        p.add_argument("out", type=Path)
+    p.add_argument("--n-objects", type=int, default=3 if example else 100)
+    p.add_argument("--min-cells", type=int, default=5000 if example else 20000)
+    p.add_argument("--max-cells", type=int, default=50000 if example else 500000)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--part", type=int, default=0)
     p.add_argument("--parts", type=int, default=1)
@@ -137,6 +144,9 @@ def main(argv=None):
                 meta = np.random.default_rng([args.seed, k, 1])  # independent of the data, so it can be rewritten
                 w.writerow([f"sample_{k + 1:03d}", str((args.out / "data" / f"sample_{k + 1:03d}").resolve()),
                             meta.choice(["Breast", "Skin", "Lung", "Brain", "Colon"]), int(meta.integers(1, 7))])
+        if example:
+            sheet = args.out / "samplesheet.csv"
+            print(f"example data in {args.out}; next: lightbox precompute {sheet} && lightbox launch {sheet}")
 
 
 if __name__ == "__main__":
