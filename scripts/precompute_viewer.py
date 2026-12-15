@@ -1,12 +1,12 @@
 """Precompute what the WebGL viewer (app/) needs (`lightbox precompute`).
 
 usage:
-  precompute_viewer.py SAMPLESHEET.csv [--cache-dir DIR] [--force] [--only ID ...] [--dry-run]
+  precompute_viewer.py SAMPLESHEET.csv [--precompute-dir DIR] [--force] [--only ID ...] [--dry-run]
                        [--tables TABLE ...] [--metrics COLUMN ...] [--image NAME]
   precompute_viewer.py SAMPLESHEET.csv | SDATA [SDATA ...] --into-sdata --backup-dir DIR
 
-Default output: a cache folder next to the samplesheet (<samplesheet folder>/lightbox/<id>/ and <id>.json), never the
-SpatialData; sections whose cache is up to date are skipped (see "cache folder" below and docs/DEVELOPMENT.md).
+Default output: a precompute folder next to the samplesheet (<samplesheet folder>/lightbox/<id>/ and <id>.json), never the
+SpatialData; sections whose precompute is up to date are skipped (see "precompute folder" below and docs/DEVELOPMENT.md).
 <id>/viewer_repr.txt is print(sdata) of the section (the associated Zarr store as its folder name only, no absolute
 path), shown in the viewer's (i) panel; an up-to-date entry without it gets it on the next run.
 --into-sdata writes into each SpatialData instead (add-only, backup first; --undo takes it out again).
@@ -835,7 +835,7 @@ def run_cache(sid, src: Path, tables, stats, args, cache: Path):
         safe_rmtree(tmp, cache)
         raise
     if manifest(src) != before:
-        raise RuntimeError(f"{sid}: files of the SpatialData changed; the cache for it was not kept")
+        raise RuntimeError(f"{sid}: files of the SpatialData changed; its precompute was not kept")
     if args.dry_run:
         safe_rmtree(tmp, cache)
         return "dry-run"
@@ -882,7 +882,7 @@ def read_sections(inputs, cache_dir=None):
         _, rows = read_samplesheet(sheet, (cache_dir or sheet.parent / "lightbox").resolve())
         for r in rows:
             if not r["_dir"].is_dir():
-                log(f"{r['id']}: SpatialData not found ({r['_dir']}); kept as it is in the cache")
+                log(f"{r['id']}: SpatialData not found ({r['_dir']}); kept as it is in the precompute folder")
         return sheet, [(r["id"], r["_dir"].resolve()) for r in rows if r["_dir"].is_dir()]
     return None, [(s.name, s.resolve() if not s.is_symlink() else s) for s in inputs]
 
@@ -891,16 +891,16 @@ def main(argv=None):
     global IMAGE
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("inputs", nargs="+", type=Path, help="a samplesheet CSV (id, path), or SpatialData folders")
-    p.add_argument("--cache-dir", type=Path,
+    p.add_argument("--precompute-dir", "--cache-dir", dest="cache_dir", type=Path, metavar="DIR",
                    help="where the precomputed data goes (default: <samplesheet folder>/lightbox)")
     p.add_argument("--into-sdata", action="store_true",
                    help="write into the SpatialData instead (add-only, backup first; needs --backup-dir)")
     p.add_argument("--backup-dir", help="backups for --into-sdata / --undo / --layers")
-    p.add_argument("--force", action="store_true", help="redo sections that are up to date in the cache")
+    p.add_argument("--force", action="store_true", help="redo sections that are up to date in the precompute folder")
     p.add_argument("--only", nargs="*", help="write only these sections (by id); the stats use all")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--preview-png", help="also save each preview as a PNG here")
-    p.add_argument("--stats", help="cache the global stats in this JSON (reused if it exists); the cache folder "
+    p.add_argument("--stats", help="save the global stats in this JSON (reused if it exists); the precompute folder "
                    "always gets a copy, stats.json, which lightbox launch reuses for the sections it adds")
     p.add_argument("--undo", nargs="*", help="undo this script's additions in these sections (--into-sdata data)")
     p.add_argument("--layers", action="store_true",
@@ -928,7 +928,7 @@ def main(argv=None):
     if not args.into_sdata:
         cache = args.cache_dir or (sheet.parent / "lightbox" if sheet else None)
         if cache is None:
-            sys.exit("give a samplesheet, or --cache-dir (or --into-sdata --backup-dir)")
+            sys.exit("give a samplesheet, or --precompute-dir (or --into-sdata --backup-dir)")
         cache = cache.resolve()
         cache.mkdir(parents=True, exist_ok=True)
     tables_of = {}
@@ -953,7 +953,7 @@ def main(argv=None):
             Path(args.stats).write_text(json.dumps(stats, indent=1))
     if cache and not args.dry_run:
         (cache / "stats.json").write_text(json.dumps(stats, indent=1))  # the metric ranges of this cache
-    log(f"{len(stats)} metrics over {len(sections)} sections" + (f"; cache {cache}" if cache else "; into the SpatialData"))
+    log(f"{len(stats)} metrics over {len(sections)} sections" + (f"; precompute folder {cache}" if cache else "; into the SpatialData"))
     for c, s in sorted(stats.items()):
         print(f"  {c:40s} {metric_scale(c, s['min'], s['max']):6s} [{s['min']:.4g}, {s['max']:.4g}] in {s['sections']} sections")
     failed, done = [], collections.Counter()
