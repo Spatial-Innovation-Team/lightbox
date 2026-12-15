@@ -1,11 +1,11 @@
 """Serve Lightbox for a samplesheet (lightbox launch): the precomputed sections at once, the missing ones as they are ready.
 
-usage: launch.py SAMPLESHEET [--port 8765] [--host 127.0.0.1] [--cache-dir DIR] [--no-browser]
+usage: launch.py SAMPLESHEET [--port 8765] [--host 127.0.0.1] [--precompute-dir DIR] [--no-browser]
 
-1. Builds the site in <cache>/.site (scripts/build_app.py) with every section that is precomputed (in the cache folder,
+1. Builds the site in <precompute folder>/.site (scripts/build_app.py) with every section that is precomputed (in the precompute folder,
    default <samplesheet folder>/lightbox, or inside the SpatialData) and serves it (scripts/serve_cors.py).
 2. Sections that aren't precomputed yet are precomputed in the background (scripts/precompute_viewer.py --only ...,
-   with the metric ranges of the cache, <cache>/stats.json, so they fit the sections already shown). Each one that is
+   with the metric ranges of the precompute folder, <precompute folder>/stats.json, so they fit the sections already shown). Each one that is
    ready is added to sections.json; the open page sees that and adds it (app/main.js).
 Sections that are precomputed but out of date (changed SpatialData) are shown as they are: lightbox precompute redoes them.
 """
@@ -81,7 +81,7 @@ def main(argv=None):
     ap.add_argument("--host", default="127.0.0.1",
                     help="default 127.0.0.1 (only this computer). Any other, e.g. 0.0.0.0 on a cluster node: every "
                          "request needs a token, and the link with it is printed")
-    ap.add_argument("--cache-dir", type=Path, help="default: <samplesheet folder>/lightbox")
+    ap.add_argument("--precompute-dir", "--cache-dir", dest="cache_dir", type=Path, metavar="DIR", help="default: <samplesheet folder>/lightbox")
     ap.add_argument("--no-browser", action="store_true", help="don't open the browser")
     a = ap.parse_args(argv)
     site, background = prepare(a.samplesheet, a.cache_dir)

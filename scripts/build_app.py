@@ -1,16 +1,16 @@
 """Install the WebGL viewer (app/) next to the sections of a samplesheet, with a sections.json generated from it.
 
-usage: build_app.py <out_dir> <samplesheet.csv> [--cache-dir DIR]
+usage: build_app.py <out_dir> <samplesheet.csv> [--precompute-dir DIR]
 
 The samplesheet is a CSV with two required columns:
-  id    unique name of the section; used everywhere (tiles, view state, annotations) and as the link name
+  id    unique name of the section; used everywhere (tiles, view state, decisions) and as the link name
   path  the section's SpatialData folder (absolute, or relative to the samplesheet's folder)
 Any other columns are optional metadata of the section, kept as they are (strings) and shown in the app.
 
-Each section must have the viewer data of scripts/precompute_viewer.py (uns/qc_viewer): in the cache folder
-(<cache>/<id>, default cache <samplesheet folder>/lightbox, precompute_viewer.py's default output) or, if not there,
+Each section must have the viewer data of scripts/precompute_viewer.py (uns/qc_viewer): in the precompute folder
+(<precompute folder>/<id>, default <samplesheet folder>/lightbox, precompute_viewer.py's default output) or, if not there,
 in the SpatialData itself (precompute_viewer.py --into-sdata). Sections without it are left out with a message.
-<out_dir>/sdata/<id> links to each section's cache folder (or SpatialData), the app's files are copied into <out_dir>,
+<out_dir>/sdata/<id> links to each section's precompute folder (or SpatialData), the app's files are copied into <out_dir>,
 and <out_dir>/sections.json = {samplesheet, columns, ids, sections: [{id, name, path, meta: {column: value}}], pending,
 precomputing, stamps} (pending: the ids left out; precomputing: lightbox launch is precomputing them).
 
@@ -166,8 +166,9 @@ def build(out: Path, sheet: Path, cache: Path = None, precomputing=False, quiet=
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     cache = None
-    if "--cache-dir" in argv:
-        i = argv.index("--cache-dir")
+    flag = next((f for f in ("--precompute-dir", "--cache-dir") if f in argv), None)  # --cache-dir: the older name
+    if flag:
+        i = argv.index(flag)
         if i + 1 >= len(argv):
             sys.exit(__doc__)
         cache = Path(argv[i + 1]).resolve()
