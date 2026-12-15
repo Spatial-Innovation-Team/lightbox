@@ -35,7 +35,8 @@ Skin_A2,/data/skin_a2/raw_bundle,Zenodo 17508360,Skin
 Only `id` and `path` are needed; any other column (here `tissue`) is optional and shown in the app.
 
 **Several segmentations per object:** one samplesheet row per object.
-If its SpatialData was precomputed with `--tables` (e.g. `cell_table nucleus_table`), every table becomes its own tile, ranked by the segmentation score.
+Every segmentation table becomes its own tile, ranked by the segmentation score.
+Each segmentation is named after its table as in RFC 6 (`table_proseg` → proseg; any other table → unknown); the table name shows on hover.
 See [DATA_SPECS.md](../DATA_SPECS.md) section 3b.
 
 ## Data from a URL (website)

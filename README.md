@@ -111,6 +111,7 @@ Skin_A2,/path/to/skin_a2.zarr,Skin
 - `path`: the section's SpatialData folder (zarr), absolute or relative to the samplesheet folder.
   It follows the SpatialData specification: the [data model](https://github.com/scverse/spatialdata-spec/blob/data-model/data-model.md) (what a SpatialData object holds) and the [storage format](https://github.com/scverse/spatialdata-spec/blob/storage-format/storage-format.md) (how it is stored).
   Data written by the `spatialdata` Python package follows it.
+  Works best with data that follows [RFC 6](https://github.com/LuisHeinzlmeier/spatialdata-spec/blob/main/rfcs/0006-segmentation-qc.md).
 
 Example: [examples/samplesheet.csv](examples/samplesheet.csv).
 
