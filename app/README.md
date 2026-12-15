@@ -55,7 +55,8 @@ usually a few % of the SpatialData):
 python scripts/export_viewer_data.py <site_dir>/sdata/<id> [...] <out_dir>
 ```
 
-(`<site_dir>` from `build_app.py`, which lays the precompute folder over each SpatialData.)
+(`<site_dir>` from `build_app.py`, which lays the precompute folder over each SpatialData.) It also copies
+`viewer_repr.txt` (`print(sdata)` for the (i) panel), which the page then reads from `<path>/viewer_repr.txt`.
 
 Demo: three public skin sections (Zenodo [10.5281/zenodo.17508360](https://doi.org/10.5281/zenodo.17508360),
 CC-BY-4.0), two of them with three segmentations, in
