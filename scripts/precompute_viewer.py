@@ -12,8 +12,9 @@ path), shown in the viewer's (i) panel; an up-to-date entry without it gets it o
 --into-sdata writes into each SpatialData instead (add-only, backup first; --undo takes it out again).
 
 Found by itself (the flags override):
-  segmentations  every table whose region is a shapes or labels element and that has obsm/spatial; one tile each,
-                 named after the table without "_table" (--tables)
+  segmentations  every table whose region is a shapes or labels element and that has obsm/spatial, except tables of
+                 nucleus_boundaries_<method>; one tile each, named as in RFC 6: table_<method> -> <method> (vendor,
+                 proseg, ...), any other table -> unknown, unknown 2, ... (--tables)
   QC metrics     numeric obs columns (see "Metrics" below) (--metrics: only these)
   preview image  morphology_focus, else morphology_mip, else the first image with a channel named DAPI, else the
                  first image; the DAPI channel (by name, else channel 0) (--image)
@@ -64,6 +65,9 @@ import warnings
 
 import numpy as np
 import zarr
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build_app import segmentation_labels  # noqa: E402  (the segmentation names, shared with the site builder)
 
 for _m in ("zarr", "spatialdata", "anndata", "dask", "xarray_schema"):  # library notices, not about this run
     warnings.filterwarnings("ignore", module=_m)
@@ -206,13 +210,17 @@ def level0_path(sd: Path, name, kind="images"):
 
 def detect_tables(sd: Path):
     """The segmentations of a section: every table whose region is a shapes or labels element of this SpatialData and
-    that has cell centroids (obsm/spatial). The tile label is the table name without "_table" (in the app)."""
+    that has cell centroids (obsm/spatial). Tables of nucleus_boundaries_<method> are left out: nuclei are not a
+    segmentation (RFC 6). Each one's name: build_app.segmentation_labels (table_<method> -> <method>, else unknown)."""
     out = []
     for z in sorted((sd / "tables").glob("*/zarr.json")) if (sd / "tables").exists() else []:
         name = z.parent.name
         region = json.loads(z.read_text()).get("attributes", {}).get("region")
         region = region[0] if isinstance(region, list) and region else region
         if not isinstance(region, str) or not any((sd / k / region / "zarr.json").exists() for k in ("shapes", "labels")):
+            continue
+        if re.fullmatch(r"nucleus_boundaries_.+", region):
+            log(f"{sd.name}: table {name} annotates {region} (nuclei, not a segmentation); skipped")
             continue
         if not (sd / "tables" / name / "obsm" / "spatial" / "zarr.json").exists():
             log(f"{sd.name}: table {name} annotates {region} but has no obsm/spatial (cell centroids); skipped")
@@ -849,6 +857,7 @@ def run_cache(sid, src: Path, tables, stats, args, cache: Path):
     if (cache / ".backup" / sid).exists():
         safe_rmtree(cache / ".backup" / sid, cache)
     state_file.write_text(json.dumps({"id": sid, "fingerprint": fp, "stats": sh, "tables": tables,
+                                      "labels": segmentation_labels(tables),
                                       "image": img, "version": VERSION, **({"repr": REPR_FILE} if has_repr else {}),
                                       "written": datetime.datetime.now().isoformat(timespec="seconds")}, indent=1))
     log(f"{sid}: written to {dst}")
@@ -935,7 +944,8 @@ def main(argv=None):
     for sid, sd in sections:
         ts = [t for t in args.tables if (sd / "tables" / t).exists()] if args.tables else detect_tables(sd)
         tables_of[sid] = ts
-        log(f"{sid}: segmentations {ts or 'none'}" + ("" if args.tables else " (detected)"))
+        names = ", ".join(f"{t} -> {l}" for t, l in segmentation_labels(ts).items())
+        log(f"{sid}: segmentations {names or 'none'}" + ("" if args.tables else " (detected)"))
     if args.stats and Path(args.stats).exists():
         stats = json.loads(Path(args.stats).read_text())
     else:
