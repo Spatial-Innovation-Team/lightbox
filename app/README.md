@@ -54,7 +54,7 @@ usually a few % of the SpatialData):
 python scripts/export_viewer_data.py <site_dir>/sdata/<id> [...] <out_dir>
 ```
 
-(`<site_dir>` from `build_app.py`, which lays the precompute cache over each SpatialData.)
+(`<site_dir>` from `build_app.py`, which lays the precompute folder over each SpatialData.)
 
 Demo: three public skin sections (Zenodo [10.5281/zenodo.17508360](https://doi.org/10.5281/zenodo.17508360),
 CC-BY-4.0), two of them with three segmentations, in
@@ -65,7 +65,7 @@ CC-BY-4.0), two of them with three segmentations, in
 The usual way is the `lightbox` command (main README): `lightbox precompute samplesheet.csv`, then `lightbox launch samplesheet.csv`.
 It runs these scripts, which also work on their own:
 
-1. Precompute once per section (into the cache folder `<samplesheet folder>/lightbox/`; with `--into-sdata --backup-dir <dir>` add-only into the SpatialData instead):
+1. Precompute once per section (into the precompute folder `<samplesheet folder>/lightbox/`; with `--into-sdata --backup-dir <dir>` add-only into the SpatialData instead):
 
    ```
    python scripts/precompute_viewer.py samplesheet.csv [--dry-run]
@@ -123,7 +123,7 @@ It runs these scripts, which also work on their own:
 - **Overview** (bubble chart): one bubble per tile, size = cells, hollow while a section's cell data is still loading.
   Settings: **x** and **y** (% excluded, % kept, cells, kept cells, segmentation score, the median / mean / min / max of any metric over the kept cells, or a numeric samplesheet column), each with an optional **threshold** (value and bad side; or press in the axis margin and drag); sections on the bad side get a **red frame** in the grid.
   **Colour**: none, the first Group level, a samplesheet column, or any of the x/y keys (viridis), with a legend.
-  **Best** (several segmentations): **colour** (best highlighted, the others muted), **remove others** or **none**.
+  **Best** (several segmentations): **colour** (best highlighted, the others muted), **best only** or **none**.
   Hover a bubble for its values; click it to show its section.
   Several Overview charts can be added.
 - **Best** (several segmentations per section): the best segmentation of a section is the one with the highest segmentation score.
@@ -131,8 +131,8 @@ It runs these scripts, which also work on their own:
   The Best menu's **Update** sets when, during a threshold-handle drag: **delayed** (default) = best stays as it was during the drag and switches to the new best on release; **instant** = best follows the thresholds while dragging.
   Three separate settings use it:
   - the toolbar switch **best segmentation only** decides which tiles are **shown** (only the best one per section);
-  - each histogram's **Best** option decides what it **counts**: **none** (all segmentations, default) or **remove others** (only the best one per section; a change of best swaps that section's stored per-section counts, no cell-level work);
-  - the bubble chart's **Best** option: **colour** / **remove others** / **none** (below).
+  - each histogram's **Best** option decides what it **counts**: **none** (all segmentations, default) or **best segmentation only** (only the best one per section; a change of best swaps that section's stored per-section counts, no cell-level work);
+  - the bubble chart's **Best** option: **colour** / **best only** / **none** (below).
 
   Thresholds → scores → best → what is shown and counted; the charts never change the thresholds.
 - **Tile header** (several segmentations): the samplesheet id left (shortened with … on narrow tiles), segmentation score right, the segmentation in the middle.
@@ -145,8 +145,8 @@ It runs these scripts, which also work on their own:
 - **Selection:** click = select one tile, **Shift**-click = a range (in display order), **⌘/Ctrl**-click = add or remove one, **Esc** = none.
   Only selected tiles are marked (no hover frame).
 - **Decisions** (right-click on the selection; a selection is a set of displayed tiles = section + segmentation): **Annotate ▸ Apply current rule** writes one row per selected tile to `decisions.csv`: the segmentation shown in the tile goes downstream with the current rules, saved as `filter/<datetime>.json` (one file per action).
-  **Annotate ▸ Exclude / Resegment** replace all of a section's rows with one row.
-  **Reset annotations** sets the selected segmentations back to undecided (their rows and the section's exclude / resegment row).
+  **Annotate ▸ Discard / Resegment** replace all of a section's rows with one row.
+  **Reset annotations** sets the selected segmentations back to undecided (their rows and the section's discard / resegment row).
   The menu shows the number selected, the current rule (`metric ≥ x`) and % kept cells.
   The viewer asks before it replaces or removes a decision; undecided rows are replaced silently.
   Saved after every action and loaded at start-up.
@@ -155,12 +155,12 @@ It runs these scripts, which also work on their own:
 - **Group:** one dropdown per level (1., 2., …; **+** adds a level, **×** removes one; **Expand all** / **Collapse all**).
   Columns: `decision`, `segmentation` (one group per segmentation type), `id` (one group per section, its segmentations together) and the samplesheet's extra columns (text, and numeric with at most 12 values that aren't QC metrics).
   Headers show the value and the count (`› Skin   12 sections`), nested levels indented; groups ordered by value (numbers numerically), empty values in `(missing)` at the end.
-  `decision` groups on section level: **done** (at least one segmentation goes downstream), **exclude**, **resegment**, **NaN**.
+  `decision` groups on section level: **done** (at least one segmentation goes downstream), **discard**, **resegment**, **NaN**.
   Inside a group the sort order is kept and tiles per row applies per group; click a header to collapse it.
   The grouping, tiles per row, sidebar, info and colour layer are in the URL (`?group=tissue,decision&cols=6&side=1&info=1&layer=gene:EPCAM`).
 - **Selected section** (with **(i)**): only `print(sdata)` of the selected section's SpatialData, with the Zarr store as its folder name.
-  `lightbox precompute` writes it into the cache (`lightbox/<id>/viewer_repr.txt`); the page loads it when the panel opens.
-  A section without it shows a hint to re-run `lightbox precompute` (into the cache; `--into-sdata` data has none).
+  `lightbox precompute` writes it into the precompute folder (`lightbox/<id>/viewer_repr.txt`); the page loads it when the panel opens.
+  A section without it shows a hint to re-run `lightbox precompute` (into the precompute folder; `--into-sdata` data has none).
   Every selected tile is ringed in the bubble chart; with "best segmentation only", only the displayed segmentations can be selected.
 
 ## With an agent

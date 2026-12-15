@@ -149,7 +149,7 @@ try {
   check(/needs Read \+ View/.test(denied), 'Read: a View tool is refused by the page');
   check((await tool('list_tabs')).find(t => t.tab === opened.tab)?.access === 'read', 'the helper sees the level change');
   await page.check('#agentPop input[value="view"]'); await page.keyboard.press('Escape');
-  const noAnn = await tool('set_decision', { action: 'exclude', sections: [secs[0].object || secs[0].id] }, { expectError: true });
+  const noAnn = await tool('set_decision', { action: 'discard', sections: [secs[0].object || secs[0].id] }, { expectError: true });
   check(/needs Read \+ View \+ Annotate/.test(noAnn), 'Read + View: set_decision is refused');
 
   if (annotate) {
@@ -231,7 +231,7 @@ try {
   check(await p3.evaluate(() => performance.getEntriesByType('navigation').length + ':' + performance.timeOrigin) === nav0, 'no reload happened');
   await tool('set_tiles_per_row', { tab: ct.tab, n: 2 });
   check(await p3.evaluate(() => window.qcViewer.getState({ computed: false }).view.tiles_per_row) === 2, 'the agent changes the paired tab');
-  check(/needs Read \+ View \+ Annotate/.test(await tool('set_decision', { tab: ct.tab, action: 'exclude', sections: ['x'] }, { expectError: true })), 'paired tab: Read + View by default (Annotate refused)');
+  check(/needs Read \+ View \+ Annotate/.test(await tool('set_decision', { tab: ct.tab, action: 'discard', sections: ['x'] }, { expectError: true })), 'paired tab: Read + View by default (Annotate refused)');
   const again = await tool('connect_tab', { code: pcode, wait: 1 }, { expectError: true });
   check(/no Lightbox tab is showing/.test(again), 'a code works once');
   await p3.reload();

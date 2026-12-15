@@ -1,6 +1,6 @@
 """lightbox: precompute the viewer data of a samplesheet's sections, then launch the viewer.
 
-  lightbox precompute SAMPLESHEET   compute what the viewer needs, into <samplesheet folder>/lightbox/ (the cache);
+  lightbox precompute SAMPLESHEET   compute what the viewer needs, into <samplesheet folder>/lightbox/ (the precompute folder);
                                     sections that are up to date are skipped. Never writes into the SpatialData
                                     (unless --into-sdata). All options: lightbox precompute --help
   lightbox launch SAMPLESHEET       serve Lightbox on this computer (127.0.0.1) and open the browser: the precomputed
