@@ -6,7 +6,7 @@ The multi-section QC viewer (WebGL, no Vitessce).
 
 All sections on one canvas, thresholds that redraw near-instantly, charts and sorting from precomputed counts.
 
-![44 sections, cells with mean(hqcr, hqtr, hqpr) below 0.56 in red](../docs/app.png)
+![The demo with a threshold on spoqc_mean_hqcr_hqtr_hqpr: excluded cells in red](../docs/app_threshold.png)
 
 Goals: [SPECS.md](../SPECS.md).
 Data layout: [DATA_SPECS.md](../DATA_SPECS.md).
@@ -102,6 +102,9 @@ It runs these scripts, which also work on their own:
 - **Grid:** every section is a square tile of the same size, with its name and a scale bar.
   Zoom works like a photos app: **+** makes the tiles bigger (fewer per row), **−** smaller (more per row); keys **+**, **−**, **0** (back to the top).
   The grid only scrolls vertically; there is no horizontal panning.
+
+  ![The demo grid: one tile per segmentation, with the section, the segmentation and the % kept cells in its header](../docs/app_grid.png)
+
 - **One 128² grid per section for every layer:** DAPI, the excluded-cell colours and the colour layer all use the same 128×128 pixels over the same square extent, drawn with nearest-neighbour sampling, so they always line up.
   Bigger tiles draw the same pixels bigger; nothing is reloaded.
 - **Cells:** each cell belongs to the one pixel that contains its centroid.
@@ -136,6 +139,9 @@ It runs these scripts, which also work on their own:
   - the bubble chart's **Best** option: **colour** / **best only** / **none** (below).
 
   Thresholds → scores → best → what is shown and counted; the charts never change the thresholds.
+
+  ![Best segmentation only: one tile per section, one dot per segmentation in the header; the Best menu](../docs/app_best.png)
+
 - **Tile header** (several segmentations): the samplesheet id left (shortened with … on narrow tiles), segmentation score right, the segmentation in the middle.
   With all segmentations shown it is the segmentation's name in black on its colour.
   With **best segmentation only** it is one small dot per segmentation, overlapping, in its colour, best first (on top), all the same size.
@@ -153,6 +159,9 @@ It runs these scripts, which also work on their own:
   Saved after every action and loaded at start-up.
   **Download** (toolbar) gives one zip with `decisions.csv` and the `filter/*.json` rule files.
   Format: [API_SPECS.md](../API_SPECS.md) section 2.
+
+  ![Right-click on a selected tile: Annotate ▸ Apply current rule / Discard / Resegment, with the current rule](../docs/app_decision_menu.png)
+
 - **Group:** one dropdown per level (1., 2., …; **+** adds a level, **×** removes one; **Expand all** / **Collapse all**).
   Columns: `decision`, `segmentation` (one group per segmentation type), `id` (one group per section, its segmentations together) and the samplesheet's extra columns (text, and numeric with at most 12 values that aren't QC metrics).
   Headers show the value and the count (`› Skin   12 sections`), nested levels indented; groups ordered by value (numbers numerically), empty values in `(missing)` at the end.
@@ -168,6 +177,9 @@ It runs these scripts, which also work on their own:
 
 `python3 scripts/lightbox_bridge.py open <samplesheet.csv | Lightbox URL>` (or the MCP tool `open_lightbox`) opens the page with the agent bridge; the plug icon at the right of the toolbar shows the connection and the agent's access (Read / Read + View / Read + View + Annotate; Read + View by default), undoes the agent's last action and disconnects.
 Without an agent the plug is grey; **Connect agent** shows a one-time code (`lightbox:XXX-XXX`) to paste into the agent chat (its `connect_tab` tool connects this tab, no reload).
+
+![Connect agent: the one-time code to paste into the agent chat](../docs/agent_connect.png)
+
 `bridge.js` is the page side; see [API_SPECS.md](../API_SPECS.md) section 4.
 
 ## How it works
