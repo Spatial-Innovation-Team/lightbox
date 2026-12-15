@@ -2231,7 +2231,8 @@ function memory() {
 // ?samplesheet=<URL> loads it from a URL instead (the website, #39): either a sections.json, or a CSV samplesheet with
 // id, path (the SpatialData's URL, relative to the CSV) and any metadata columns. The tables of each section are read
 // from the optional `tables` column (names separated by spaces or ;) or from the consolidated metadata in its root
-// zarr.json (tables with uns/qc_viewer). The page only fetches from these URLs; nothing is sent anywhere.
+// zarr.json (tables with uns/qc_viewer). print(sdata) for the (i) panel is <path>/viewer_repr.txt (export_viewer_data.py
+// copies it; if it is missing the panel asks for a re-run). The page only fetches from these URLs; nothing is sent anywhere.
 S.remote = new URL(location.href).searchParams.get('samplesheet');
 async function loadDataset() {
   const local = d => new URL(`sdata/${encodeURIComponent(d.sdata || d.id)}/`, location.href).href;
@@ -2266,8 +2267,8 @@ async function loadDataset() {
     if (!tables.length) tables = ['table'];
     const meta = Object.fromEntries(extra.map(c => [c, row[ix(c)] ?? '']));
     sections[k] = tables.length === 1 && tables[0] === 'table'
-      ? [{ id, name: id, path: dir, meta, url: dir }]
-      : tables.map(t => ({ id: `${id}:${t}`, name: `${id} · ${t}`, path: dir, meta, url: dir, sdata: id, table: t, object: id, segmentation: t }));
+      ? [{ id, name: id, path: dir, meta, url: dir, repr: 'viewer_repr.txt' }]
+      : tables.map(t => ({ id: `${id}:${t}`, name: `${id} · ${t}`, path: dir, meta, url: dir, sdata: id, table: t, object: id, segmentation: t, repr: 'viewer_repr.txt' }));
   }));
   return { doc: { samplesheet: url.href, columns: extra, ids, sections: sections.flat() }, base: d => d.url };
 }
