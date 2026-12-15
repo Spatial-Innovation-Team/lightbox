@@ -7,6 +7,7 @@ SpatialData; symlinks are followed), or a SpatialData that has the viewer parts 
   zarr.json                     the root group, with consolidated metadata of the copied nodes only
   images/viewer_*               the 128x128 layers (preview, SpoQC maps and masks)
   tables/<t>/                   every table with uns/qc_viewer, whole (obs, X and var for the gene colour layer, uns)
+  viewer_repr.txt               print(sdata) for the (i) panel, if the precompute wrote it
 Images, labels, points and shapes are never read by the app and are left out (usually >95 % of the size).
 The sources are only read. An existing <out_dir>/<name> is refused.
 Serve <out_dir> with CORS (GitHub Pages does) and open the app with ?samplesheet=<URL of a CSV with id,path>.
@@ -42,6 +43,8 @@ def export(src, dest):
         shutil.copytree(img, dest / "images" / img.name)
     for t in tables:
         shutil.copytree(src / "tables" / t, dest / "tables" / t)
+    if (src / "viewer_repr.txt").is_file():
+        shutil.copy(src / "viewer_repr.txt", dest / "viewer_repr.txt")
     root = json.loads((src / "zarr.json").read_text())
     root["consolidated_metadata"] = {"kind": "inline", "must_understand": False, "metadata": nodes(dest)}
     (dest / "zarr.json").write_text(json.dumps(root, indent=1))
