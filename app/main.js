@@ -2233,13 +2233,17 @@ function memory() {
 // from the optional `tables` column (names separated by spaces or ;) or from the consolidated metadata in its root
 // zarr.json (tables with uns/qc_viewer). print(sdata) for the (i) panel is <path>/viewer_repr.txt (export_viewer_data.py
 // copies it; if it is missing the panel asks for a re-run). The page only fetches from these URLs; nothing is sent anywhere.
+// Without ?samplesheet= and without a sections.json next to the page (the website on GitHub Pages), the page opens the
+// public demo. A page served by lightbox launch / build_app.py always has its sections.json, so local use is unchanged.
+const DEMO_SAMPLESHEET = 'https://luisheinzlmeier.github.io/lightbox-demo/samplesheet.csv';
 S.remote = new URL(location.href).searchParams.get('samplesheet');
 async function loadDataset() {
   const local = d => new URL(`sdata/${encodeURIComponent(d.sdata || d.id)}/`, location.href).href;
   if (!S.remote) {
     const r = await fetch('sections.json');
-    if (!r.ok) throw new Error('no dataset here; open this page with ?samplesheet=<URL of a samplesheet.csv or sections.json>');
-    return { doc: await r.json(), base: local };
+    if (r.ok) return { doc: await r.json(), base: local };
+    if (r.status !== 404) throw new Error(`sections.json: ${r.status}`);
+    S.remote = DEMO_SAMPLESHEET; // not in the address bar: the plain site URL keeps opening the demo
   }
   const url = new URL(S.remote, location.href);
   const r = await fetch(url);

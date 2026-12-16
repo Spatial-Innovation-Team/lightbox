@@ -47,6 +47,7 @@ samplesheet (`id`, `path` = the URL of the section's SpatialData, relative to th
 spaces or `;`), otherwise from the consolidated metadata in its root `zarr.json`. The data has to be served with CORS
 (GitHub Pages does). The page only fetches from these URLs and sends nothing anywhere; decisions are not saved on a
 server there, use **Download**.
+Without `?samplesheet=` and without a `sections.json` next to the page (the website), it opens the demo below.
 
 To host a dataset as static files, copy only what the app reads (the 128x128 viewer images and the precomputed tables,
 usually a few % of the SpatialData):
