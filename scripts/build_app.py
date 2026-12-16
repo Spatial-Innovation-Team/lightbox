@@ -120,9 +120,27 @@ def remove_link(link: Path, out: Path):
 
 
 def stamp(cache: Path, sid, src: Path):
-    """What a section's link depends on: its cache state file (or, precomputed inside the SpatialData, its path)."""
+    """What a section's link depends on: its state file in the precompute folder and where the entry and the
+    SpatialData are now (a moved or copied project folder gets new links), or, precomputed inside the SpatialData,
+    its path."""
     f = cache / f"{sid}.json" if cache else None
-    return f.read_text() if f and f.is_file() else f"sdata:{src.resolve()}"
+    if f and f.is_file():
+        return f"{f.read_text()}\nat:{(cache / sid).resolve()}\nsdata:{src.resolve()}"
+    return f"sdata:{src.resolve()}"
+
+
+def links_ok(link: Path):
+    """True if sdata/<id> exists and every link in it points to something that exists."""
+    if link.is_symlink():
+        return link.exists()
+    if not link.is_dir():
+        return False
+    for root, dirs, files in os.walk(link):
+        for n in dirs + files:
+            q = Path(root) / n
+            if q.is_symlink() and not q.exists():
+                return False
+    return True
 
 
 def build(out: Path, sheet: Path, cache: Path = None, precomputing=False, quiet=False):
@@ -151,7 +169,7 @@ def build(out: Path, sheet: Path, cache: Path = None, precomputing=False, quiet=
             continue
         link = out / "sdata" / sid
         stamps[sid] = stamp(cache if cached else None, sid, src)
-        if before.get(sid) != stamps[sid] or not (link.is_symlink() or link.is_dir()):
+        if before.get(sid) != stamps[sid] or not links_ok(link):
             remove_link(link, out)
             if cached:
                 if not src.is_dir():
