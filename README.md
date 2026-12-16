@@ -7,7 +7,7 @@ You set per-cell QC thresholds once for all sections, see the excluded cells tur
 
 [![The demo in Lightbox: three skin sections, two with three segmentations; cells below a QC threshold are red](docs/lightbox_quickstart.png)](https://spatial-innovation-team.github.io/lightbox/)
 
-<p align="center"><sub>👆 Click the screenshot to explore three real sections in your browser!</sub></p>
+👆 Click the screenshot to explore three real sections in your browser!
 
 ## Quick start
 
