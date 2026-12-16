@@ -1,5 +1,6 @@
 # Website (#39): the app's static files on GitHub Pages, on every published release (or by hand).
-# The site has no data of its own: open it with ?samplesheet=<URL> (a samplesheet.csv or sections.json).
+# The site has no data of its own: the plain URL opens the public demo (lightbox-demo's samplesheet.csv);
+# ?samplesheet=<URL> (a samplesheet.csv or sections.json) opens another dataset.
 # Needs Pages enabled with "GitHub Actions" as the source (Settings -> Pages).
 name: Website
 on:
