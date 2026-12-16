@@ -5,7 +5,8 @@ usage: make_dummy_data.py OUT_DIR [--n-objects 100] [--min-cells 20000] [--max-c
        lightbox example [OUT_DIR] [...]   the same, with small defaults: OUT_DIR ./lightbox-example, --n-objects 3,
                                           --min-cells 5000, --max-cells 50000
 
-Writes OUT_DIR/data/sample_<NNN>/ (zarr v3 SpatialData) and OUT_DIR/samplesheet.csv (id, path, plus two example
+Writes OUT_DIR/data/section_<NNN>/ (zarr v3 SpatialData) and OUT_DIR/samplesheet.csv (id, path relative to the
+samplesheet, so the folder can be moved or shared, plus two example
 metadata columns: tissue (text) and batch (1-6), drawn per object). Each object:
   images/morphology_focus  DAPI-like image (uint16, 2 µm per pixel, multiscale) rendered from the cell positions
   shapes/cell_boundaries_<seg>  circles at the cell centroids (µm; identity to global)
@@ -74,7 +75,7 @@ def make_object(k, out: Path, args):
     from spatialdata.transformations import Identity, Scale
 
     rng = np.random.default_rng([args.seed, k])
-    name = f"sample_{k + 1:03d}"
+    name = f"section_{k + 1:03d}"
     dest = out / "data" / name
     if dest.exists():
         print(f"{name}: exists, skipped", flush=True)
@@ -142,7 +143,8 @@ def main(argv=None, example=False):
             w.writerow(["id", "path", "tissue", "batch"])
             for k in range(args.n_objects):
                 meta = np.random.default_rng([args.seed, k, 1])  # independent of the data, so it can be rewritten
-                w.writerow([f"sample_{k + 1:03d}", str((args.out / "data" / f"sample_{k + 1:03d}").resolve()),
+                # paths relative to the samplesheet, so the project folder can be moved or shared as a whole
+                w.writerow([f"section_{k + 1:03d}", f"data/section_{k + 1:03d}",
                             meta.choice(["Breast", "Skin", "Lung", "Brain", "Colon"]), int(meta.integers(1, 7))])
         if example:
             sheet = args.out / "samplesheet.csv"
