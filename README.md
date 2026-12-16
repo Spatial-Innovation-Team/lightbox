@@ -81,10 +81,6 @@ ssh -N -L 8765:<node>:8765 <user>@<login node>
 Open the link from the log, `http://localhost:8765/index.html#lb-token=...`.
 Every request needs this token, so only people you give the link to can see the data and change the decisions.
 
-### Look at public data
-
-Open the [online demo](https://spatial-innovation-team.github.io/lightbox/): three public skin sections, two with three segmentations ([data and credits](https://github.com/LuisHeinzlmeier/lightbox-demo)).
-
 ## Support
 
 | Setup | Chrome | Safari | Firefox |
