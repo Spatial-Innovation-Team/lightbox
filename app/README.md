@@ -151,7 +151,8 @@ It runs these scripts, which also work on their own:
   The name opens to the right from its dot, in its place in the stack: better dots stay on top of its left end, worse dots lie under it.
   Update **delayed**: while a threshold is dragged the dots keep their order, the first dot is the reference and the others are sized by score ÷ 1st score (capped to fit the header), so a segmentation that becomes better grows bigger than the first dot; on release the dots move to the new order and back to the same size, and the tile shows the new best.
   Update **instant**: the order and the tile change while dragging; the dots stay the same size.
-- **Selection:** click = select one tile, **Shift**-click = a range (in display order), **⌘/Ctrl**-click = add or remove one, **Esc** = none.
+- **Selection:** click = select one tile, **Shift**-click = a range (in display order), **⌘**-click (**Ctrl**-click on Windows and Linux) = add or remove one, **Esc** = none.
+- **Menu:** right-click a tile; on a Mac trackpad also **Ctrl**-click or a two-finger click.
   Only selected tiles are marked (no hover frame).
 - **Decisions** (right-click on the selection; a selection is a set of displayed tiles = section + segmentation): **Annotate ▸ Apply current rule** writes one row per selected tile to `decisions.csv`: the segmentation shown in the tile goes downstream with the current rules, saved as `filter/<datetime>.json` (one file per action).
   **Annotate ▸ Discard / Resegment** replace all of a section's rows with one row.

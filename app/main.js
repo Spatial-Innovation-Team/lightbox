@@ -1317,6 +1317,8 @@ function catColumns() {
 // ---- selection and info --------------------------------------------------------------------------------------------
 function select(s) { S.sel = new Set(s ? [s] : []); S.anchor = s; S.selected = s; selectionChanged(); }
 function selectionChanged() { renderInfo(); schedule(); }
+// macOS: Ctrl-click (e.g. on a trackpad) is a right-click there, so it opens the menu; ⌘-click adds/removes one tile
+const IS_MAC = /mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent);
 // click = select one, Shift-click = range (in display order, from the last clicked tile), Cmd/Ctrl-click = add/remove one
 function clickTile(s, ev) {
   if (!s) { if (!ev.shiftKey && !ev.metaKey && !ev.ctrlKey) select(null); return; }
@@ -1365,6 +1367,7 @@ function renderInfo() {
   });
   stage.addEventListener('pointerleave', () => { hoverDot(null); showTip(null); });
   stage.addEventListener('pointerup', ev => {
+    if (IS_MAC && ev.ctrlKey) { down = null; return; } // macOS: Ctrl-click is a right-click (the menu opens on contextmenu)
     if (ev.button === 0 && down && Math.hypot(ev.clientX - down.x, ev.clientY - down.y) <= 4) {
       if (clickDot(ev)) { down = null; return; }
       const g = groupAt(ev);
@@ -1375,7 +1378,7 @@ function renderInfo() {
   // right-click: context menu on the selection (a tile outside the selection is selected first)
   stage.addEventListener('contextmenu', ev => {
     ev.preventDefault();
-    if (ev.ctrlKey && ev.button === 0) return; // macOS turns Ctrl-click into a context menu: keep it a Ctrl-click
+    if (ev.ctrlKey && ev.button === 0 && !IS_MAC) return; // elsewhere Ctrl-click adds to the selection; on macOS it is a right-click
     const s = tileAt(ev);
     if (s && !S.sel.has(s)) select(s);
     if (S.sel.size) openMenu(ev.clientX, ev.clientY);
