@@ -5,7 +5,9 @@
 Lightbox shows all tissue sections of a spatial omics dataset side by side in one browser tab.
 You set per-cell QC thresholds once for all sections, see the excluded cells turn red everywhere, and decide what goes downstream.
 
-![The demo in Lightbox: three skin sections, two with three segmentations; cells below a QC threshold are red](docs/lightbox_quickstart.png)
+[![The demo in Lightbox: three skin sections, two with three segmentations; cells below a QC threshold are red](docs/lightbox_quickstart.png)](https://spatial-innovation-team.github.io/lightbox/)
+
+<p align="center"><sub>👆 Click the screenshot to <a href="https://spatial-innovation-team.github.io/lightbox/"><b>try the demo</b></a>: Explore three real skin sections in your browser, no install needed.</sub></p>
 
 ## Quick start
 
@@ -81,7 +83,7 @@ Every request needs this token, so only people you give the link to can see the 
 
 ### Look at public data
 
-Demo: **TODO** (link follows, see #37).
+Open the [online demo](https://spatial-innovation-team.github.io/lightbox/): three public skin sections, two with three segmentations ([data and credits](https://github.com/LuisHeinzlmeier/lightbox-demo)).
 
 ## Support
 
