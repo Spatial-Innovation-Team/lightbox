@@ -1043,7 +1043,7 @@ function drawHist(h) {
 // Keys: pct_excluded, pct_kept, cells, kept, score (several segmentations), <stat>:<metric> (median | mean | min | max of a
 // metric over the kept cells, from the per-section bucket counts), meta:<column> (numeric samplesheet column).
 // Colour also: none, group (the first Group level), meta:<column> (categories). Axis thresholds: sections on the bad
-// side are flagged (a red frame in the grid; right-click a chart to select or annotate them). Best: colour (best highlighted, others muted) | remove (only best) | none.
+// side are flagged (a red frame in the grid; the grid's right-click menu selects or annotates them). Best: colour (best highlighted, others muted) | remove (only best) | none.
 const STATS = ['median', 'mean', 'min', 'max'];
 const aggMetric = k => (k && k.includes(':') && STATS.includes(k.split(':')[0]) ? k.slice(k.indexOf(':') + 1) : null);
 function keyLabel(k) {
@@ -1205,11 +1205,7 @@ function chartInteraction(c, cv) {
     schedule();
   });
   cv.addEventListener('pointerup', () => { if (drag) { drag = null; renderSettingsIfOpen(); requestSort(); } });
-  cv.addEventListener('contextmenu', ev => {
-    ev.preventDefault();
-    if (ev.ctrlKey && ev.button === 0 && !IS_MAC) return; // as in the grid
-    showTip(null); openFlaggedMenu(c, ev.clientX, ev.clientY);
-  });
+  cv.addEventListener('contextmenu', ev => ev.preventDefault()); // no menu here: the flagged tiles are in the grid's menu
   cv.addEventListener('pointerleave', () => { S.hover = null; showTip(null); schedule(); });
 }
 function tipText(c, b) {
@@ -1238,7 +1234,7 @@ function renderPlots() {
     const cv = document.createElement('canvas'); cv.style.height = `${PLOT_H[p.type]}px`;
     card.append(gear, cv);
     if (p.type === 'hist') { card.style.borderLeft = `3px solid ${p.h.color}`; cv.setAttribute('aria-label', `Histogram of ${p.h.metric}`); p.h.canvas = cv; histInteraction(p.h, cv); }
-    else { cv.setAttribute('aria-label', 'Overview: one bubble per section; tiles on the bad side of a threshold are flagged (red frame); right-click for the flagged tiles'); p.c.canvas = cv; const lg = document.createElement('div'); lg.className = 'legend'; card.append(lg); p.c.legendBox = lg; p.c.legendKey = null; chartInteraction(p.c, cv); }
+    else { cv.setAttribute('aria-label', 'Overview: one bubble per section; tiles on the bad side of a threshold are flagged (red frame in the grid)'); p.c.canvas = cv; const lg = document.createElement('div'); lg.className = 'legend'; card.append(lg); p.c.legendBox = lg; p.c.legendKey = null; chartInteraction(p.c, cv); }
     box.append(card);
   }
   schedule();
@@ -1629,8 +1625,8 @@ function menuParts() {
   const act = (label, fn) => { const b = add('button', 'ctx-item', label); b.onclick = async () => { closeMenu(); await fn(); }; return b; };
   const subs = [];
   // label ▸ (submenu: Apply current rule / Discard / Resegment) for these tiles
-  const annotate = (label, tiles) => {
-    const ann = add('div', 'ctx-item ctx-parent', label); ann.dataset.action = 'annotate'; ann.tabIndex = 0;
+  const annotate = (label, tiles, action = 'annotate') => {
+    const ann = add('div', 'ctx-item ctx-parent', label); ann.dataset.action = action; ann.tabIndex = 0;
     const sub = document.createElement('div'); sub.className = 'ctx-submenu'; ann.append(sub); subs.push(sub);
     const subAct = (text, action, fn) => { const b = document.createElement('button'); b.className = 'ctx-item'; b.textContent = text; b.dataset.action = action; b.onclick = async ev => { ev.stopPropagation(); closeMenu(); await fn(); }; sub.append(b); };
     subAct('Apply current rule', 'apply', () => applyRule(tiles));
@@ -1653,27 +1649,26 @@ function menuParts() {
   };
   return { add, act, annotate, rules, show };
 }
+// The grid's menu: the selection (Annotate, Reset annotations) and, once an Overview has a threshold, the flagged tiles
+// (on the bad side of any Overview threshold; only shown tiles, so with best segmentation only the best ones):
+// Select flagged = a multi-selection in the grid, Annotate flagged = the same Annotate on them. Off, with the reason, at 0.
 function openMenu(x, y) {
   const tiles = [...S.sel], ids = new Set(tiles.map(s => s.object)), m = menuParts();
   m.add('div', 'ctx-head', `${ids.size} section${ids.size === 1 ? '' : 's'} selected${tiles.length !== ids.size ? ` (${tiles.length} tiles)` : ''}`);
   m.annotate('Annotate', tiles);
   m.act('Reset annotations', () => resetTiles(tiles)).dataset.action = 'reset';
+  if (S.charts.some(chartHasThreshold)) {
+    const flagged = flaggedTiles();
+    const head = m.add('div', 'ctx-sub', `${flagged.length} flagged tile${flagged.length === 1 ? '' : 's'}`); head.dataset.flagged = String(flagged.length);
+    const sel = m.act('Select flagged', () => { S.sel = new Set(flagged); S.anchor = flagged[0] || null; S.selected = flagged.at(-1) || null; selectionChanged(); if (flagged[0]) reveal(flagged[0]); });
+    sel.dataset.action = 'select-flagged';
+    const ann = m.annotate('Annotate flagged', flagged, 'annotate-flagged');
+    if (!flagged.length) {
+      sel.disabled = true; ann.classList.add('disabled'); ann.setAttribute('aria-disabled', 'true'); ann.onclick = null; ann.tabIndex = -1;
+      m.add('div', 'ctx-rule', 'No tile is on the bad side of an Overview threshold.');
+    }
+  }
   m.rules(tiles);
-  m.show(x, y);
-}
-// An Overview's menu: its flagged tiles (this chart's thresholds; only shown tiles). Select flagged = a multi-selection
-// in the grid; Annotate flagged = the grid's Annotate on them. Disabled, with the reason, without a threshold or flagged tiles.
-function openFlaggedMenu(c, x, y) {
-  const tiles = chartHasThreshold(c) ? flaggedTiles([c]) : [], m = menuParts();
-  const head = !chartHasThreshold(c) ? 'No threshold set' : `${tiles.length} flagged tile${tiles.length === 1 ? '' : 's'}`;
-  m.add('div', 'ctx-head', head).dataset.flagged = String(tiles.length);
-  const sel = m.act('Select flagged', () => { S.sel = new Set(tiles); S.anchor = tiles[0] || null; S.selected = tiles.at(-1) || null; selectionChanged(); if (tiles[0]) reveal(tiles[0]); });
-  sel.dataset.action = 'select-flagged';
-  const ann = m.annotate('Annotate flagged', tiles);
-  if (!tiles.length) {
-    sel.disabled = true; ann.classList.add('disabled'); ann.setAttribute('aria-disabled', 'true'); ann.onclick = null; ann.tabIndex = -1;
-    m.add('div', 'ctx-rule', chartHasThreshold(c) ? 'No tile is on the bad side of a threshold.' : 'Set a threshold in the chart settings or drag in an axis margin.');
-  } else m.rules(tiles);
   m.show(x, y);
 }
 function closeMenu() { menu.style.display = 'none'; }
