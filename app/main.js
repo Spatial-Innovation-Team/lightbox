@@ -1043,7 +1043,7 @@ function drawHist(h) {
 // Keys: pct_excluded, pct_kept, cells, kept, score (several segmentations), <stat>:<metric> (median | mean | min | max of a
 // metric over the kept cells, from the per-section bucket counts), meta:<column> (numeric samplesheet column).
 // Colour also: none, group (the first Group level), meta:<column> (categories). Axis thresholds: sections on the bad
-// side get a red frame in the grid. Best: colour (best highlighted, others muted) | remove (only best) | none.
+// side are flagged (a red frame in the grid; right-click a chart to select or annotate them). Best: colour (best highlighted, others muted) | remove (only best) | none.
 const STATS = ['median', 'mean', 'min', 'max'];
 const aggMetric = k => (k && k.includes(':') && STATS.includes(k.split(':')[0]) ? k.slice(k.indexOf(':') + 1) : null);
 function keyLabel(k) {
@@ -1082,9 +1082,9 @@ function keyValue(s, k) {
 const isPct = k => k === 'pct_excluded' || k === 'pct_kept';
 // the bad side of an axis threshold: set by the user, or by default high for % excluded, low otherwise
 const badSide = (k, t) => t.bad || (k === 'pct_excluded' ? 'high' : 'low');
-function chartFails(s) { // the chart thresholds a section fails: [text]
+function chartFails(s, charts = S.charts) { // the chart thresholds a section fails: [text]
   const out = [];
-  for (const c of S.charts) for (const ax of ['x', 'y']) {
+  for (const c of charts) for (const ax of ['x', 'y']) {
     const t = c.thr[ax], k = c[ax]; if (!t.on || !Number.isFinite(t.value)) continue;
     const v = keyValue(s, k); if (!Number.isFinite(v)) continue;
     const bad = badSide(k, t);
@@ -1092,6 +1092,10 @@ function chartFails(s) { // the chart thresholds a section fails: [text]
   }
   return out;
 }
+// Flagged: a tile on the bad side of an Overview threshold (x or y; failing either one is enough), shown with a red
+// frame in the grid. Only shown tiles count (with best segmentation only: the best ones), as for the selection.
+const chartHasThreshold = c => ['x', 'y'].some(ax => c.thr[ax].on && Number.isFinite(c.thr[ax].value));
+const flaggedTiles = (charts = S.charts) => order.filter(s => chartFails(s, charts).length);
 const viridis = t => { const c = [[68, 1, 84], [59, 82, 139], [33, 145, 140], [94, 201, 98], [253, 231, 37]], x = Math.max(0, Math.min(1, t)) * 4, i = Math.min(3, Math.floor(x)), f = x - i; return `rgb(${c[i].map((v, j) => Math.round(v + (c[i + 1][j] - v) * f)).join(',')})`; };
 const CPAD = { l: 46, r: 12, t: 8, b: 30 };
 function axisOf(c, ax, tiles) {
@@ -1185,6 +1189,7 @@ function chartInteraction(c, cv) {
   const bubbleAt = p => { let best = null, bd = Infinity; for (const b of c.bubbles) { if (!b.pickable) continue; const d = Math.hypot(b.x - p.x, b.y - p.y) - Math.max(b.r, 4); if (d < bd) { bd = d; best = b; } } return bd <= 2 ? best : null; };
   const setThr = (ax, p) => { const t = c.thr[ax]; t.on = true; t.value = ax === 'x' ? c.vx(p.x) : c.vy(p.y); schedule(); };
   cv.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0 || (IS_MAC && ev.ctrlKey)) return; // a right-click (macOS: Ctrl-click): the menu opens on contextmenu
     const p = at(ev), ax = near(p);
     if (ax) { drag = ax; cv.setPointerCapture(ev.pointerId); setThr(ax, p); return; }
     const b = bubbleAt(p); select(b?.s || null); if (b) reveal(b.s);
@@ -1200,6 +1205,11 @@ function chartInteraction(c, cv) {
     schedule();
   });
   cv.addEventListener('pointerup', () => { if (drag) { drag = null; renderSettingsIfOpen(); requestSort(); } });
+  cv.addEventListener('contextmenu', ev => {
+    ev.preventDefault();
+    if (ev.ctrlKey && ev.button === 0 && !IS_MAC) return; // as in the grid
+    showTip(null); openFlaggedMenu(c, ev.clientX, ev.clientY);
+  });
   cv.addEventListener('pointerleave', () => { S.hover = null; showTip(null); schedule(); });
 }
 function tipText(c, b) {
@@ -1208,7 +1218,8 @@ function tipText(c, b) {
                  `x · ${keyLabel(c.x)}: ${fmt(b.xv)}`, `y · ${keyLabel(c.y)}: ${fmt(b.yv)}`];
   if (c.color && c.color !== 'none') lines.push(`colour · ${keyLabel(c.color)}: ${c.color === 'group' ? (S.groups?.find(g => g.depth === 0 && g.tiles?.includes(s))?.value ?? '') : c.color.startsWith('meta:') && !chartKeys().includes(c.color) ? s.meta[c.color.slice(5)] : fmt(keyValue(s, c.color))}`);
   if (S.segMode) lines.push(`segmentation score: ${scoreText(s)}`);
-  for (const f of chartFails(s)) lines.push(`fails ${f}`);
+  const fails = chartFails(s);
+  if (fails.length) lines.push(`flagged (red frame): ${fails.join(', ')}`);
   lines.push('click: show this section');
   return lines.join('\n');
 }
@@ -1227,7 +1238,7 @@ function renderPlots() {
     const cv = document.createElement('canvas'); cv.style.height = `${PLOT_H[p.type]}px`;
     card.append(gear, cv);
     if (p.type === 'hist') { card.style.borderLeft = `3px solid ${p.h.color}`; cv.setAttribute('aria-label', `Histogram of ${p.h.metric}`); p.h.canvas = cv; histInteraction(p.h, cv); }
-    else { cv.setAttribute('aria-label', 'Overview: one bubble per section'); p.c.canvas = cv; const lg = document.createElement('div'); lg.className = 'legend'; card.append(lg); p.c.legendBox = lg; p.c.legendKey = null; chartInteraction(p.c, cv); }
+    else { cv.setAttribute('aria-label', 'Overview: one bubble per section; tiles on the bad side of a threshold are flagged (red frame); right-click for the flagged tiles'); p.c.canvas = cv; const lg = document.createElement('div'); lg.className = 'legend'; card.append(lg); p.c.legendBox = lg; p.c.legendKey = null; chartInteraction(p.c, cv); }
     box.append(card);
   }
   schedule();
@@ -1611,28 +1622,59 @@ function decisionsChanged() { fillUndecided(); if (S.group.length) applySort(); 
 
 // ---- context menu ----
 const menu = $('ctx');
-function openMenu(x, y) {
-  const tiles = [...S.sel], ids = new Set(tiles.map(s => s.object)), { text } = currentRules(), kept = pctKept(tiles);
+// The grid's menu (the selection) and an Overview's menu (its flagged tiles) share these parts and the same decisions.
+function menuParts() {
   menu.textContent = '';
   const add = (tag, cls, txt) => { const el = document.createElement(tag); if (cls) el.className = cls; el.textContent = txt; menu.append(el); return el; };
-  add('div', 'ctx-head', `${ids.size} section${ids.size === 1 ? '' : 's'} selected${tiles.length !== ids.size ? ` (${tiles.length} tiles)` : ''}`);
   const act = (label, fn) => { const b = add('button', 'ctx-item', label); b.onclick = async () => { closeMenu(); await fn(); }; return b; };
-  // Annotate ▸ (submenu: Apply current rule / Discard / Resegment) and Reset annotations
-  const ann = add('div', 'ctx-item ctx-parent', 'Annotate'); ann.dataset.action = 'annotate'; ann.tabIndex = 0;
-  const sub = document.createElement('div'); sub.className = 'ctx-submenu'; ann.append(sub);
-  const subAct = (label, action, fn) => { const b = document.createElement('button'); b.className = 'ctx-item'; b.textContent = label; b.dataset.action = action; b.onclick = async ev => { ev.stopPropagation(); closeMenu(); await fn(); }; sub.append(b); };
-  subAct('Apply current rule', 'apply', () => applyRule(tiles));
-  subAct('Discard', 'discard', () => decideSections(tiles, 'discard'));
-  subAct('Resegment', 'resegment', () => decideSections(tiles, 'resegment'));
-  ann.onclick = () => ann.classList.add('open');
-  act('Reset annotations', () => resetTiles(tiles)).dataset.action = 'reset';
-  add('div', 'ctx-sub', 'Current rule');
-  for (const r of text) add('div', 'ctx-rule', r);
-  add('div', 'ctx-rule', `kept: ${kept == null ? '–' : kept.toFixed(1)} % of cells`);
-  menu.style.display = 'block';
-  const r = menu.getBoundingClientRect();
-  menu.style.left = `${Math.min(x, innerWidth - r.width - 8)}px`; menu.style.top = `${Math.min(y, innerHeight - r.height - 8)}px`;
-  if (Math.min(x, innerWidth - r.width - 8) + r.width + 200 > innerWidth) Object.assign(sub.style, { left: 'auto', right: '100%', marginRight: '4px' });
+  const subs = [];
+  // label ▸ (submenu: Apply current rule / Discard / Resegment) for these tiles
+  const annotate = (label, tiles) => {
+    const ann = add('div', 'ctx-item ctx-parent', label); ann.dataset.action = 'annotate'; ann.tabIndex = 0;
+    const sub = document.createElement('div'); sub.className = 'ctx-submenu'; ann.append(sub); subs.push(sub);
+    const subAct = (text, action, fn) => { const b = document.createElement('button'); b.className = 'ctx-item'; b.textContent = text; b.dataset.action = action; b.onclick = async ev => { ev.stopPropagation(); closeMenu(); await fn(); }; sub.append(b); };
+    subAct('Apply current rule', 'apply', () => applyRule(tiles));
+    subAct('Discard', 'discard', () => decideSections(tiles, 'discard'));
+    subAct('Resegment', 'resegment', () => decideSections(tiles, 'resegment'));
+    ann.onclick = () => ann.classList.add('open');
+    return ann;
+  };
+  const rules = tiles => {
+    const { text } = currentRules(), kept = pctKept(tiles);
+    add('div', 'ctx-sub', 'Current rule');
+    for (const r of text) add('div', 'ctx-rule', r);
+    add('div', 'ctx-rule', `kept: ${kept == null ? '–' : kept.toFixed(1)} % of cells`);
+  };
+  const show = (x, y) => {
+    menu.style.display = 'block';
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.min(x, innerWidth - r.width - 8)}px`; menu.style.top = `${Math.min(y, innerHeight - r.height - 8)}px`;
+    if (Math.min(x, innerWidth - r.width - 8) + r.width + 200 > innerWidth) for (const sub of subs) Object.assign(sub.style, { left: 'auto', right: '100%', marginRight: '4px' });
+  };
+  return { add, act, annotate, rules, show };
+}
+function openMenu(x, y) {
+  const tiles = [...S.sel], ids = new Set(tiles.map(s => s.object)), m = menuParts();
+  m.add('div', 'ctx-head', `${ids.size} section${ids.size === 1 ? '' : 's'} selected${tiles.length !== ids.size ? ` (${tiles.length} tiles)` : ''}`);
+  m.annotate('Annotate', tiles);
+  m.act('Reset annotations', () => resetTiles(tiles)).dataset.action = 'reset';
+  m.rules(tiles);
+  m.show(x, y);
+}
+// An Overview's menu: its flagged tiles (this chart's thresholds; only shown tiles). Select flagged = a multi-selection
+// in the grid; Annotate flagged = the grid's Annotate on them. Disabled, with the reason, without a threshold or flagged tiles.
+function openFlaggedMenu(c, x, y) {
+  const tiles = chartHasThreshold(c) ? flaggedTiles([c]) : [], m = menuParts();
+  const head = !chartHasThreshold(c) ? 'No threshold set' : `${tiles.length} flagged tile${tiles.length === 1 ? '' : 's'}`;
+  m.add('div', 'ctx-head', head).dataset.flagged = String(tiles.length);
+  const sel = m.act('Select flagged', () => { S.sel = new Set(tiles); S.anchor = tiles[0] || null; S.selected = tiles.at(-1) || null; selectionChanged(); if (tiles[0]) reveal(tiles[0]); });
+  sel.dataset.action = 'select-flagged';
+  const ann = m.annotate('Annotate flagged', tiles);
+  if (!tiles.length) {
+    sel.disabled = true; ann.classList.add('disabled'); ann.setAttribute('aria-disabled', 'true'); ann.onclick = null; ann.tabIndex = -1;
+    m.add('div', 'ctx-rule', chartHasThreshold(c) ? 'No tile is on the bad side of a threshold.' : 'Set a threshold in the chart settings or drag in an axis margin.');
+  } else m.rules(tiles);
+  m.show(x, y);
 }
 function closeMenu() { menu.style.display = 'none'; }
 window.addEventListener('pointerdown', ev => { if (!menu.contains(ev.target)) closeMenu(); });
@@ -2165,10 +2207,12 @@ async function decide({ sections, action, segmentation = null } = {}) {
   await startedP;
   if (action === 'exclude') action = 'discard'; // the older name
   if (!['apply_rule', 'discard', 'resegment', 'reset'].includes(action)) throw new Error('action: apply_rule, discard, resegment or reset');
-  const tiles = tilesFor(sections, segmentation);
+  const flagged = Array.isArray(sections) && sections.length === 1 && sections[0] === 'flagged';
+  const tiles = flagged ? flaggedTiles() : tilesFor(sections, segmentation);
+  if (flagged && !tiles.length) throw new Error('no flagged tiles (none on the bad side of an Overview threshold)');
   const hidden = tiles.filter(s => !order.includes(s));
   if (hidden.length) throw new Error(`not shown, so not decidable (best segmentation only): ${hidden.map(s => s.id).join(', ')}`);
-  if (action === 'apply_rule' && S.segMode && !segmentation) {
+  if (action === 'apply_rule' && S.segMode && !segmentation && !flagged) {
     const multi = sections.filter(id => !S.sections.some(s => s.id === id) && S.sections.filter(s => s.object === id).length > 1);
     if (multi.length) throw new Error(`${multi.join(', ')}: several segmentations; pass segmentation (${[...new Set(S.sections.filter(s => s.object === multi[0]).map(segName))].join(', ')}) or tile ids`);
   }

@@ -17,6 +17,7 @@ The words Lightbox uses, in its pages and its documentation.
 | Segmentation score | The number that ranks the segmentations of a section. |
 | Best segmentation | The segmentation with the highest score in a section. |
 | Tile | One square in the grid. It shows one segmentation of a section; with best segmentation only, the best segmentation of each section. |
+| Flagged | A tile on the bad side of an Overview threshold; shown with a red frame. |
 | Decision | What happens to a segmentation downstream: use rule, discard or resegment. |
 | Samplesheet | The list of sections to show. |
 | Precompute | The one-time step that makes sections open fast. |

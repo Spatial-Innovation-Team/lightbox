@@ -127,7 +127,11 @@ It runs these scripts, which also work on their own:
   **Default: by name, ascending** (also with several segmentations); a sort in the URL (`?sort=score&dir=desc`) wins.
   Sorting by a value that thresholds change re-sorts live while a threshold is dragged.
 - **Overview** (bubble chart): one bubble per tile, size = cells, hollow while a section's cell data is still loading.
-  Settings: **x** and **y** (% excluded, % kept, cells, kept cells, segmentation score, the median / mean / min / max of any metric over the kept cells, or a numeric samplesheet column), each with an optional **threshold** (value and bad side; or press in the axis margin and drag); sections on the bad side get a **red frame** in the grid.
+  Settings: **x** and **y** (% excluded, % kept, cells, kept cells, segmentation score, the median / mean / min / max of any metric over the kept cells, or a numeric samplesheet column), each with an optional **threshold** (value and bad side; or press in the axis margin and drag).
+  A tile on the bad side of a threshold (x or y; one is enough) is **flagged** and gets a **red frame** in the grid.
+  **Right-click** in the chart (on a Mac also **Ctrl**-click) for its flagged tiles: **Select flagged** selects them in the grid, **Annotate flagged ▸ Apply current rule / Discard / Resegment** writes the same decisions as the grid's Annotate.
+  With best segmentation only, only the shown (best) tiles count.
+  Without a threshold or flagged tiles the menu says so and its items are off.
   **Colour**: none, the first Group level, a samplesheet column, or any of the x/y keys (viridis), with a legend.
   **Best** (several segmentations): **colour** (best highlighted, the others muted), **best only** or **none**.
   Hover a bubble for its values; click it to show its section.
