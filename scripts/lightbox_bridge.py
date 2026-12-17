@@ -133,7 +133,8 @@ TOOLS = [
     dict(name="set_decision", cli="decide", level="annotate", pos="action",
          description="Write decisions.csv (needs Annotate access, which only the user can give). action: apply_rule (the "
                      "current rules go downstream with this segmentation; give segmentation or tile ids when a section has "
-                     "several), discard, resegment, or reset. The page asks the user before it replaces a non-empty decision.",
+                     "several), discard, resegment, or reset. sections [\"flagged\"]: the flagged tiles (on the bad side of an Overview "
+                     "threshold). The page asks the user before it replaces a non-empty decision.",
          params=dict(TAB, action=dict(S, enum=["apply_rule", "discard", "resegment", "reset"]), sections=ARR, segmentation=S),
          required=["action", "sections"]),
 ]

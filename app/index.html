@@ -81,6 +81,7 @@
   #ctx .ctx-parent { position: relative; cursor: default; font: inherit; color: var(--text); } #ctx .ctx-parent::after { content: '▸'; position: absolute; right: 8px; color: var(--muted); }
   #ctx .ctx-submenu { display: none; position: absolute; left: 100%; top: -6px; margin-left: 4px; background: #1f1f1f; border: 1px solid #444; border-radius: 8px; padding: 6px; min-width: 190px; box-shadow: 0 6px 24px #0008; }
   #ctx .ctx-parent:hover .ctx-submenu, #ctx .ctx-parent.open .ctx-submenu, #ctx .ctx-parent:focus-within .ctx-submenu { display: block; }
+  #ctx .ctx-item:disabled, #ctx .ctx-parent.disabled { color: var(--muted); cursor: default; background: none; } #ctx .ctx-parent.disabled .ctx-submenu { display: none; }
   #ctx .ctx-sub { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; padding: 8px 8px 2px; border-top: 1px solid #333; margin-top: 4px; }
   #ctx .ctx-rule { font-size: 12px; padding: 1px 8px; color: #ccc; }
   #layersPop .grow { display: flex; gap: 10px; align-items: center; margin: 4px 2px; } #layersPop select { max-width: 240px; }
