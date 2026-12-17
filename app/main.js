@@ -1233,7 +1233,7 @@ function renderPlots() {
     gear.onclick = ev => { ev.stopPropagation(); openSettings(p, gear); };
     const cv = document.createElement('canvas'); cv.style.height = `${PLOT_H[p.type]}px`;
     card.append(gear, cv);
-    if (p.type === 'hist') { card.style.borderLeft = `3px solid ${p.h.color}`; cv.setAttribute('aria-label', `Histogram of ${p.h.metric}`); p.h.canvas = cv; histInteraction(p.h, cv); }
+    if (p.type === 'hist') { cv.setAttribute('aria-label', `Histogram of ${p.h.metric}`); p.h.canvas = cv; histInteraction(p.h, cv); }
     else { cv.setAttribute('aria-label', 'Overview: one bubble per section; tiles on the bad side of a threshold are flagged (red frame in the grid)'); p.c.canvas = cv; const lg = document.createElement('div'); lg.className = 'legend'; card.append(lg); p.c.legendBox = lg; p.c.legendKey = null; chartInteraction(p.c, cv); }
     box.append(card);
   }
